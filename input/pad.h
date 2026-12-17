@@ -34,5 +34,6 @@ void enhance(enum model model, uint8_t packet[BT_SIZE]);
 bool decode(enum model model, bool bluetooth, const uint8_t *packet, size_t size,
             struct sample *out);
 struct change track(struct pointer *pointer, const struct sample *sample);
+bool focused_2d(FILE *dump, const char *packages);
 bool focused(FILE *dump, const char *package);
 bool mouse_registered(FILE *dump, const char *name);

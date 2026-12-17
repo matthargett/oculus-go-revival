@@ -1,4 +1,4 @@
-#include "gamepad.h"
+#include "service.h"
 
 #include <errno.h>
 
@@ -13,7 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
-static volatile sig_atomic_t stopped;
+volatile sig_atomic_t stopped;
 
 static void stop(int signal_number) {
     (void)signal_number;
@@ -30,13 +30,13 @@ static void system_error(const char *message) {
     exit(1);
 }
 
-static int64_t milliseconds(void) {
+int64_t milliseconds(void) {
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now)) system_error("clock_gettime");
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-static bool check_dump(const char *command, bool (*check)(FILE *, const char *),
+bool check_dump(const char *command, bool (*check)(FILE *, const char *),
                        const char *target) {
     FILE *fp = popen(command, "r");
     if (!fp) system_error("popen");
@@ -51,7 +51,7 @@ static void check_focus(const char *package) {
 
 // Use the legacy uinput ABI available on the Go's 3.18 kernel. Closing the
 // last fd destroys the device even on errors, focus loss or process death.
-static int create_mouse(void) {
+int create_mouse(void) {
     int fd = open("/dev/uinput", O_WRONLY | O_CLOEXEC);
     if (fd < 0) system_error("open /dev/uinput");
     struct uinput_user_dev mouse = {.id = {.bustype = BUS_VIRTUAL, .version = 1}};
@@ -74,7 +74,7 @@ static int create_mouse(void) {
     return -1;
 }
 
-static void send_mouse(int fd, struct change c) {
+void send_mouse(int fd, struct change c) {
     struct input_event events[5];
     int n = 0;
     if (c.dx) events[n++] = (struct input_event){.type = EV_REL, .code = REL_X, .value = c.dx};
@@ -115,7 +115,7 @@ static const int axes[AXIS_COUNT] = {
     ABS_RX, ABS_RY, ABS_RUDDER, ABS_WHEEL
 };
 
-static int create_gamepad(enum model model) {
+int create_gamepad(enum model model, bool pose) {
     int fd = open("/dev/uinput", O_RDWR | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) system_error("open /dev/uinput");
     struct uinput_user_dev device = {.id = {.bustype = BUS_VIRTUAL, .version = 1}};
@@ -125,7 +125,7 @@ static int create_gamepad(enum model model) {
         system_error("configure uinput gamepad");
     for (int i = 0; i < BUTTON_COUNT; ++i)
         if (ioctl(fd, UI_SET_KEYBIT, keys[i])) system_error("gamepad key");
-    for (int i = 0; i < AXIS_COUNT; ++i) {
+    for (int i = 0; i < (pose ? AXIS_COUNT : QX); ++i) {
         int code = axes[i];
         if (ioctl(fd, UI_SET_ABSBIT, code)) system_error("gamepad axis");
         bool trigger = i == TRIGGER_L || i == TRIGGER_R;
@@ -136,18 +136,18 @@ static int create_gamepad(enum model model) {
     }
     if (write(fd, &device, sizeof device) != sizeof device || ioctl(fd, UI_DEV_CREATE))
         system_error("create uinput gamepad");
-    fprintf(stderr, "%s created without force feedback. Hold still for 1 s, click pad to recenter.\n",
-            device.name);
+    fprintf(stderr, "%s created without force feedback. %s\n", device.name,
+            pose ? "Hold still for 1 s, click pad to recenter." : "Buttons and sticks only.");
     return fd;
 }
 
-static void send_gamepad(int fd, const struct gamepad *g) {
+void send_gamepad(int fd, const struct gamepad *g, bool pose) {
     struct input_event events[BUTTON_COUNT + AXIS_COUNT + 1];
     int n = 0;
     for (int i = 0; i < BUTTON_COUNT; ++i)
         events[n++] = (struct input_event){.type = EV_KEY, .code = keys[i],
                                           .value = (g->buttons >> i) & 1};
-    for (int i = 0; i < AXIS_COUNT; ++i)
+    for (int i = 0; i < (pose ? AXIS_COUNT : QX); ++i)
         events[n++] = (struct input_event){.type = EV_ABS, .code = axes[i], .value = g->axis[i]};
     events[n++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
     size_t size = n * sizeof *events;
@@ -182,7 +182,7 @@ static void run_gamepad(int hid, enum model model, bool bluetooth, bool detach, 
     int64_t last = milliseconds();
     int step = 0;
     if (hid < 0) {
-        fds[1].fd = create_gamepad(UNKNOWN);
+        fds[1].fd = create_gamepad(UNKNOWN, true);
         fprintf(stderr, "Test gamepad. Force feedback disabled.\n");
     }
     while (!stopped) {
@@ -205,7 +205,7 @@ static void run_gamepad(int hid, enum model model, bool bluetooth, bool detach, 
                     test.axis[QZ] = 16384;
                     test.axis[QW] = 16384;
                 }
-                send_gamepad(fds[1].fd, &test);
+                send_gamepad(fds[1].fd, &test, true);
                 ++step;
             }
         } else if (now - last >= (fds[1].fd < 0 ? 5000 : 1000)) {
@@ -221,10 +221,10 @@ static void run_gamepad(int hid, enum model model, bool bluetooth, bool detach, 
         if (!read_gamepad(model, bluetooth, packet, count, &s, &g)) continue;
         last = now;
         if (fds[1].fd < 0) {
-            fds[1].fd = create_gamepad(model);
+            fds[1].fd = create_gamepad(model, true);
             if (detach && daemon(0, 0)) system_error("daemon");
         }
-        send_gamepad(fds[1].fd, &g);
+        send_gamepad(fds[1].fd, &g, true);
     }
     if (fds[1].fd >= 0) close(fds[1].fd);
 }
@@ -296,6 +296,8 @@ int main(int argc, char **argv) {
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
     setvbuf(stdout, NULL, _IOLBF, 0);
+    if (argc >= 2 && (!strcmp(argv[1], "--exercise-launcher") || !strcmp(argv[1], "--exercise-stick"))) return exercise_launcher(argc, argv);
+    if (argc >= 2 && !strcmp(argv[1], "--service")) return bridge_service(argc, argv);
     if (argc == 2 && !strcmp(argv[1], "--check")) {
         close(create_mouse());
         return 0;

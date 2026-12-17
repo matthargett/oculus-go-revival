@@ -31,3 +31,10 @@ bool read_gamepad(enum model model, bool bluetooth, const uint8_t *packet, size_
 
 size_t rumble_packet(enum model model, bool bluetooth, unsigned sequence,
                      uint8_t strong, uint8_t weak, uint8_t packet[BT_SIZE]);
+
+// Bluetooth's compact report lacks gyro, acceleration and touch contacts.
+bool read_simple(enum model, const uint8_t *packet, size_t size, struct gamepad *gamepad);
+struct ps_button { bool released; };
+bool launcher_edge(struct ps_button *state, unsigned buttons);
+bool gamepad_registered(FILE *dump, const char *name);
+bool input_sibling(const char *canonical_hid, const char *canonical_input);

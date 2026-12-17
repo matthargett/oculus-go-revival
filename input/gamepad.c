@@ -67,6 +67,37 @@ static void update(struct attitude *s, enum model model, uint32_t ticks, struct 
     }
 }
 
+static bool controls(const uint8_t *base, const uint8_t *buttons, const uint8_t *triggers,
+                     bool mute, struct gamepad *g) {
+    unsigned hat = buttons[0] & 15;
+    static const int hat_x[] = {0, 1, 1, 1, 0, -1, -1, -1, 0};
+    static const int hat_y[] = {-1, -1, 0, 1, 1, 1, 0, -1, 0};
+    if (hat > 8) return false;
+    g->buttons = (buttons[0] >> 4) | (buttons[1] << 4)
+               | ((buttons[2] & (mute ? 7 : 3)) << 12);
+    // Both 127 and 128 map to zero. The reported extrema are symmetric.
+    for (int i = 0; i < 4; ++i) g->axis[i] = base[i] - (base[i] < 128 ? 127 : 128);
+    g->axis[TRIGGER_L] = triggers[0];
+    g->axis[TRIGGER_R] = triggers[1];
+    g->axis[HAT_X] = hat_x[hat];
+    g->axis[HAT_Y] = hat_y[hat];
+    return true;
+}
+
+bool read_simple(enum model model, const uint8_t *packet, size_t size, struct gamepad *g) {
+    if ((model != DS4 && model != DUALSENSE) || size != 10 || packet[0] != 1) return false;
+    *g = (struct gamepad){0};
+    return controls(packet + 1, packet + 5, packet + 8, false, g);
+}
+
+bool launcher_edge(struct ps_button *state, unsigned buttons) {
+    // A pad may still have PS held from waking. Require an observed release.
+    bool down = (buttons & (1u << PS)) != 0;
+    bool edge = down && state->released;
+    state->released = !down;
+    return edge;
+}
+
 bool read_gamepad(enum model model, bool bluetooth, const uint8_t *packet, size_t size,
                   struct attitude *s, struct gamepad *g) {
     struct sample touch;
@@ -76,18 +107,7 @@ bool read_gamepad(enum model model, bool bluetooth, const uint8_t *packet, size_
     const uint8_t *triggers = base + (model == DS4 ? 7 : 4);
     const uint8_t *gyro = base + (model == DS4 ? 12 : 15);
     const uint8_t *time = base + (model == DS4 ? 9 : 27);
-    unsigned hat = buttons[0] & 15;
-    static const int hat_x[] = {0, 1, 1, 1, 0, -1, -1, -1, 0};
-    static const int hat_y[] = {-1, -1, 0, 1, 1, 1, 0, -1, 0};
-    if (hat > 8) return false;
-    g->buttons = (buttons[0] >> 4) | (buttons[1] << 4)
-               | ((buttons[2] & (model == DS4 ? 3 : 7)) << 12);
-    // Both 127 and 128 map to zero. The reported extrema are symmetric.
-    for (int i = 0; i < 4; ++i) g->axis[i] = base[i] - (base[i] < 128 ? 127 : 128);
-    g->axis[TRIGGER_L] = triggers[0];
-    g->axis[TRIGGER_R] = triggers[1];
-    g->axis[HAT_X] = hat_x[hat];
-    g->axis[HAT_Y] = hat_y[hat];
+    if (!controls(base, buttons, triggers, model == DUALSENSE, g)) return false;
     for (int i = 0; i < 3; ++i) {
         g->gyro[i] = unpack(gyro + 2*i);
         g->accel[i] = unpack(gyro + 6 + 2*i);
@@ -96,4 +116,32 @@ bool read_gamepad(enum model model, bool bluetooth, const uint8_t *packet, size_
     if (model == DUALSENSE) ticks |= (uint32_t)(uint16_t)unpack(time + 2) << 16;
     update(s, model, ticks, g);
     return true;
+}
+
+// Match the precise HID sysfs node and a direct input child, never a second
+// controller of the same model or a sibling USB interface.
+bool input_sibling(const char *hid, const char *input) {
+    size_t n = strlen(hid);
+    if (!n || strncmp(input, hid, n) || strncmp(input + n, "/input/input", 12)) return false;
+    const char *index = input + n + 12;
+    return *index && strspn(index, "0123456789") == strlen(index);
+}
+
+bool gamepad_registered(FILE *dump, const char *name) {
+    char line[1024];
+    bool ours = false;
+    unsigned found = 0;
+    while (fgets(line, sizeof line, dump)) {
+        char *s = line + strspn(line, " \t");
+        s[strcspn(s, "\r\n")] = 0;
+        if (!strncmp(s, "Device ", 7)) {
+            const char *colon = strstr(s, ": ");
+            ours = colon && !strcmp(colon + 2, name);
+        }
+        unsigned sources;
+        // InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK
+        if (ours && sscanf(s, "Sources: 0x%x", &sources) == 1 &&
+            (sources & 0x01000411u) == 0x01000411u) ++found;
+    }
+    return found == 1 && !ferror(dump);
 }
