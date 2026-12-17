@@ -102,18 +102,45 @@ void main() { color = texture(src, uv); })";
             if (failed()) return false;
         }
         glActiveTexture(GL_TEXTURE0);
-        bool received = env->CallBooleanMethod(java, latch, transform, eyeData);
-        if (failed() || !received) return false;
-        float m[16];
-        env->GetFloatArrayRegion(transform, 0, 16, m);
-        if (failed()) return false;
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glViewport(0, 0, width, height);
-        glUseProgram(shader);
-        glUniformMatrix4fv(matrix, 1, GL_FALSE, m);
-        glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        if (!latched) LOG("OES UV scale=%.2f,%.2f offset=%.2f,%.2f", m[0],m[5],m[12],m[13]);
+        jfloatArray request = eyeData;
+        do {
+            bool received = env->CallBooleanMethod(java, latch, transform, request);
+            if (failed() || !received) return false;
+            float m[16];
+            env->GetFloatArrayRegion(transform, 0, 16, m);
+            if (failed()) return false;
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glViewport(0, 0, width, height);
+            glUseProgram(shader);
+            glUniformMatrix4fv(matrix, 1, GL_FALSE, m);
+            glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+#ifdef PACIFIC_WEBGL
+            // The virtual display chooses the buffer timestamp. Decode
+            // the JS sequence from both eyes to reject blank or stale
+            // frames without sending a second pose to the page.
+            GLubyte label[2][4]{};
+            bool fresh = true;
+            for (int i = 0; i < 2; ++i) {
+                glReadPixels(i*width/2 + width/32, height/16, 1, 1,
+                             GL_RGBA, GL_UNSIGNED_BYTE, label[i]);
+                for (int j = 0; j < 3; ++j) {
+                    int v = (((latched + 1) >> (4*j)) & 15) * 17;
+                    int diff = int(label[i][j]) - v;
+                    if (diff < -5 || diff > 5) fresh = false;
+                }
+            }
+            if (!fresh) {
+                if (request && !latched)
+                    LOG("Waiting for WebGL sequence 1, got %u,%u,%u",
+                        label[0][0],label[0][1],label[0][2]);
+                request = nullptr;
+                continue;
+            }
+#endif
+            if (!latched) LOG("OES UV scale=%.2f,%.2f offset=%.2f,%.2f", m[0],m[5],m[12],m[13]);
+            break;
+        } while (true);
         ++latched;
         return (latched != 1 && latched != 300 && latched != 600) || markers();
     }

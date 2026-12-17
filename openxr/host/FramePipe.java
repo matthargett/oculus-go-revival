@@ -17,6 +17,8 @@ import java.util.concurrent.TimeUnit;
 // producer can never queue a second frame until the first is latched.
 final class FramePipe implements SurfaceTexture.OnFrameAvailableListener {
     private final SurfaceTexture texture;
+    private long deadline;
+    private int requested;
     private final HandlerThread events = new HandlerThread("Frame arrival");
     private final Semaphore ready = new Semaphore(0);
     private final Messenger gpu = XrSessionCoordinator.gpu;
@@ -55,12 +57,22 @@ final class FramePipe implements SurfaceTexture.OnFrameAvailableListener {
 
     boolean latch(float[] transform, float[] views) throws RemoteException {
         long stamp = System.nanoTime();
-        Bundle b = new Bundle();
-        b.putLong("stamp", stamp);
-        b.putFloatArray("views", views);
-        send(GpuProducer.FRAME, b);
+        // WebView and its virtual display can also post startup or stale
+        // buffers. A null view array asks for another buffer for the same
+        // request. Keep the original time limit across all retries.
+        if (views != null) {
+            ++requested;
+            deadline = stamp + TimeUnit.MILLISECONDS.toNanos(
+                    GpuProducer.WEBGL ? (requested == 1 ? 8000 : 2000) : 500);
+            Bundle b = new Bundle();
+            b.putLong("stamp", stamp);
+            b.putInt("sequence", requested);
+            b.putFloatArray("views", views);
+            send(GpuProducer.FRAME, b);
+        }
         try {
-            if (!ready.tryAcquire(500, TimeUnit.MILLISECONDS)) {
+            long left = deadline - System.nanoTime();
+            if (left < 0 || !ready.tryAcquire(left, TimeUnit.NANOSECONDS)) {
                 Log.e("PacificTest", "Timed out waiting for producer");
                 return false;
             }
@@ -69,7 +81,7 @@ final class FramePipe implements SurfaceTexture.OnFrameAvailableListener {
             return false;
         }
         texture.updateTexImage();
-        if (texture.getTimestamp() != stamp) {
+        if (!GpuProducer.WEBGL && texture.getTimestamp() != stamp) {
             Log.e("PacificTest", "Frame timestamp mismatch");
             return false;
         }
