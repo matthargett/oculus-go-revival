@@ -7,6 +7,8 @@
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
     <application android:label="Go XR Surface Check" android:extractNativeLibs="true">
+        <service android:name="org.chromium.components.webxr.GpuProducer"
+            android:exported="false" android:process=":gpu" />
         <activity android:name="org.chromium.components.webxr.XrHostActivity" android:exported="true"
             android:launchMode="singleTask" android:resizeableActivity="false"
             android:screenOrientation="landscape" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"

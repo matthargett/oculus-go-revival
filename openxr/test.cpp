@@ -63,6 +63,9 @@ struct Client {
     EGLSurface surface;
     EGLContext context;
     EGLConfig config;
+#ifdef PACIFIC_JAVA_HOST
+    jobject application;
+#endif
     bool setup, running;
     GLuint program, fbo;
     GLint bounds, rotation, origin, index;
@@ -171,7 +174,7 @@ bool Client::initialize(ANativeWindow* window, ovrJava* java) {
     CHECK(lookupXR(XR_NULL_HANDLE, "xrInitializeLoaderKHR", reinterpret_cast<PFN_xrVoidFunction*>(&init)));
     auto loader = info<XrLoaderInitInfoAndroidKHR>(XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR);
     loader.applicationVM = java->Vm;
-    loader.applicationContext = java->ActivityObject;
+    loader.applicationContext = application;
     CHECK(init(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&loader)));
 #else
     pacificSetup(window,java);
@@ -203,6 +206,9 @@ bool Client::initialize(ANativeWindow* window, ovrJava* java) {
     auto binding = info<XrGraphicsBindingOpenGLESAndroidKHR>(XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR);
     binding.display = display;
     binding.config = config;
+#ifdef PACIFIC_JAVA_HOST
+    binding.config = nullptr; // M119 sets only display and context.
+#endif
     binding.context = context;
     auto si = info<XrSessionCreateInfo>(XR_TYPE_SESSION_CREATE_INFO);
     si.systemId = id;
@@ -224,6 +230,9 @@ bool Client::initialize(ANativeWindow* window, ovrJava* java) {
     }
     if (packed) {
         if (rects[1].extent.height != rects[0].extent.height) return false;
+#ifdef PACIFIC_JAVA_HOST
+        if (rects[0].extent.width != rects[1].extent.width) return false;
+#endif
         rects[1].offset.x = rects[0].extent.width;
     }
     for (int i=0; i<(packed ? 1 : 2); ++i) {
@@ -231,6 +240,9 @@ bool Client::initialize(ANativeWindow* window, ovrJava* java) {
         auto sc = info<XrSwapchainCreateInfo>(XR_TYPE_SWAPCHAIN_CREATE_INFO);
         sc.format = GL_RGBA8;
         sc.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+#ifdef PACIFIC_JAVA_HOST
+        sc.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+#endif
         sc.width = views[i].recommendedImageRectWidth;
         sc.height = views[i].recommendedImageRectHeight;
         sc.arraySize = sc.faceCount = sc.mipCount = sc.sampleCount = 1;
@@ -242,6 +254,10 @@ bool Client::initialize(ANativeWindow* window, ovrJava* java) {
         if (!eye.count || eye.count > 3) return false;
         LOG("chain=%d packed=%d size=%ux%u images=%u",i,packed,sc.width,sc.height,eye.count);
     }
+#ifdef PACIFIC_JAVA_HOST
+    if (!pipeTest.open(java->Env, rects[1].offset.x + rects[1].extent.width,
+                       rects[0].extent.height)) return false;
+#else
     program = glCreateProgram();
     if (!attach(program,GL_VERTEX_SHADER,vertex) || !attach(program,GL_FRAGMENT_SHADER,fragment)) return false;
     glLinkProgram(program);
@@ -257,9 +273,6 @@ bool Client::initialize(ANativeWindow* window, ovrJava* java) {
     rotation = glGetUniformLocation(program,"rotation");
     origin = glGetUniformLocation(program,"origin");
     index = glGetUniformLocation(program,"eye");
-#ifdef PACIFIC_JAVA_HOST
-    if (!pipeTest.open(java->Env, config, rects[1].offset.x + rects[1].extent.width,
-                       rects[0].extent.height)) return false;
 #endif
     glGenFramebuffers(1,&fbo);
     return fbo && glGetError() == GL_NO_ERROR;
@@ -277,19 +290,19 @@ bool Client::draw(int chain, const XrView* views, XrCompositionLayerProjectionVi
     glBindFramebuffer(GL_FRAMEBUFFER,fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,eye.images[image].image,0);
     GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-#ifdef PACIFIC_JAVA_HOST
-    if (status == GL_FRAMEBUFFER_COMPLETE && !pipeTest.start()) status = GL_FRAMEBUFFER_UNDEFINED;
-#endif
     if (status == GL_FRAMEBUFFER_COMPLETE) {
+#ifndef PACIFIC_JAVA_HOST
         glDisable(GL_SCISSOR_TEST);
         glClearColor(0.f,0.f,0.f,1.f);
         glClear(GL_COLOR_BUFFER_BIT);
         glUseProgram(program);
+#endif
         // Acquire, clear and release exactly once per swapchain image.
         for (int i=chain; i<(packed ? 2 : chain+1); ++i) {
             const auto& view = views[i];
             auto& out = output[i];
             const auto& r = rects[i];
+#ifndef PACIFIC_JAVA_HOST
             glViewport(r.offset.x, r.offset.y, r.extent.width, r.extent.height);
             const auto& a = view.fov;
             const auto& q = view.pose.orientation;
@@ -299,6 +312,7 @@ bool Client::draw(int chain, const XrView* views, XrCompositionLayerProjectionVi
             glUniform3f(origin,p.x,p.y,p.z);
             glUniform1i(index,i);
             glDrawArrays(GL_TRIANGLES,0,3);
+#endif
             out.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
             out.pose = view.pose;
             out.fov = view.fov;
@@ -306,7 +320,7 @@ bool Client::draw(int chain, const XrView* views, XrCompositionLayerProjectionVi
             out.subImage.imageRect = r;
         }
 #ifdef PACIFIC_JAVA_HOST
-        if (!pipeTest.copy(fbo)) status = GL_FRAMEBUFFER_UNDEFINED;
+        if (!pipeTest.copy(fbo, views)) status = GL_FRAMEBUFFER_UNDEFINED;
 #endif
     }
     glBindFramebuffer(GL_FRAMEBUFFER,0);
@@ -447,12 +461,13 @@ Java_org_chromium_components_webxr_XrSessionCoordinator_stopSession(JNIEnv *, jc
     __atomic_store_n(&stopping, true, __ATOMIC_RELEASE);
 }
 extern "C" JNIEXPORT void JNICALL
-Java_org_chromium_components_webxr_XrSessionCoordinator_render(JNIEnv *env, jclass, jobject activity) {
+Java_org_chromium_components_webxr_XrSessionCoordinator_render(JNIEnv *env, jclass, jobject activity, jobject application) {
     ovrJava java{};
     java.Env = env;
     java.ActivityObject = activity;
     if (env->GetJavaVM(&java.Vm) != JNI_OK) return;
     Client client{};
+    client.application = application;
     if (client.initialize(nullptr, &java)) {
         // Bound both the initial wait and the length of the probe.
         int remaining = 500;
