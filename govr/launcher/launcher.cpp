@@ -4,6 +4,7 @@
 #include "screen.h"
 #include "VrApi_Input.h"
 #include "renderer.h"
+#include "sony_aim.h"
 
 namespace {
 enum class Control { Gaze, Keys, Sony, Remote, Mouse };
@@ -26,14 +27,15 @@ struct Launcher {
     ovrMobile *vr = nullptr;
     Renderer scene;
     Menu menu;
-    jmethodID generation, catalog, launch, sony;
-    int version = 0, stick = 0, lastDevice = -1;
-    bool resumed = false, center = true, dwell = false, isSony = false;
+    jmethodID generation, catalog, launch;
+    PadInput pad;
+    int version = 0;
+    bool resumed = false, center = true, dwell = false;
     long long frame = 0;
     uint32_t previous = 0;
     Control source = Control::Gaze;
     Mat world{}, tilt{};
-    Ray look{}, headAnchor{}, padAnchor{}, remoteAnchor{};
+    Ray look{}, headAnchor{}, remoteAnchor{};
     double unlockAt = 0, lastLaunch = -10, failedUntil = 0;
 
     bool error() {
@@ -48,7 +50,7 @@ struct Launcher {
         generation = java.Env->GetMethodID(c, "generation", "()I");
         catalog = java.Env->GetMethodID(c, "catalog", "()I");
         launch = java.Env->GetMethodID(c, "launch", "(I)Z");
-        sony = java.Env->GetMethodID(c, "sony", "(I)Z");
+        pad.init(java, c);
         bool ok = !error() && scene.init(java, c);
         java.Env->DeleteLocalRef(c);
         return ok;
@@ -61,9 +63,9 @@ struct Launcher {
         menu.set(flags);
         dwell = flags & 16;
         center = true;
-        stick = previous = 0;
+        previous = 0;
         source = Control::Gaze;
-        lastDevice = -1;
+        pad.aim = {};
     }
     void open() {
         double now = NowSeconds();
@@ -80,6 +82,7 @@ struct Launcher {
     }
     void move(int step) {
         source = Control::Keys;
+        pad.aim.navigate(NowSeconds());
         headAnchor = look;
         unlockAt = NowSeconds() + .45;
         menu.navigate(step);
@@ -116,6 +119,7 @@ struct Launcher {
     }
 
     void point(Control device, Ray ray) {
+        if (device != Control::Sony) pad.aim.navigate(NowSeconds());
         source = device;
         menu.point(ray.yaw, ray.slope, NowSeconds());
         headAnchor = look;
@@ -123,43 +127,12 @@ struct Launcher {
     }
 
     void joystick(AInputEvent *event) {
-        auto axis = [&](int a) { return AMotionEvent_getAxisValue(event, a, 0); };
-        int id = AInputEvent_getDeviceId(event);
-        if (lastDevice != id) {
-            isSony = java.Env->CallBooleanMethod(java.ActivityObject, sony, id);
-            if (error())
-                isSony = false;
-            lastDevice = id;
-        }
-        if (isSony) {
-            ovrQuatf q{axis(AMOTION_EVENT_AXIS_RX), axis(AMOTION_EVENT_AXIS_RY),
-                       axis(AMOTION_EVENT_AXIS_RUDDER), axis(AMOTION_EVENT_AXIS_WHEEL)};
-            float len = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
-            if (len > .5f && len < 1.5f) {
-                q.x /= len;
-                q.y /= len;
-                q.z /= len;
-                q.w /= len;
-                Ray pad = Ray::forward(ovrMatrix4f_CreateFromQuaternion(&q));
-                if (source == Control::Sony || pad.moved(padAnchor, .035f)) {
-                    padAnchor = pad;
-                    if (source == Control::Sony || NowSeconds() >= unlockAt)
-                        point(Control::Sony, pad);
-                }
-            }
-        }
-        float x = axis(AMOTION_EVENT_AXIS_HAT_X), y = axis(AMOTION_EVENT_AXIS_HAT_Y);
-        if (x == 0 && y == 0) {
-            x = axis(AMOTION_EVENT_AXIS_X);
-            y = axis(AMOTION_EVENT_AXIS_Y);
-        }
-        float value = fabsf(x) >= fabsf(y) ? x : y;
-        if (fabsf(value) < .35f)
-            stick = 0;
-        int step = value < -.64f ? -1 : value > .64f ? 1 : 0;
-        if (step && step != stick) {
-            move(step);
-            stick = step;
+        int step = pad.motion(java, event);
+        if (step) move(step < 0 ? -1 : 1);
+        else if (pad.aim.active && pad.aim.device == AInputEvent_getDeviceId(event)) {
+            // Keep the reticle within reach even when yaw has drifted.
+            point(Control::Sony, {std::clamp(pad.aim.x, -.69f, .69f),
+                                  tanf(std::clamp(pad.aim.y, -.32f, .32f))});
         }
     }
 
@@ -182,8 +155,13 @@ struct Launcher {
                 }
                 return 1;
             }
-            if (action == AKEY_EVENT_ACTION_DOWN && !AKeyEvent_getRepeatCount(event))
+            if (action == AKEY_EVENT_ACTION_DOWN && !AKeyEvent_getRepeatCount(event)) {
+                if (pad.key(java, event, code)) {
+                    point(Control::Sony, {0, 0});
+                    return 1;
+                }
                 return key(code);
+            }
             return 1;
         }
         if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION)
@@ -278,13 +256,17 @@ struct Launcher {
         double now = NowSeconds();
         // A resting gaze on the seam between cards must not randomize the
         // initial gamepad selection. Preserve the last card on a PS return.
-        if (firstPose && !dwell) {
+        pad.poll(java, now);
+        if (source == Control::Sony && !pad.aim.active) move(0);
+        if (firstPose && !dwell && source != Control::Sony) {
             source = Control::Keys;
             headAnchor = look;
             unlockAt = now + .25;
         }
-        if (source != Control::Gaze && now > unlockAt && look.moved(headAnchor, .11f))
+        if (source != Control::Gaze && now > unlockAt && look.moved(headAnchor, .11f)) {
+            pad.aim.navigate(now);
             source = Control::Gaze;
+        }
         if (source == Control::Gaze)
             menu.point(look.yaw, look.slope, now);
         remote(inverse);
@@ -299,7 +281,7 @@ struct Launcher {
         }
         int hint = now < failedUntil ? 12 : !menu.count ? 10 : dwell ? 11 : 9;
         auto layer = vrapi_DefaultLayerProjection2();
-        scene.render(layer, pose, frame % 3, world, tilt, menu, hint, progress);
+        scene.render(layer, pose, frame % 3, world, tilt, menu, hint, progress, source == Control::Sony);
         const ovrLayerHeader2 *layers[] = {&layer.Header};
         ovrSubmitFrameDescription2 desc{};
         desc.SwapInterval = 1;

@@ -33,9 +33,12 @@ updates. Do not redistribute Oculus SDK files or commit keys or APKs.
   to recenter and rescan. Starting the launcher again also recenters its
   existing task. A separate system service is needed to route PS from
   another app.
-* The [Sony gamepad bridge](../../input/GAMEPAD.md) can provide a relative
-  orientation pointer. Calibrate the pad while pointing straight ahead.
-  Position is not measured. Standard gamepads still have button navigation.
+* With the [Sony bridge](../../input/GAMEPAD.md) in full-report mode,
+  aim the aqua ring at a card and press Cross or R2. The first pose
+  centers the pointer. Click the touchpad to center again or to switch
+  controllers, then hold still for a second. The pad measures orientation
+  only. The stick and D-pad take priority until you move the pad about
+  four degrees after release or click the touchpad.
 * For hands-free testing, add `--ez dwell true` to the start command.
   Looking at a card for about 1.65 seconds opens it. Omit that flag to
   return to click activation.
@@ -48,7 +51,7 @@ this app as a HOME candidate without setting a default. To withdraw it use
 ## Checks
 
 From this directory run `c++ -std=c++17 test.cpp -o /tmp/go-launcher-test &&
-/tmp/go-launcher-test` for catalog permutations, hit tests and mesh validity.
+/tmp/go-launcher-test` for catalog, pointer, stick and mesh checks.
 For a device check, launch each available card, return, aim between cards
 and use the D-pad. Check that the next launch matches the highlighted title.
 The room is one static triangle mesh rendered from each eye's predicted
@@ -59,3 +62,11 @@ With the default native input hooks, VrApi may log gamepad keys in
 sets `VRAPI_EAT_NATIVE_GAMEPAD_EVENTS` to zero after initialization.
 Verify a virtual or physical gamepad, since an injected keyboard-source
 `adb shell input keyevent 96` can mask the problem.
+
+For either app, inspect `adb logcat -s GoVR` for `Pad motion` and `Pad key`.
+A profile of 31 means a named Sony bridge with RX, RY, RUDDER and WHEEL.
+16 means that bridge has no orientation axes. Values below 16 identify
+other devices or an unavailable device. Check that `q` changes when
+rotating the controller and `aim=1` appears. Stillness can stop motion
+events, so the aim stays visible until another input takes over or
+Android reports that the controller disconnected.
