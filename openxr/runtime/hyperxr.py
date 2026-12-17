@@ -45,6 +45,38 @@ insert("""case XR_REFERENCE_SPACE_TYPE_STAGE:
             if (!pacificTravel()) { *out = sp->offset; return true; }
             [[fallthrough]];
         case XR_REFERENCE_SPACE_TYPE_LOCAL: {""")
+# Preserve signed enum values for callers with newer headers. Named
+# values still use the pinned header's reflection tables.
+insert('#include <stdlib.h>', '#include <stdlib.h>\n#include <stdio.h>')
+insert('long long v = value < 0 ?', '''if (value < 0) tmp[n++] = '-';
+    long long v = value < 0 ?''')
+insert('copyStr(buffer, XR_MAX_STRUCTURE_NAME_SIZE, name ? name : "XR_UNKNOWN_STRUCTURE_TYPE");',
+       '''if (name) copyStr(buffer, XR_MAX_STRUCTURE_NAME_SIZE, name);
+    else snprintf(buffer, XR_MAX_STRUCTURE_NAME_SIZE, "XR_UNKNOWN_STRUCTURE_TYPE_%d", static_cast<int>(value));''')
+# LOCAL and STAGE are rigid offsets of the same basis. Two VIEW spaces
+# also have fixed relative poses. Leave the velocity flags clear across
+# moving bases or for unlocated actions.
+insert('loc->pose = hx::compose(hx::inverse(b), a);', '''loc->pose = hx::compose(hx::inverse(b), a);
+    if (vel && !sp->action && !base->action &&
+        (sp->type == XR_REFERENCE_SPACE_TYPE_VIEW) == (base->type == XR_REFERENCE_SPACE_TYPE_VIEW)) {
+        vel->velocityFlags = XR_SPACE_VELOCITY_LINEAR_VALID_BIT | XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
+        vel->linearVelocity = {};
+        vel->angularVelocity = {};
+    }''')
+insert('if (out->locationCount != info->spaceCount || !out->locations) return XR_ERROR_VALIDATION_FAILURE;',
+       '''if (!info->spaces || !info->spaceCount || out->locationCount != info->spaceCount || !out->locations)
+        return XR_ERROR_VALIDATION_FAILURE;
+    XrSpaceVelocities *vel = nullptr;
+    for (auto *n = reinterpret_cast<XrBaseOutStructure *>(out->next); n; n = n->next) {
+        if (n->type != XR_TYPE_SPACE_VELOCITIES) continue;
+        if (vel) return XR_ERROR_VALIDATION_FAILURE;
+        vel = reinterpret_cast<XrSpaceVelocities *>(n);
+        if (!vel->velocities || vel->velocityCount != info->spaceCount) return XR_ERROR_VALIDATION_FAILURE;
+    }''')
+insert('locate(sp, base, info->time, &l);', '''XrSpaceVelocity v{XR_TYPE_SPACE_VELOCITY};
+        if (vel) l.next = &v;
+        locate(sp, base, info->time, &l);
+        if (vel) vel->velocities[i] = {v.velocityFlags, v.linearVelocity, v.angularVelocity};''')
 # HyperXR normally groups quads and keeps only the first projection.
 # The adapter has already checked all layer types and subimage bounds.
 insert('HxComposeView views[2] = {};', '''HxComposeView views[2] = {};
