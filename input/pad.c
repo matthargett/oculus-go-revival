@@ -128,13 +128,17 @@ struct change track(struct pointer *pointer, const struct sample *sample) {
 }
 
 // Android 7.1.1 WindowState.toString() prints Window{hex uN package/activity}.
-// Reject ambiguous dumps, null, exiting windows and unrelated window titles.
+// Only match complete identifiers in the explicit list of 2D apps.
+// The standalone command still takes exactly one package.
 bool focused(FILE *dump, const char *package) {
+    return !strchr(package, ',') && focused_2d(dump, package);
+}
+
+// Reject ambiguous dumps, null, exiting windows and unrelated window titles.
+bool focused_2d(FILE *dump, const char *packages) {
     const char key[] = "mCurrentFocus=";
     const char valid[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._";
-    size_t len = strlen(package);
-    if (!len || strspn(package, valid) != len || !strncmp(package, "com.oculus.", 11))
-        return false;
+    if (strlen(packages) > 1023) return false;
     bool found = false;
     char line[1024];
     while (fgets(line, sizeof line, dump)) {
@@ -150,7 +154,18 @@ bool focused(FILE *dump, const char *package) {
         n = strspn(p, "0123456789");
         if (!n || p[n] != ' ') return false;
         p += n + 1;
-        if (strncmp(p, package, len) || p[len] != '/') return false;
+        size_t len = strcspn(p, "/");
+        if (!len || p[len] != '/') return false;
+        bool match = false;
+        for (const char *item = packages; ; ) {
+            size_t size = strspn(item, valid);
+            if (!size || size > 255 || !strncmp(item, "com.oculus.", 11)) return false;
+            if (size == len && !memcmp(p, item, len)) match = true;
+            if (!item[size]) break;
+            if (item[size] != ',') return false;
+            item += size + 1;
+        }
+        if (!match) return false;
         p += len + 1;
         n = strcspn(p, "} \t\r\n");
         if (!n || strcmp(p + n, "}\n")) return false;

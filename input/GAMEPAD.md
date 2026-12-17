@@ -1,5 +1,8 @@
 # Sony gamepad, orientation pointer and rumble
 
+For reconnects, compact reports and the launcher PS shortcut, see the
+[optional service](SERVICE.md). The commands below run one pad at a time.
+
 This optional `padmouse` mode exposes a DualShock 4 or DualSense as an
 Android joystick. It can run without a mouse, cursor setting, background
 service or modified system image. An app that reads the extra joystick
