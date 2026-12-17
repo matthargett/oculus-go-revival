@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the M119 OpenXR subset and test both patches in a scratch tree."""
+"""Check the M119 OpenXR subset and test the patches in a scratch tree."""
 
 import argparse
 import base64
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 
 HERE = Path(__file__).resolve().parent
 CHROME = "baf84c2d246a45577b7ddd2b8d8d2e2cf36e12e2"
@@ -24,14 +25,30 @@ def require(ok, message):
         raise SystemExit(message)
 
 
+USE_MIRROR = threading.Event()
+
+
 def fetch(name):
     repo, rev = "chromium/src", CHROME
     if name.startswith(XR):
         repo, rev, name = "external/github.com/KhronosGroup/OpenXR-SDK", SDK, name[len(XR):]
-    url = f"https://chromium.googlesource.com/{repo}/+/{rev}/{name}?format=TEXT"
-    blob = subprocess.check_output(["curl", "-fsS", "--max-filesize", "1000000",
-                                    "--max-time", "45", "--retry", "2", url])
-    return base64.b64decode(blob, validate=True)
+    # Avoid repeatedly hitting Gitiles when it throttles a batch. The
+    # alternate repositories use the same commit IDs. Both paths are
+    # checked against the exact same pinned digest before any patching.
+    args = ["curl", "-fsS", "--max-filesize", "1000000", "--max-time", "45"]
+    if not USE_MIRROR.is_set():
+        url = f"https://chromium.googlesource.com/{repo}/+/{rev}/{name}?format=TEXT"
+        try:
+            blob = subprocess.check_output([*args, url], stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError:
+            if not USE_MIRROR.is_set():
+                print("Gitiles unavailable. Using the pinned GitHub sources.", flush=True)
+            USE_MIRROR.set()
+        else:
+            return base64.b64decode(blob, validate=True)
+    mirror = "chromium/chromium" if rev == CHROME else "KhronosGroup/OpenXR-SDK"
+    url = f"https://raw.githubusercontent.com/{mirror}/{rev}/{name}"
+    return subprocess.check_output([*args, "--retry", "2", url])
 
 
 def prepare(root, checkout):
@@ -75,14 +92,14 @@ def audit(root):
     evidence("components/webxr/android/BUILD.gn", '"//build/android:build_java"')
     evidence("build/android/chromium_annotations.flags",
              "@org.chromium.build.annotations.UsedByReflection <methods>;")
-    print("Transport blockers on API 25")
+    print("Original API 25 transport blockers")
     evidence("components/webxr/android/openxr_device_provider.cc", "if (device::XrImageTransportBase::UseSharedBuffer())")
     evidence("base/android/android_hardware_buffer_compat.cc", "SDK_VERSION_OREO")
     evidence("device/vr/windows/compositor_base.cc", "SUBMIT_AS_MAILBOX_HOLDER")
     evidence("device/vr/openxr/openxr_render_loop.cc", "SubmitFrameMissing(frame_index, mailbox.sync_token)")
     evidence("device/vr/openxr/android/openxr_graphics_binding_open_gles.cc",
              "renderer_->Draw(swap_chain_info.shared_buffer_texture")
-    print("Existing SurfaceTexture path to adapt")
+    print("Existing Cardboard SurfaceTexture path")
     evidence("device/vr/android/cardboard/cardboard_render_loop.cc", "ProcessFrameFromMailbox(")
     evidence("components/webxr/mailbox_to_surface_bridge_impl.cc", "gl->WaitSyncTokenCHROMIUM")
     evidence("device/vr/android/xr_image_transport_base.cc", "transport_surface_texture_->UpdateTexImage()")
@@ -144,10 +161,86 @@ def test_surface(root):
                     "org.chromium.components.webxr.SurfaceCycle"], check=True)
 
 
+def test_transport(root, compile_tests):
+    # Compile the actual patched methods against small doubles, including
+    # the common compositor code that normally performs the Mojo replies.
+    # Keep this separate from a real GN build or on-device browser test.
+    names = {
+        "device/vr/openxr/android/openxr_graphics_binding_open_gles.cc": (
+            "OpenXrGraphicsBindingOpenGLES",
+            ["PrepareSurface", "QueueMailbox", "Render"]),
+        "device/vr/windows/compositor_base.cc": (
+            "XRCompositorCommon",
+            ["BeginSurfaceFrame", "WaitingForSurfaceFrame", "SurfaceFrameReady",
+             "FailSurfaceFrame", "MarkFrameSubmitted", "SubmitFrameMissing",
+             "MaybeCompositeAndSubmit"]),
+        "device/vr/openxr/openxr_render_loop.cc": (
+            "OpenXrRenderLoop",
+            ["SubmitFrame", "OnSurfaceFrameAvailable", "SurfaceTimedOut"]),
+    }
+    bodies = []
+    for source, (cls, methods) in names.items():
+        text = (root / source).read_text()
+        for name in methods:
+            marker = f" {cls}::{name}("
+            require(text.count(marker) == 1, "Unexpected definition " + marker)
+            at = text.index(marker)
+            # Chromium formats the closing brace at column zero.
+            bodies.append(text[text.rindex("\n", 0, at) + 1:text.index("\n}", at) + 2])
+
+    def ordered(path, *markers):
+        code = (root / path).read_text()
+        for marker in markers:
+            _, found, code = code.partition(marker)
+            require(found, f"Missing ordered transport operation in {path}: {marker}")
+
+    ordered("chrome/android/chrome_public_apk_tmpl.gni",
+            "pacific_vr_only = false", "pacific_vr_only=$pacific_vr_only")
+    ordered("chrome/android/java/AndroidManifest.xml",
+            'if enable_openxr == "true"', "if pacific_vr_only",
+            'android:value="vr_only"', "org.chromium.components.webxr.XrHostActivity")
+    ordered("components/webxr/android/openxr_device_provider.cc",
+            "SDK_VERSION_NOUGAT", "SDK_VERSION_OREO", '"openxr-surface-texture"',
+            "EnsureInitialized()", "CreateContextProvider(", "surface_handle, attributes")
+    ordered("components/webxr/android/openxr_platform_helper_android.cc",
+            "if (surface_transport_)", "MailboxToSurfaceBridgeFactoryImpl().Create()")
+    ordered("components/webxr/mailbox_to_surface_bridge_impl.cc",
+            "gl->WaitSyncTokenCHROMIUM", "gl->CreateAndTexStorage2DSharedImageCHROMIUM",
+            "UseBoundContext(", "InitializeRenderer()", "AddSurfaceForNativeWidget",
+            "ConsumeTexture(gl_, mailbox)", "DrawQuad(sourceTexture", "gl_->SwapBuffers")
+    ordered("device/vr/openxr/openxr_render_loop.cc",
+            "PrepareSurface(", "GetSurfaceHandle()", "OnContextProviderLost()",
+            "ExitPresent(", "BindToCurrentSequence();", "UseBoundContext(",
+            "openxr_->OnContextProviderCreated(")
+    ordered("device/vr/windows/compositor_base.cc", "void XRCompositorCommon::ExitPresent(",
+            "FailSurfaceFrame();", "submit_client_.reset();")
+    ordered("device/vr/openxr/openxr_api_wrapper.cc",
+            "ReleaseActiveSwapchainImage(", "if (discard)", "layerCount = 0",
+            "xrEndFrame(session_")
+    ordered("device/vr/android/xr_renderer.cc", "samplerExternalOES",
+            "glBindTexture(GL_TEXTURE_EXTERNAL_OES", "glUniformMatrix4fv", "glDrawElements")
+    ordered("third_party/blink/renderer/platform/graphics/gpu/xr_frame_transport.cc",
+            "EnsureSyncTokenVerified()", "previous_image_ =", "GetMailboxHolder()", "->SubmitFrame(")
+    if not compile_tests:
+        return
+    source = root / "transport.cc"
+    template = (HERE / "test/transport.cc").read_text()
+    source.write_text(template.replace("// METHODS FROM CHROMIUM", "\n\n".join(bodies)))
+    flags = ["-std=c++17", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+             "-fno-exceptions", "-fno-rtti", "-O2"]
+    ndk = Path(os.environ["ANDROID_NDK_HOME"]) / "toolchains/llvm/prebuilt"
+    clang, = ndk.glob("*/bin/aarch64-linux-android25-clang++")
+    subprocess.run([clang, *flags, "-mcpu=kryo", "-c", source, "-o", root / "transport.o"],
+                   check=True)
+    subprocess.run([os.environ.get("CXX", "c++"), *flags, source, "-o", root / "transport"],
+                   check=True)
+    subprocess.run([root / "transport"], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--fetch", action="store_true", help="download the pinned subset from Gitiles")
+    mode.add_argument("--fetch", action="store_true", help="download the pinned subset from Gitiles or GitHub")
     mode.add_argument("--src", type=Path, help="use a pristine Chromium src directory offline")
     parser.add_argument("--compile", action="store_true", help="check original and patched objects with NDK and JDK")
     parser.add_argument("--export-host", type=Path,
@@ -159,12 +252,13 @@ def main():
         audit(root)
         if args.compile:
             compile_check(root, False)
-        for patch in ("startup.patch", "surface.patch"):
+        for patch in ("startup.patch", "surface.patch", "transport.patch"):
             subprocess.run(["patch", "-f", "-F0", "-p1", "-i", HERE / patch],
                            cwd=root, check=True)
         if args.compile:
             compile_check(root, True)
             test_surface(root)
+        test_transport(root, args.compile)
         if args.export_host:
             args.export_host.mkdir(parents=True, exist_ok=False)
             for name in (JAVA + "XrHostActivity.java", ANNOTATION):
@@ -172,7 +266,7 @@ def main():
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_bytes((root / name).read_bytes())
             print("Exported Java host fixture to", args.export_host)
-        print("Both patches apply. API 25 immersive rendering remains blocked.")
+        print("All three patches apply. Full browser presentation still needs an M119 device build.")
 
 
 if __name__ == "__main__":
