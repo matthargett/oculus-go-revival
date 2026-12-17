@@ -114,6 +114,8 @@ def check(out, dtbs_only):
     image = (boot / "Image.gz-dtb").read_bytes()
     dec = zlib.decompressobj(31)
     raw = dec.decompress(image, 128 << 20)
+    require("CONFIG_QCA_CLD_WLAN=m" in cfg, "WLAN must be a separate module")
+    require(image == (boot / "Image.gz").read_bytes() + b"".join(trees), "stale gzip")
     require(dec.eof and dec.unused_data == b"".join(trees), "appended DTB order or contents")
     require(raw[56:60] == b"ARM\x64" and raw == (boot / "Image").read_bytes(), "ARM64 Image")
     require(b"Linux version 4.4.302-pacific" in raw, "kernel release")

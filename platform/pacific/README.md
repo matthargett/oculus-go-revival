@@ -1,7 +1,8 @@
 # Pacific portability checks
 
-The [4.4 port](linux44/) prepares a separate source tree. The audit tools here inspect an existing Go installation and compare trusted kernel
-sources on the host. The audit never installs an image, changes security policy,
+The [4.4 port](linux44/) prepares a separate source tree. The audit tools here
+inspect an existing Go installation and compare trusted kernel sources on
+the host. The audit never installs an image, changes security policy,
 opens input devices or modifies the supplied source trees. See the separate
 [Sony controller and FF notes](SONY.md) for the experimental kernel patches.
 
