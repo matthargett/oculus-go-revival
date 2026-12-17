@@ -412,6 +412,8 @@ void android_main(android_app* app) {
     c.java.ActivityObject = app->activity->clazz;
     auto init = vrapi_DefaultInitParms(&c.java);
     bool initialized = vrapi_Initialize(&init) == VRAPI_INITIALIZE_SUCCESS;
+    // Leave Android gamepad keys and motion on the NativeActivity queue.
+    if (initialized) vrapi_SetPropertyInt(&c.java, VRAPI_EAT_NATIVE_GAMEPAD_EVENTS, 0);
     if (!initialized || !c.egl.Create()) {
         LOGE("Cinema initialization failed");
         ANativeActivity_finish(app->activity);
