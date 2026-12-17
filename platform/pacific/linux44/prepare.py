@@ -18,6 +18,8 @@ SERIES = [
     "pacific-thermal.patch",
     "ramoops-memory-region.patch",
     "ramoops-dt-size.patch",
+    "import-sensors.py",
+    "sensors.patch",
 ]
 
 
