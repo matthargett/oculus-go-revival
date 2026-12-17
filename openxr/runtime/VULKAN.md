@@ -129,8 +129,10 @@ adb shell 'setprop debug.go.hz ""'
 
 ## Scope and tests
 
-Use a single XR thread, a single graphics queue, one session and one
-opaque stereo projection. This experiment uses independent, single-sample,
+Use a single XR thread, a single graphics queue and one session. The
+[ordered layer path](README.md#ordered-composition) shares the VrApi
+submission code. The 16-layer visual check used GLES. The Vulkan
+sample submits one opaque stereo projection with independent, single-sample,
 single-mip `VK_FORMAT_R8G8B8A8_UNORM` color images with color attachment
 and sampled usage. The private allocator accepts **1024×1024** only.
 The private path advertises this as the recommended and maximum extent.

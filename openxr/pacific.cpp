@@ -1,8 +1,9 @@
 // Local GLES/Vulkan proof of concept, one Activity, one XR thread, one XR session.
 // Shared by the in-app demo and the separate broker-discoverable runtime.
-// Restrict the test to a single opaque projection with separate or packed eye images.
+// Keep the single opaque projection demo independent of the broker layer adapter.
 #ifdef PACIFIC_VULKAN
 #include "runtime/vk.h"
+#include "runtime/layers.h"
 #else
 #include "hx_runtime.h"
 #endif
@@ -31,13 +32,16 @@ struct HxSessionGfx {
     long long loggedFrame;
     double displayTime;
     ovrTracking2 tracking;
-    HxSwapchainGfx *last[2];
+    uint64_t flushCount;
     int stereoFrames;
 };
 
 struct HxSwapchainGfx {
     ovrTextureSwapChain *chain;
     int width, height;
+    // Zero until referenced. A later frame can still be queued when an
+    // application destroys an image submitted several frames ago.
+    uint64_t usedUntilFlush;
 #ifdef PACIFIC_VULKAN
     go_vk::Chain vk;
 #endif
@@ -172,7 +176,7 @@ void leave() {
     if (window) ANativeWindow_release(window);
     window = nullptr;
     session.predicted = false;
-    session.last[0] = session.last[1] = nullptr;
+    ++session.flushCount;
     session.index = 0;
     session.loggedFrame = 0;
 }
@@ -187,15 +191,14 @@ void predict() {
     session.predicted = true;
 }
 
-bool submit(const ovrLayerProjection2& layer, bool flush) {
+bool submit(const ovrLayerHeader2 **layers, uint32_t count, bool flush) {
     predict();
-    const ovrLayerHeader2 *layers[] = {&layer.Header};
     ovrSubmitFrameDescription2 frame{};
     frame.Flags = flush ? VRAPI_FRAME_FLAG_FLUSH : 0;
     frame.SwapInterval = flush ? 1 : pacing.interval;
     frame.FrameIndex = session.index;
     frame.DisplayTime = session.displayTime;
-    frame.LayerCount = 1;
+    frame.LayerCount = count;
     frame.Layers = layers;
     ovrResult result = vrapi_SubmitFrame2(session.vr, &frame);
     session.predicted = false;
@@ -204,9 +207,23 @@ bool submit(const ovrLayerProjection2& layer, bool flush) {
     return result >= 0;
 }
 
+bool submit(const ovrLayerProjection2 &layer, bool flush) {
+    const ovrLayerHeader2 *header = &layer.Header;
+    return submit(&header, 1, flush);
+}
+
+ovrMatrix4f projectionUV(const XrFovf &fov) {
+    constexpr float nearZ = 0.1f;
+    const ovrMatrix4f projection = ovrMatrix4f_CreateProjection(
+        nearZ * tanf(fov.angleLeft), nearZ * tanf(fov.angleRight),
+        nearZ * tanf(fov.angleDown), nearZ * tanf(fov.angleUp), nearZ, 0);
+    return ovrMatrix4f_TanAngleMatrixFromProjection(&projection);
+}
+
 void black(bool flush) {
-    if (!submit(vrapi_DefaultLayerBlackProjection2(), flush) && flush) leave();
-    session.last[0] = session.last[1] = nullptr;
+    if (!submit(vrapi_DefaultLayerBlackProjection2(), flush)) {
+        if (flush) leave();
+    } else if (flush) ++session.flushCount;
 }
 } // namespace
 
@@ -506,7 +523,7 @@ XrResult gfxCreateSwapchain(HxSessionGfx *g, const XrSwapchainCreateInfo *ci,
 
 void gfxDestroySwapchain(HxSwapchainGfx *sc) {
     if (!sc) return;
-    if (session.vr && (session.last[0] == sc || session.last[1] == sc)) black(true);
+    if (session.vr && sc->usedUntilFlush == session.flushCount + 1) black(true);
 #ifdef PACIFIC_VULKAN
     if (go_vk::queue) go_vk::drain(sc->vk);
 #endif
@@ -566,13 +583,7 @@ void gfxCompose(HxSessionGfx *g, const HxConfig&, const XrPosef&,
         auto& texture = layer.Textures[eye];
         texture.ColorSwapChain = sc->chain;
         texture.SwapChainIndex = v.imageIndex;
-        // The app rendered HyperXR's symmetric FOV. Map those exact tangents
-        // to the image so the Go's compositor alone applies distortion.
-        constexpr float nearZ = 0.1f;
-        const ovrMatrix4f projection = ovrMatrix4f_CreateProjection(
-            nearZ * tanf(v.fov.angleLeft), nearZ * tanf(v.fov.angleRight),
-            nearZ * tanf(v.fov.angleDown), nearZ * tanf(v.fov.angleUp), nearZ, 0);
-        texture.TexCoordsFromTanAngles = ovrMatrix4f_TanAngleMatrixFromProjection(&projection);
+        texture.TexCoordsFromTanAngles = projectionUV(v.fov);
 #ifdef PACIFIC_VULKAN
         if (go_vk::path != go_vk::Path::GLES)
             pacific::flipVulkanY(texture.TexCoordsFromTanAngles);
@@ -593,9 +604,114 @@ void gfxCompose(HxSessionGfx *g, const HxConfig&, const XrPosef&,
 #endif
     if (submit(layer, false)) {
         pacing.record(activity);
-        g->last[0] = views[0].swapchain;
-        g->last[1] = views[1].swapchain;
+        for (int eye = 0; eye < 2; ++eye)
+            views[eye].swapchain->usedUntilFlush = g->flushCount + 1;
         if (++g->stereoFrames == 1) INFO("First stereo SubmitFrame2 accepted");
     }
 }
 } // namespace hxp
+
+#ifdef PACIFIC_VULKAN
+namespace {
+ovrMatrix4f rotation(const XrQuaternionf &q) {
+    ovrQuatf quat{q.x, q.y, q.z, q.w};
+    return ovrMatrix4f_CreateFromQuaternion(&quat);
+}
+
+// VrApi uses one tracking sample for all the layers in a frame. Express
+// each app image in the corresponding eye's coordinates before timewarp.
+ovrMatrix4f projectionMatrix(const HxComposeView &v, const XrPosef &head) {
+    const auto relative = rotation(hx::qmul(hx::qconj(v.pose.orientation), head.orientation));
+    const auto uv = projectionUV(v.fov);
+    return ovrMatrix4f_Multiply(&uv, &relative);
+}
+
+ovrMatrix4f quadMatrix(const HxComposeQuad &q, const XrPosef &head, float ipd, int eye) {
+    XrPosef offset = hx::identity();
+    offset.position.x = (eye ? .5f : -.5f) * ipd;
+    const auto pose = hx::compose(hx::inverse(hx::compose(head, offset)), q.pose);
+    auto model = rotation(pose.orientation);
+    for (int i = 0; i < 3; ++i) {
+        model.M[i][0] *= q.size.width * .5f;
+        model.M[i][1] *= q.size.height * .5f;
+    }
+    model.M[0][3] = pose.position.x;
+    model.M[1][3] = pose.position.y;
+    model.M[2][3] = pose.position.z;
+    // UnitSquare includes an upper-left texture flip. Undo it for GLES.
+    auto uv = ovrMatrix4f_TanAngleMatrixFromUnitSquare(&model);
+    if (go_vk::path == go_vk::Path::GLES) pacific::flipVulkanY(uv);
+    if (q.eye >= 0 && q.eye != eye) {
+        // Send this eye's rays outside the sample rectangle. Do not use a
+        // null chain, which the compositor rejects for a projection layer.
+        for (int j = 0; j < 4; ++j) uv.M[0][j] = 2 * uv.M[2][j];
+    }
+    return uv;
+}
+} // namespace
+
+void pacificComposeLayers(HxSessionGfx *g, const HxConfig &cfg, const XrPosef &head,
+                          const PacificLayers &batch) {
+    if (g != &session || !g->vr) return;
+    if (!batch.count || batch.count > ovrMaxLayerCount) { black(false); return; }
+    predict();
+    ovrLayerProjection2 layers[ovrMaxLayerCount];
+    const ovrLayerHeader2 *headers[ovrMaxLayerCount];
+    HxSwapchainGfx *used[2 * ovrMaxLayerCount];
+    uint32_t images[2 * ovrMaxLayerCount], unique = 0;
+    for (uint32_t i = 0; i < batch.count; ++i) {
+        const auto &src = batch.items[i];
+        auto &layer = layers[i];
+        layer = vrapi_DefaultLayerProjection2();
+        layer.HeadPose = g->tracking.HeadPose;
+        const bool blend = src.quad ? src.plane.blendAlpha : src.views[0].blendAlpha;
+        auto &header = layer.Header;
+        headers[i] = &header;
+        header.SrcBlend = blend && src.straight ? VRAPI_FRAME_LAYER_BLEND_SRC_ALPHA :
+                                                 VRAPI_FRAME_LAYER_BLEND_ONE;
+        header.DstBlend = blend ? VRAPI_FRAME_LAYER_BLEND_ONE_MINUS_SRC_ALPHA :
+                                  VRAPI_FRAME_LAYER_BLEND_ZERO;
+        header.Flags |= VRAPI_FRAME_LAYER_FLAG_CLIP_TO_TEXTURE_RECT;
+        for (int eye = 0; eye < 2; ++eye) {
+            auto *sc = src.quad ? src.plane.swapchain : src.views[eye].swapchain;
+            auto index = src.quad ? src.plane.imageIndex : src.views[eye].imageIndex;
+            const auto &rect = src.quad ? src.plane.rect : src.views[eye].rect;
+            if (!sc || index >= 3 || !pacific::fits(rect, sc->width, sc->height)) {
+                g->submitFailed = true;
+                return;
+            }
+            auto &texture = layer.Textures[eye];
+            texture.ColorSwapChain = sc->chain;
+            texture.SwapChainIndex = index;
+            auto &uv = texture.TexCoordsFromTanAngles;
+            if (src.quad) uv = quadMatrix(src.plane, head, cfg.ipdM, eye);
+            else {
+                uv = projectionMatrix(src.views[eye], head);
+                if (go_vk::path != go_vk::Path::GLES) pacific::flipVulkanY(uv);
+            }
+            pacific::mapEye(layer, eye, rect, sc->width, sc->height);
+            // An atlas can feed many layers. Wait once per released image.
+            uint32_t j = 0;
+            while (j < unique && (used[j] != sc || images[j] != index)) ++j;
+            if (j == unique) {
+                used[j] = sc;
+                images[j] = index;
+                ++unique;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < unique; i += 2) {
+        const auto j = i + 1 < unique ? i + 1 : i;
+        if (!go_vk::ready(used[i]->vk, images[i], used[j]->vk, images[j])) {
+            g->submitFailed = true;
+            return;
+        }
+    }
+    if (submit(headers, batch.count, false)) {
+        for (uint32_t i = 0; i < unique; ++i) used[i]->usedUntilFlush = g->flushCount + 1;
+        pacing.record(activity);
+        if (++g->stereoFrames == 1) INFO("First ordered SubmitFrame2 accepted layers=%u images=%u",
+                                          batch.count, unique);
+    }
+}
+#endif
