@@ -50,6 +50,59 @@ with no subfolders. The app lists MP4, M4V, MKV and WebM files. Return to
 the film list and reopen the app to refresh it. **Uninstalling the app also
 deletes its movie folder.** Keep the originals elsewhere.
 
+## Optional private Vulkan theater
+
+The experimental ARM64 theater adds a dim circular room behind the menu
+and flat cinema screen. Press T or gamepad Y (Triangle) to toggle it. The
+regular build keeps the black background. Full-sphere and 180° video skip
+the room. Playback, stereo packing and cadence use the same player in both
+variants.
+
+First follow the [private Pixel XL driver build](../../vulkan/marlin/app/README.md)
+for a dedicated Go. Point `MARLIN_LIBS` at the resulting `arm64-v8a`
+directory. The build uses the NDK's glslc and spirv-val tools. To select a
+different shader tool directory set `SHADER_TOOLS`. From the repository root
+run
+
+```sh
+govr/cinema/build.sh --with-theater --with-dts
+adb install -r govr/build/cinema/cinema.apk
+```
+
+Omit `--with-dts` to skip FFmpeg. The private APK embeds proprietary inputs.
+Keep the library directory and build artifacts local. This variant changes
+no system driver. A failure to create the room falls back to black if the
+application and libraries loaded successfully.
+
+* Vulkan 1.1 draws two views into a 384×384 array using native multiview
+  and a view mask of 3. A fixed shader density function concentrates detail
+  at the center of each eye. A one-tap inverse resolve per eye writes a
+  rectilinear 1024×1024 image into a shared gralloc allocation. This is
+  software foveation, with no advertised fragment density map extension.
+* VrApi sees two triple-buffered eye textures for the projection. A Vulkan
+  fence wait completes the writes before submission. For a nearly static
+  head pose the compositor can reuse a room image and its original pose
+  for up to half a second. Looking around or recentering refreshes the
+  view. Six imported allocations can require about 30 MiB on the tested
+  driver. Check timing while moving and playing high-bitrate video.
+* The room only replaces the black base layer. MediaPlayer still feeds
+  its Android surface swapchain directly to the VrApi cylinder. The
+  theater never imports, resolves, reads back or distorts a movie frame.
+  The original compositor handles the per-eye crop, projection and lens
+  correction. This does not measure internal decoder or compositor copies.
+
+To check projection and density inversion without a device, run
+
+```sh
+c++ -std=c++17 -I"$VRAPI_HOME/Include" govr/cinema/theater/test.cpp -o /tmp/theater-test
+/tmp/theater-test
+```
+
+Check GoCinema logs for `Theater first stereo frame complete`. Inspect both
+views of a known stereo test clip, then toggle the room and compare eye
+order and aspect. Test seeking, pause, suspend, 60/72 Hz changes and return
+to the menu. The headset's sustained performance requires measurement.
+
 ## Optional DTS and DTS-HD audio for MKV
 
 Build this variant for Matroska films with DTS as the first audio track.
