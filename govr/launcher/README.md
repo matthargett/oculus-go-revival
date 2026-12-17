@@ -53,3 +53,9 @@ For a device check, launch each available card, return, aim between cards
 and use the D-pad. Check that the next launch matches the highlighted title.
 The room is one static triangle mesh rendered from each eye's predicted
 view into 1024×1024 swap chains. Menu artwork is drawn once at startup.
+
+With the default native input hooks, VrApi may log gamepad keys in
+`InputHooks_Internal` without delivering them to the app. The launcher
+sets `VRAPI_EAT_NATIVE_GAMEPAD_EVENTS` to zero after initialization.
+Verify a virtual or physical gamepad, since an injected keyboard-source
+`adb shell input keyevent 96` can mask the problem.
