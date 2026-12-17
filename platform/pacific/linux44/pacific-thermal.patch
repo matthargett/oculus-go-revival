@@ -1,0 +1,24 @@
+--- a/arch/arm/boot/dts/qcom/oculus-pacific-v1.0.dts
++++ b/arch/arm/boot/dts/qcom/oculus-pacific-v1.0.dts
+@@ -17,4 +17,9 @@
+ #include "oculus-pacific.dtsi"
+
++/* Keep the Pacific VDD restriction cap omitted by the 4.4 SoC DTSI. */
++&msm_thermal_freq {
++	qcom,max-freq-level = <1190400>;
++};
++
+ / {
+ 	model = "Oculus Pacific CNC";
+--- a/arch/arm/boot/dts/qcom/oculus-pacific-v1.1.dts
++++ b/arch/arm/boot/dts/qcom/oculus-pacific-v1.1.dts
+@@ -16,4 +16,9 @@
+ #include "apq8096pro-v1.1.dtsi"
+ #include "oculus-pacific.dtsi"
++
++/* Keep the Pacific VDD restriction cap omitted by the 4.4 SoC DTSI. */
++&msm_thermal_freq {
++	qcom,max-freq-level = <1209600>;
++};
+
+ / {

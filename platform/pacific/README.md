@@ -1,7 +1,8 @@
 # Pacific portability checks
 
-These tools inspect an existing Go installation and compare trusted kernel
-sources on the host. No part installs an image, changes security policy,
+The [4.4 port](linux44/) prepares a separate source tree. The audit tools here
+inspect an existing Go installation and compare trusted kernel sources on
+the host. The audit never installs an image, changes security policy,
 opens input devices or modifies the supplied source trees. See the separate
 [Sony controller and FF notes](SONY.md) for the experimental kernel patches.
 
@@ -70,7 +71,8 @@ does not establish a usable mode.
    selects [4.4.302 m1s1_defconfig](https://github.com/LineageOS/android_kernel_google_marlin/blob/81dd0ed4bd78799e5313771e7abd9f13293fcf83/arch/arm64/configs/m1s1_defconfig).
    Start a separate Pacific target from its msm8996 kernel and legacy Android
    adaptations. Carry over the Go's boot geometry and choose gzip plus
-   appended DTBs. Discard the Pixel's UFS path, HTC sensor hub, panel,
+   appended DTBs. Keep UFS and ICE with Pacific wiring. The EVT Go tested here
+   boots via `624000.ufshc`. Drop the Pixel HTC sensor hub, panel,
    dedicated vendor layout and telephony assumptions. Check actual image
    sizes and recovery paths offline before planning any hardware boot.
 2. **Restore board devices first.** Rebase [Pacific board definitions](https://github.com/facebookincubator/oculus-linux-kernel/blob/9475755c1a328a7b873721897ef339a8ad35c86a/arch/arm/boot/dts/qcom/oculus-pacific.dtsi)

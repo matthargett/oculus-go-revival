@@ -1,0 +1,510 @@
+--- /dev/null
++++ b/drivers/power/supply/qcom/pacific-charge.h
+@@ -0,0 +1,89 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _QPNP_PACIFIC_CHARGE_H
++#define _QPNP_PACIFIC_CHARGE_H
++
++/* Pacific PMI8996. Limits are (mA, mV) pairs, ordered by temperature,
++ * aggregate cycles, then low/high battery voltage.
++ */
++struct pacific_charge_table {
++	unsigned int temp[2];
++	unsigned int cycles[4];
++	unsigned int mv[4];
++	unsigned int limits[32];
++};
++
++struct pacific_charge_sample {
++	int temp_decic;
++	int cycles;
++	int mv;
++};
++
++static inline int pacific_charge_valid(const struct pacific_charge_table *t)
++{
++	static const unsigned int ceiling_ma[] = {
++		1400, 1000, 1000, 500, 800, 500, 800, 500,
++		1400, 1000, 1200, 800, 800, 800, 800, 800
++	};
++	int i;
++
++	/* Only the two shipping Pacific DTBs are supported. */
++	if (t->temp[0] || t->temp[1] != 150 ||
++	    t->cycles[0] || t->cycles[1] != 200 ||
++	    t->cycles[2] != 300 || t->cycles[3] != 1100 ||
++	    t->mv[0] != 3900 || t->mv[1] != 3800 ||
++	    t->mv[2] != 3600 || t->mv[3] != 3600)
++		return 0;
++	for (i = 0; i < 16; i++) {
++		unsigned int ma = t->limits[2 * i];
++		unsigned int mv = t->limits[2 * i + 1];
++
++		if (ma < 500 || ma > ceiling_ma[i] ||
++		    mv != (i % 8 >= 6 ? 3600 : 4160))
++			return 0;
++		if (i % 2 && ma > t->limits[2 * i - 2])
++			return 0;
++	}
++	return 1;
++}
++
++static inline const unsigned int *pacific_charge_limit(
++		const struct pacific_charge_table *t,
++		const struct pacific_charge_sample *s)
++{
++	unsigned int temp, age, high;
++
++	/* Reject empty history and stay inside the Go's hard JEITA window.
++	 * Hardware JEITA and thermal votes remain authoritative.
++	 */
++	if (s->cycles <= 0 || s->cycles > 65535 || s->mv <= 0 ||
++	    s->mv > 4160 || s->temp_decic <= 50 || s->temp_decic >= 440)
++		return 0;
++
++	temp = s->temp_decic >= t->temp[1];
++	for (age = 0; age < 3 && s->cycles >= t->cycles[age + 1]; age++)
++		;
++	/* In 3.18 the two-stage loop always indexed mv[0]. Use the
++	 * corresponding (never higher) voltage threshold for this age.
++	 */
++	high = s->mv >= t->mv[age];
++	return &t->limits[((temp * 4 + age) * 2 + high) * 2];
++}
++
++#ifdef __KERNEL__
++static inline bool pacific_charge_opted_in(void)
++{
++	return of_property_read_bool(of_root, "oculus,enable-staged-charging");
++}
++
++#if IS_REACHABLE(CONFIG_QPNP_FG)
++int pacific_fg_sample(struct power_supply *psy,
++		      struct pacific_charge_sample *sample);
++#else
++static inline int pacific_fg_sample(struct power_supply *psy,
++				    struct pacific_charge_sample *sample)
++{
++	return -ENODEV;
++}
++#endif
++#endif
++#endif
+--- a/drivers/power/supply/qcom/qpnp-fg.c
++++ b/drivers/power/supply/qcom/qpnp-fg.c
+@@ -32,6 +32,9 @@
+ #include <linux/module.h>
+ #include <linux/ktime.h>
+ #include <linux/power_supply.h>
++#ifdef CONFIG_PACIFIC_BOARD
++#include "pacific-charge.h"
++#endif
+ #include <linux/of_batterydata.h>
+ #include <linux/spinlock.h>
+ #include <linux/string_helpers.h>
+@@ -175,6 +178,9 @@
+ };
+
+ struct fg_cyc_ctr_data {
++#ifdef CONFIG_PACIFIC_BOARD
++	bool			restored;
++#endif
+ 	bool			en;
+ 	bool			started[BUCKET_COUNT];
+ 	u16			count[BUCKET_COUNT];
+@@ -2967,18 +2973,28 @@
+ 	int rc = 0, i, address;
+ 	u8 data[2];
+
++#ifdef CONFIG_PACIFIC_BOARD
++	mutex_lock(&chip->cyc_ctr.lock);
++	chip->cyc_ctr.restored = true;
++#endif
+ 	fg_mem_lock(chip);
+ 	for (i = 0; i < BUCKET_COUNT; i++) {
+ 		address = BATT_CYCLE_NUMBER_REG + i * 2;
+ 		rc = fg_mem_read(chip, (u8 *)&data, address, 2,
+ 				BATT_CYCLE_OFFSET, 0);
+-		if (rc)
++		if (rc) {
++#ifdef CONFIG_PACIFIC_BOARD
++			chip->cyc_ctr.restored = false;
++#endif
+ 			pr_err("Failed to read BATT_CYCLE_NUMBER[%d] rc: %d\n",
+ 				i, rc);
+-		else
++		} else
+ 			chip->cyc_ctr.count[i] = data[0] | data[1] << 8;
+ 	}
+ 	fg_mem_release(chip);
++#ifdef CONFIG_PACIFIC_BOARD
++	mutex_unlock(&chip->cyc_ctr.lock);
++#endif
+ }
+
+ static void clear_cycle_counter(struct fg_chip *chip)
+@@ -2988,6 +3004,11 @@
+ 	if (!chip->cyc_ctr.en)
+ 		return;
+
++#ifdef CONFIG_PACIFIC_BOARD
++	/* Never zero the Go's age record on a profile mismatch or removal. */
++	WRITE_ONCE(chip->cyc_ctr.restored, false);
++	return;
++#endif
+ 	len = sizeof(chip->cyc_ctr.count);
+ 	memset(chip->cyc_ctr.count, 0, len);
+ 	for (i = 0; i < BUCKET_COUNT; i++) {
+@@ -4753,6 +4774,54 @@
+
+ 	return 0;
+ }
++
++#ifdef CONFIG_PACIFIC_BOARD
++/* Read the two 16-bit values from the same registers as update_sram_data()
++ * and update_temp_data(). Do not charge using cached or fake measurements.
++ */
++int pacific_fg_sample(struct power_supply *psy,
++		      struct pacific_charge_sample *sample)
++{
++	struct fg_chip *chip;
++	int i, rc, count = 0;
++	u8 tmp[2], vbat[2];
++
++	if (!psy || psy->desc->get_property != fg_power_get_property)
++		return -ENODEV;
++	chip = power_supply_get_drvdata(psy);
++	if (!chip->cyc_ctr.en || !chip->profile_loaded || chip->battery_missing ||
++	    chip->sw_rbias_ctrl || chip->fg_restarting)
++		return -ENODATA;
++
++	mutex_lock(&chip->cyc_ctr.lock);
++	if (!chip->cyc_ctr.restored) {
++		mutex_unlock(&chip->cyc_ctr.lock);
++		return -ENODATA;
++	}
++	for (i = 0; i < BUCKET_COUNT; i++)
++		count += chip->cyc_ctr.count[i];
++	mutex_unlock(&chip->cyc_ctr.lock);
++
++	rc = fg_mem_read(chip, tmp, fg_data[FG_DATA_BATT_TEMP].address,
++			 sizeof(tmp), fg_data[FG_DATA_BATT_TEMP].offset, 0);
++	if (rc)
++		return rc;
++	rc = fg_mem_read(chip, vbat, fg_data[FG_DATA_VOLTAGE].address,
++			 sizeof(vbat), fg_data[FG_DATA_VOLTAGE].offset, 0);
++	if (rc)
++		return rc;
++	if (chip->fg_restarting || chip->battery_missing || !chip->profile_loaded)
++		return -ENODATA;
++
++	sample->temp_decic = (s16)(tmp[0] | tmp[1] << 8) *
++			     TEMP_LSB_16B / 1000 - DECIKELVIN;
++	sample->mv = div_u64((u64)(vbat[0] | vbat[1] << 8) * LSB_16B_NUMRTR,
++			     LSB_16B_DENMTR) / 1000;
++	sample->cycles = count / BUCKET_COUNT;
++	return 0;
++}
++EXPORT_SYMBOL_GPL(pacific_fg_sample);
++#endif
+
+ static int fg_power_set_property(struct power_supply *psy,
+ 				  enum power_supply_property psp,
+@@ -9015,6 +9084,10 @@
+ 	int rc = 0;
+ 	struct power_supply_config bms_psy_cfg;
+
++#ifdef CONFIG_PACIFIC_BOARD
++	if (!pacific_charge_opted_in())
++		return -ENODEV;
++#endif
+ 	if (!pdev) {
+ 		pr_err("no valid spmi pointer\n");
+ 		return -ENODEV;
+--- a/drivers/power/supply/qcom/qpnp-smbcharger.c
++++ b/drivers/power/supply/qcom/qpnp-smbcharger.c
+@@ -43,6 +43,9 @@
+ #include <linux/ktime.h>
+ #include <linux/extcon.h>
+ #include <linux/pmic-voter.h>
++#ifdef CONFIG_PACIFIC_BOARD
++#include "pacific-charge.h"
++#endif
+ #ifdef CONFIG_HTC_BATT
+ #include <linux/power/htc_battery.h>
+ #include <linux/usb/usb_typec.h>
+@@ -310,6 +313,14 @@
+ 	struct votable			*hw_aicl_rerun_enable_indirect_votable;
+ 	struct votable			*aicl_deglitch_short_votable;
+ 	struct votable			*hvdcp_enable_votable;
++#ifdef CONFIG_PACIFIC_BOARD
++	struct pacific_charge_table	pacific_table;
++	struct delayed_work		pacific_work;
++	struct mutex			pacific_lock;
++	bool				pacific_running;
++	bool				pacific_blocked;
++	int				pacific_ma;
++#endif
+ 	/* extcon for VBUS / ID notification to USB */
+ 	struct extcon_dev		*extcon;
+ };
+@@ -408,6 +419,7 @@
+ 	PM_ESR_PULSE = BIT(2),
+ 	PM_PARALLEL_TAPER = BIT(3),
+ 	PM_DETECT_HVDCP = BIT(4),
++	PM_PACIFIC_STAGE = BIT(5),
+ };
+
+ /* fcc_voters */
+@@ -1795,6 +1807,11 @@
+ #define EN_BAT_CHG_BIT		BIT(1)
+ static int smbchg_charging_en(struct smbchg_chip *chip, bool en)
+ {
++#ifdef CONFIG_PACIFIC_BOARD
++	/* Also cover direct battery-FET reset requests outside the voter. */
++	if (READ_ONCE(chip->pacific_blocked))
++		en = false;
++#endif
+ 	/* The en bit is configured active low */
+ 	return smbchg_masked_write(chip, chip->bat_if_base + CMD_CHG_REG,
+ 			EN_BAT_CHG_BIT, en ? 0 : EN_BAT_CHG_BIT);
+@@ -3710,6 +3727,125 @@
+ 	return rc;
+ }
+
++#ifdef CONFIG_PACIFIC_BOARD
++#define PACIFIC_VOTER	"PACIFIC_STAGE"
++#define PACIFIC_CHECK_MS	5000
++static int pacific_read_table(struct smbchg_chip *chip)
++{
++	struct device_node *np = chip->dev->of_node;
++	struct pacific_charge_table *t = &chip->pacific_table;
++
++	if (!of_property_read_bool(np, "qcom,batt-stage-adjustments"))
++		return -EINVAL;
++#define READ_STAGE(name, field) do {						\
++	if (of_property_count_u32_elems(np, name) != ARRAY_SIZE(t->field) || \
++	    of_property_read_u32_array(np, name, t->field, ARRAY_SIZE(t->field))) \
++		return -EINVAL;							\
++} while (0)
++	READ_STAGE("qcom,stage-temp-thresh", temp);
++	READ_STAGE("qcom,stage-cycle-thresh", cycles);
++	READ_STAGE("qcom,stage-mv-thresh", mv);
++	READ_STAGE("qcom,stage-limits", limits);
++#undef READ_STAGE
++	return pacific_charge_valid(t) ? 0 : -EINVAL;
++}
++
++/* A dedicated suspend voter preserves thermal, battery and userspace votes. */
++static int pacific_inhibit(struct smbchg_chip *chip)
++{
++	int rc;
++
++	WRITE_ONCE(chip->pacific_blocked, true);
++	rc = vote(chip->battchg_suspend_votable, PACIFIC_VOTER, true, 0);
++	if (rc)
++		dev_err_ratelimited(chip->dev, "charge suspend vote failed %d\n", rc);
++	/* vote() records even a failed vote and may skip a repeated request. */
++	return smbchg_charging_en(chip, false);
++}
++
++static int pacific_stage_apply(struct smbchg_chip *chip)
++{
++	struct pacific_charge_sample sample;
++	const unsigned int *limit;
++	int rc;
++
++	if (!chip->batt_present || !is_bms_psy_present(chip))
++		return -ENODEV;
++	rc = pacific_fg_sample(chip->bms_psy, &sample);
++	if (rc)
++		return rc;
++
++	limit = pacific_charge_limit(&chip->pacific_table, &sample);
++	if (!limit || sample.mv > limit[1])
++		return -ERANGE;
++	if (!READ_ONCE(chip->pacific_blocked) &&
++	    chip->pacific_ma == limit[0] && chip->vfloat_mv == limit[1])
++		return 0;
++
++	rc = pacific_inhibit(chip);
++	if (rc)
++		return rc;
++	rc = smbchg_float_voltage_set(chip, limit[1]);
++	if (rc)
++		return rc;
++	rc = vote(chip->fcc_votable, PACIFIC_VOTER, true, limit[0]);
++	if (rc)
++		return rc;
++	rc = rerun_election(chip->fcc_votable);
++	if (rc || chip->fastchg_current_ma <= 0 ||
++	    chip->fastchg_current_ma > limit[0])
++		return rc ? rc : -ERANGE;
++	chip->pacific_ma = limit[0];
++	WRITE_ONCE(chip->pacific_blocked, false);
++	return vote(chip->battchg_suspend_votable, PACIFIC_VOTER, false, 0);
++}
++
++static void pacific_stage_work(struct work_struct *work)
++{
++	struct smbchg_chip *chip = container_of(work, struct smbchg_chip,
++					      pacific_work.work);
++	int rc;
++
++	if (!READ_ONCE(chip->usb_present) && !READ_ONCE(chip->dc_present)) {
++		if (pacific_inhibit(chip))
++			goto retry;
++		smbchg_relax(chip, PM_PACIFIC_STAGE);
++		return;
++	}
++	smbchg_stay_awake(chip, PM_PACIFIC_STAGE);
++	rc = pacific_stage_apply(chip);
++	if (rc) {
++		int disable_rc = pacific_inhibit(chip);
++
++		dev_warn_ratelimited(chip->dev,
++			"Pacific charge blocked, stage=%d disable=%d\n",
++			rc, disable_rc);
++	}
++retry:
++	schedule_delayed_work(&chip->pacific_work,
++			      msecs_to_jiffies(PACIFIC_CHECK_MS));
++}
++
++static void pacific_stage_event(struct smbchg_chip *chip)
++{
++	mutex_lock(&chip->pacific_lock);
++	if (chip->pacific_running)
++		mod_delayed_work(system_wq, &chip->pacific_work, 0);
++	mutex_unlock(&chip->pacific_lock);
++}
++
++static void pacific_stage_stop(struct smbchg_chip *chip)
++{
++	mutex_lock(&chip->pacific_lock);
++	chip->pacific_running = false;
++	mutex_unlock(&chip->pacific_lock);
++	cancel_delayed_work_sync(&chip->pacific_work);
++	if (pacific_inhibit(chip))
++		dev_err(chip->dev, "failed to stop battery charging\n");
++	smbchg_relax(chip, PM_PACIFIC_STAGE);
++}
++#endif
++
+ static int smbchg_float_voltage_get(struct smbchg_chip *chip)
+ {
+ 	return chip->vfloat_mv;
+@@ -4181,7 +4317,8 @@
+ 		pr_warn("couldn't find battery max voltage rc=%d\n", rc);
+ 		ret = rc;
+ 	} else {
+-		if (chip->vfloat_mv != (max_voltage_uv / 1000)) {
++		if (!IS_ENABLED(CONFIG_PACIFIC_BOARD) &&
++		    chip->vfloat_mv != (max_voltage_uv / 1000)) {
+ 			pr_info("Vfloat changed from %dmV to %dmV for battery-type %s\n",
+ 				chip->vfloat_mv, (max_voltage_uv / 1000),
+ 				chip->battery_type);
+@@ -5853,6 +5990,9 @@
+ 			get_prop_batt_status(chip));
+ unlock:
+ 	mutex_unlock(&chip->usb_status_lock);
++#ifdef CONFIG_PACIFIC_BOARD
++	pacific_stage_event(chip);
++#endif
+ }
+
+ static int otg_oc_reset(struct smbchg_chip *chip)
+@@ -7023,6 +7163,8 @@
+ 		rc = smbchg_set_fastchg_current_user(chip, val->intval / 1000);
+ 		break;
+ 	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
++		if (IS_ENABLED(CONFIG_PACIFIC_BOARD))
++			return -EOPNOTSUPP;
+ 		rc = smbchg_float_voltage_set(chip, val->intval);
+ 		break;
+ 	case POWER_SUPPLY_PROP_SAFETY_TIMER_ENABLE:
+@@ -7735,6 +7877,9 @@
+ 	if (chip->dc_present != dc_present) {
+ 		/* dc changed */
+ 		chip->dc_present = dc_present;
++#ifdef CONFIG_PACIFIC_BOARD
++		pacific_stage_event(chip);
++#endif
+ 		if (chip->dc_psy_type != -EINVAL && chip->batt_psy)
+ 			power_supply_changed(chip->dc_psy);
+ 		smbchg_charging_status_change(chip);
+@@ -10525,6 +10670,11 @@
+ 	struct power_supply_config batt_psy_cfg = {};
+ 	struct power_supply_config dc_psy_cfg = {};
+
++#ifdef CONFIG_PACIFIC_BOARD
++	/* Do not touch the PMIC or FG during an unvalidated first boot. */
++	if (!pacific_charge_opted_in())
++		return -ENODEV;
++#endif
+ 	if (of_property_read_bool(pdev->dev.of_node, "qcom,external-typec")) {
+ 		/* read the type power supply name */
+ 		rc = of_property_read_string(pdev->dev.of_node,
+@@ -10713,6 +10863,11 @@
+ 	mutex_init(&chip->pm_lock);
+ 	mutex_init(&chip->wipower_config);
+ 	mutex_init(&chip->usb_status_lock);
++#ifdef CONFIG_PACIFIC_BOARD
++	mutex_init(&chip->pacific_lock);
++	INIT_DELAYED_WORK(&chip->pacific_work, pacific_stage_work);
++	chip->pacific_blocked = true;
++#endif
+ 	device_init_wakeup(chip->dev, true);
+
+ 	rc = smbchg_parse_peripherals(chip);
+@@ -10733,6 +10888,18 @@
+ 		goto votables_cleanup;
+ 	}
+
++#ifdef CONFIG_PACIFIC_BOARD
++	rc = pacific_inhibit(chip);
++	if (rc)
++		goto votables_cleanup;
++	rc = pacific_read_table(chip);
++	if (rc || chip->parallel.avail) {
++		rc = -EINVAL;
++		dev_err(chip->dev, "invalid Pacific charging configuration\n");
++		goto votables_cleanup;
++	}
++	chip->vfloat_mv = MIN_FLOAT_MV;
++#endif
+ 	rc = smbchg_regulator_init(chip);
+ 	if (rc) {
+ 		dev_err(&pdev->dev,
+@@ -10880,6 +11047,11 @@
+ 		smbchg_debug_mask = 0x06;
+ 	printk("smbchg_debug_mask=0x%X\n",smbchg_debug_mask);
+ #endif /* CONFIG_HTC_BATT */
++#ifdef CONFIG_PACIFIC_BOARD
++	mutex_lock(&chip->pacific_lock);
++	chip->pacific_running = true;
++	mutex_unlock(&chip->pacific_lock);
++#endif
+ 	rerun_hvdcp_det_if_necessary(chip);
+
+ 	update_usb_status(chip, is_usb_present(chip), false);
+@@ -10935,6 +11107,9 @@
+ {
+ 	struct smbchg_chip *chip = dev_get_drvdata(&pdev->dev);
+
++#ifdef CONFIG_PACIFIC_BOARD
++	pacific_stage_stop(chip);
++#endif
+ 	debugfs_remove_recursive(chip->debug_root);
+
+ 	destroy_votable(chip->aicl_deglitch_short_votable);
+@@ -10955,6 +11130,9 @@
+ 	struct smbchg_chip *chip = dev_get_drvdata(&pdev->dev);
+ 	int rc;
+
++#ifdef CONFIG_PACIFIC_BOARD
++	pacific_stage_stop(chip);
++#endif
+ #ifdef CONFIG_HTC_BATT
+ 	/* Force Disable SMB1351 OTG before device reboot/shutdown */
+ 	smbchg_external_otg_regulator_disable(chip->ext_otg_vreg.rdev);
