@@ -182,7 +182,7 @@ bool submit(const ovrLayerProjection2& layer, bool flush) {
     const ovrLayerHeader2 *layers[] = {&layer.Header};
     ovrSubmitFrameDescription2 frame{};
     frame.Flags = flush ? VRAPI_FRAME_FLAG_FLUSH : 0;
-    frame.SwapInterval = 1;
+    frame.SwapInterval = flush ? 1 : pacing.interval;
     frame.FrameIndex = session.index;
     frame.DisplayTime = session.displayTime;
     frame.LayerCount = 1;
@@ -525,9 +525,6 @@ void gfxCompose(HxSessionGfx *g, const HxConfig&, const XrPosef&,
                 const HxComposeView *views, uint32_t viewCount,
                 const HxComposeQuad*, uint32_t quadCount, const HxPassthroughState& pass) {
     if (g != &session || !g->vr) return;
-#ifdef PACIFIC_VULKAN
-    if (!go_vk::ready()) { g->submitFailed = true; return; }
-#endif
     if (viewCount != 2 || quadCount || pass.on) { black(false); return; }
     predict();
     ovrLayerProjection2 layer = vrapi_DefaultLayerProjection2();
@@ -562,6 +559,13 @@ void gfxCompose(HxSessionGfx *g, const HxConfig&, const XrPosef&,
                  uv.x, uv.y, uv.width, uv.height);
         }
     }
+#ifdef PACIFIC_VULKAN
+    if (!go_vk::ready(views[0].swapchain->vk, views[0].imageIndex,
+                      views[1].swapchain->vk, views[1].imageIndex)) {
+        g->submitFailed = true;
+        return;
+    }
+#endif
     if (submit(layer, false)) {
         pacing.record(activity);
         g->last[0] = views[0].swapchain;

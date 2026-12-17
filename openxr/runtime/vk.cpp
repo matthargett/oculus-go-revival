@@ -2,6 +2,7 @@
 
 #include <android/log.h>
 #include <dlfcn.h>
+#include <sys/system_properties.h>
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
 #include <string.h>
@@ -31,7 +32,13 @@ uint32_t family;
 VkCommandPool pool;
 bool created;
 PFN_vkQueueSubmit submit;
-PFN_vkQueueWaitIdle idle;
+PFN_vkCreateSemaphore createSemaphore;
+PFN_vkDestroySemaphore destroySemaphore;
+PFN_vkGetSemaphoreFdKHR exportFd;
+PFNEGLCREATESYNCKHRPROC makeSync;
+PFNEGLWAITSYNCKHRPROC serverWait;
+PFNEGLDESTROYSYNCKHRPROC dropSync;
+bool useSyncFd, announced;
 PFN_vkCreateFence createFence;
 PFN_vkDestroyFence destroyFence;
 PFN_vkWaitForFences waitFences;
@@ -98,7 +105,7 @@ bool extensions(bool forDevice, char (&names)[4096]) {
         // The separate Marlin client shim requests 1.1, including for
         // the sample's API 1.0 request. Other dependencies are core there.
         strcpy(names, forDevice ?
-            "VK_ANDROID_external_memory_android_hardware_buffer VK_EXT_queue_family_foreign" : "");
+            "VK_ANDROID_external_memory_android_hardware_buffer VK_EXT_queue_family_foreign VK_KHR_external_semaphore_fd" : "");
     } else {
         uint32_t size = sizeof(names);
         ovrResult r = forDevice ? vrapi_GetDeviceExtensionsVulkan(names, &size)
@@ -126,7 +133,8 @@ bool start(const XrGraphicsBindingVulkanKHR &b, EGLDisplay &d, EGLContext &c) {
 #undef LOAD
 #define LOAD(var, name) var = (PFN_##name)gd(device, #name); if (!var) return false
     LOAD(submit, vkQueueSubmit);
-    LOAD(idle, vkQueueWaitIdle);
+    LOAD(createSemaphore, vkCreateSemaphore);
+    LOAD(destroySemaphore, vkDestroySemaphore);
     LOAD(createFence, vkCreateFence);
     LOAD(destroyFence, vkDestroyFence);
     LOAD(waitFences, vkWaitForFences);
@@ -155,6 +163,37 @@ bool start(const XrGraphicsBindingVulkanKHR &b, EGLDisplay &d, EGLContext &c) {
     pool = result;
     if (path == Path::Shared) {
         if (!createEGL()) { ERR("Cannot open EGL context %#x", eglGetError()); return false; }
+        char mode[PROP_VALUE_MAX]{};
+        __system_property_get("debug.go.sync", mode);
+        const char *egl = eglQueryString(display, EGL_EXTENSIONS);
+        makeSync = (PFNEGLCREATESYNCKHRPROC)eglGetProcAddress("eglCreateSyncKHR");
+        serverWait = (PFNEGLWAITSYNCKHRPROC)eglGetProcAddress("eglWaitSyncKHR");
+        dropSync = (PFNEGLDESTROYSYNCKHRPROC)eglGetProcAddress("eglDestroySyncKHR");
+        exportFd = (PFN_vkGetSemaphoreFdKHR)gd(device, "vkGetSemaphoreFdKHR");
+        auto query = (PFN_vkGetPhysicalDeviceExternalSemaphoreProperties)
+            get(instance, "vkGetPhysicalDeviceExternalSemaphoreProperties");
+        VkPhysicalDeviceExternalSemaphoreInfo info{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO};
+        info.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+        VkExternalSemaphoreProperties props{VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES};
+        if (query) query(physical, &info, &props);
+        bool nativeFence = egl && strstr(egl, "EGL_ANDROID_native_fence_sync");
+        // Nougat's EGL wrapper may omit platform extensions from the public
+        // string. Only opt in after a successful native sync creation.
+        if (!nativeFence && makeSync && dropSync && strcmp(mode, "cpu")) {
+            EGLSyncKHR test = makeSync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
+            if (test != EGL_NO_SYNC_KHR) {
+                nativeFence = dropSync(display, test) == EGL_TRUE;
+            } else {
+                INFO("Native sync probe unavailable: %#x", eglGetError());
+            }
+        }
+        announced = false;
+        useSyncFd = strcmp(mode, "cpu") && makeSync && serverWait && dropSync && exportFd &&
+            egl && nativeFence && strstr(egl, "EGL_KHR_wait_sync") &&
+            (props.externalSemaphoreFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT);
+        INFO("Handoff %s (sync fd features=%u)", useSyncFd ? "sync_fd" : "image fence",
+             props.externalSemaphoreFeatures);
         d = display;
         c = context;
     } else {
@@ -225,6 +264,19 @@ bool setup(Chain &chain, ovrTextureSwapChain *textures, uint32_t w, uint32_t h) 
             VK_CHECK(createFence(device, &fci, nullptr, &f));
             fence = f;
         }
+        if (path == Path::Shared && useSyncFd) {
+            VkExportSemaphoreCreateInfo ext{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO};
+            ext.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+            VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+            sci.pNext = &ext;
+            VkSemaphore sem = VK_NULL_HANDLE;
+            if (createSemaphore(device, &sci, nullptr, &sem) == VK_SUCCESS)
+                chain.signal[i] = sem;
+            else {
+                useSyncFd = false;
+                INFO("No exportable semaphore, using image fences");
+            }
+        }
         auto &item = chain.images[i];
         if (path == Path::Native) {
             item.image = vrapi_GetTextureSwapChainBufferVulkan(textures, i);
@@ -257,6 +309,30 @@ bool setup(Chain &chain, ovrTextureSwapChain *textures, uint32_t w, uint32_t h) 
     return true;
 }
 
+// Transfer one binary payload into the same EGL command stream in which
+// SubmitFrame2 inserts its app fence. The Vulkan fence still protects reuse
+// of the barrier command buffer. A failed export may leave a semaphore
+// signaled, so stop using all export semaphores until session recreation.
+static bool enqueueWait(VkSemaphore sem) {
+    VkSemaphoreGetFdInfoKHR info{VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR};
+    info.semaphore = sem;
+    info.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    int fd = -1;
+    if (exportFd(device, &info, &fd) != VK_SUCCESS) return false;
+    if (fd == -1) return true; // sync_file convention for already signaled
+    EGLint attrs[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fd, EGL_NONE};
+    // The Android native-fence extension takes ownership of the FD.
+    EGLSyncKHR sync = makeSync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, attrs);
+    if (sync == EGL_NO_SYNC_KHR) return false;
+    bool ok = serverWait(display, sync, 0) == EGL_TRUE;
+    dropSync(display, sync);
+    if (ok && !announced) {
+        INFO("EGL server wait queued for Vulkan release");
+        announced = true;
+    }
+    return ok;
+}
+
 bool transfer(Chain &chain, uint32_t i, bool acquire) {
     if (i >= 3) return false;
     auto &count = chain.pending[i];
@@ -272,15 +348,30 @@ bool transfer(Chain &chain, uint32_t i, bool acquire) {
     VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     s.commandBufferCount = 1;
     s.pCommandBuffers = acquire ? &chain.acquire[i] : &chain.release[i];
+    bool handoff = !acquire && path == Path::Shared;
+    if (handoff && useSyncFd) {
+        s.signalSemaphoreCount = 1;
+        s.pSignalSemaphores = &chain.signal[i];
+    }
     VK_CHECK(submit(queue, 1, &s, fences[count]));
     ++count;
+    if (handoff) {
+        if (useSyncFd && !enqueueWait(chain.signal[i])) {
+            ERR("Native fence handoff failed, switching to per-image wait");
+            useSyncFd = false;
+        }
+    }
     return true;
 }
 
-bool ready() {
-    // Native VrApi inserts a fence in the supplied queue. In shared mode
-    // wait for both releases before the compositor samples EGL images.
-    if (path == Path::Shared) VK_CHECK(idle(queue));
+// Delay even the CPU fallback until BOTH eyes are submitted. Waiting in
+// xrReleaseSwapchainImage serializes applications that render one eye at a time.
+bool ready(const Chain &left, uint32_t li, const Chain &right, uint32_t ri) {
+    if (path != Path::Shared || useSyncFd) return true;
+    if (li >= 3 || ri >= 3 || left.pending[li] != 2 || right.pending[ri] != 2)
+        return false;
+    VkFence fences[] = {left.done[li][1], right.done[ri][1]};
+    VK_CHECK(waitFences(device, fences[0] == fences[1] ? 1 : 2, fences, VK_TRUE, UINT64_MAX));
     return true;
 }
 
@@ -293,6 +384,8 @@ void drain(Chain &chain) {
 }
 
 void discard(Chain &chain) {
+    for (auto sem : chain.signal)
+        if (sem) destroySemaphore(device, sem, nullptr);
     for (auto &pair : chain.done)
         for (auto &f : pair)
             if (f) destroyFence(device, f, nullptr);

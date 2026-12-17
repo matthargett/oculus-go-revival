@@ -106,10 +106,16 @@ adb shell 'setprop debug.go.hz ""'
   must return it in that layout on the same queue. Acquisition discards
   the old contents. In shared mode the barrier acquires ownership from
   `VK_QUEUE_FAMILY_FOREIGN_EXT` and releases back to it in `GENERAL`.
-  A conservative `vkQueueWaitIdle` at frame end completes the writes
-  before GLES samples either eye. This can limit performance on busier
-  scenes. Both paths track submissions with per-image Vulkan fences for
-  command reuse and teardown. These fences cover the app queue only.
+  Shared images signal an exportable binary semaphore on release when
+  SYNC_FD export and EGL native fences work. Import the fd on the VrApi
+  context, then queue an EGL server wait before submission. The Go may
+  omit EGL_ANDROID_native_fence_sync from its string, so check actual
+  fence creation too. A failed handoff falls back to the release fence
+  for the image in use. The stock path uses image fences directly.
+  Set `debug.go.sync cpu` before launch to compare that fallback.
+  Per-image fences also protect command reuse and teardown. The optional
+  `debug.go.divisor 2` sets a two-refresh interval for application
+  frames. It does not disable compositor timewarp.
 * This test relies on VrApi's triple-buffered submission cadence. Use one
   acquisition, wait, render and release per eye per frame. Before destroying
   the last submitted textures the backend flushes a black frame or leaves
