@@ -50,6 +50,47 @@ with no subfolders. The app lists MP4, M4V, MKV and WebM files. Return to
 the film list and reopen the app to refresh it. **Uninstalling the app also
 deletes its movie folder.** Keep the originals elsewhere.
 
+## Optional DTS and DTS-HD audio for MKV
+
+Build this variant for Matroska films with DTS as the first audio track.
+The original file remains untouched. Allow extra space for an MP4 copy.
+On this Go, Android supplied no system DTS audio decoder.
+
+```sh
+govr/cinema/build.sh --with-dts
+adb install -r govr/build/cinema/cinema.apk
+```
+
+The first build needs curl, tar with xz support, make and shasum or sha256sum.
+It fetches and checks [FFmpeg 7.1.1](https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz).
+Set `FFMPEG_ARCHIVE` to an absolute path to that archive for an offline build.
+The standard build skips the download and omits the helper. The optional
+executable is separate from Cinema. Its source build script and FFmpeg's
+LGPL 2.1 license are included in `assets/ffmpeg/` in the APK. The script
+pins the archive SHA-256 and enables only the file protocol.
+
+Choose a local MKV and press Play as usual. Cinema checks the first audio
+track's Matroska CodecID. For `A_DTS` it shows **Preparing DTS audio** while
+the bundled process copies the first video stream and converts the first
+audio stream to two-channel AAC, targeting 256 kb/s. Back, B or Volume
+Down cancels preparation. Leaving VR also cancels it. The file is ready
+before playback starts. Original packing hints still apply. Keep filenames
+such as `Trailer-HalfSBS.mkv` if the movie lacks stereo metadata.
+
+* Use H.264 or HEVC video supported by Android. The helper cannot make
+  unsupported video decodable. The player downmixes surround to stereo.
+  Subtitles, extra audio and alternate video are omitted.
+* The private cache holds up to 8 GiB in total. Preparation requires the
+  input size plus 16 MiB within this limit and leaves 256 MiB of free space
+  in reserve. Older copies are evicted first. Android can also clear the
+  cache. Use **Clear cache** to remove copies without deleting your movies.
+* Replay the same file and check `GoCinema` for `DTS cache hit`. The cache
+  matches the path, size, modification time and a sample from each end.
+  A replacement with all of those unchanged needs a cache clear.
+* To test DTS input and cleanup on the host, use the checks below. You
+  can pass an absolute FFmpeg path and one or more DTS MKVs to
+  `DtsJobTest` to include conversion and replay.
+
 ## Automatic stereo
 
 Select a movie and press Play. **Auto** is the default and returns when
@@ -129,6 +170,12 @@ to play. Volume buttons retain their normal function during playback.
 The app returns to the list at the end of a movie. Pausing and resuming
 mid-film still need another input.
 
+**With the [Sony gamepad bridge](../../input/GAMEPAD.md)**, the orientation
+axes aim at three menu rows. Point straight ahead at calibration
+to center on Play. Tilt up for Next or down for Format, then press Cross.
+When the pad leaves the menu or reports stop, the normal gamepad controls
+return. Cross still toggles pause during playback.
+
 **With a tracked Go remote**, the menu highlights the row under the
 controller's forward ray. Aim at Next, Play or Format and pull the trigger.
 A missing tracking pose restores the button-only controls in the table.
@@ -147,6 +194,8 @@ Additional modes are 360°, 360° top/bottom and 180° SBS.
 tests=$(mktemp -d)
 javac --release 8 -d "$tests" govr/cinema/StereoLayout.java govr/cinema/StereoLayoutTest.java
 java -cp "$tests" org.gorevival.cinema.StereoLayoutTest
+javac --release 8 -cp "$tests" -d "$tests" govr/cinema/DtsJob*.java
+java -cp "$tests" org.gorevival.cinema.DtsJobTest
 c++ -std=c++17 govr/cinema/cadence_test.cpp -o /tmp/cadence-test && /tmp/cadence-test
 c++ -std=c++17 govr/cinema/layout_test.cpp -o /tmp/layout-test && /tmp/layout-test
 c++ -std=c++17 govr/cinema/point_test.cpp -o /tmp/point-test && /tmp/point-test

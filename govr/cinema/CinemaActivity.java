@@ -9,6 +9,7 @@ import android.os.Environment;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Surface;
+import android.view.InputDevice;
 import com.govr.client.PanelText;
 import java.io.File;
 import java.io.FileInputStream;
@@ -30,6 +31,8 @@ public final class CinemaActivity extends android.app.NativeActivity {
     private int milliFps, layoutHint;
     private static final ExecutorService scans = Executors.newSingleThreadExecutor();
     private Future<Integer> preview;
+    private Future<File> conversion;
+    private DtsJob dts;
     private long deadline;
     private volatile MediaPlayer player;
     private volatile MediaPlayer prepared;
@@ -38,6 +41,13 @@ public final class CinemaActivity extends android.app.NativeActivity {
 
     public static void renderText(String text, int w, int h, ByteBuffer out) {
         PanelText.renderText(text, w, h, out);
+    }
+
+    public boolean sonyPad(int deviceId) {
+        InputDevice device = InputDevice.getDevice(deviceId);
+        if (device == null) return false;
+        String name = device.getName();
+        return "Go Sony DS4".equals(name) || "Go Sony DualSense".equals(name) || "Go Sony test".equals(name);
     }
 
     public String[] listMovies() {
@@ -142,8 +152,23 @@ public final class CinemaActivity extends android.app.NativeActivity {
     public boolean prepareMovie(int index) {
         releaseMovie();
         File movie = movies[index];
-        milliFps = frameRate(movie);
+        // Keep container metadata and filename tags from the original file,
+        // even when the player ultimately opens a hashed cache entry.
         layoutHint = StereoLayout.hint(movie);
+        File helper = new File(getApplicationInfo().nativeLibraryDir, "libcinemaff.so");
+        if (helper.canExecute() && StereoLayout.firstAudioDts(movie)) {
+            Log.i("GoCinema", "Preparing DTS audio");
+            dts = new DtsJob(helper, getCacheDir(), movie);
+            conversion = scans.submit(dts);
+            return true;
+        }
+        return openMovie(movie);
+    }
+
+    public boolean preparingDts() { return conversion != null; }
+
+    private boolean openMovie(File movie) {
+        milliFps = frameRate(movie);
         if (layoutHint == StereoLayout.UNKNOWN) {
             deadline = SystemClock.elapsedRealtime() + 1500;
             preview = scans.submit(() -> previewLayout(movie));
@@ -156,7 +181,7 @@ public final class CinemaActivity extends android.app.NativeActivity {
             failed = source;
             return true;
         });
-        try (FileInputStream stream = new FileInputStream(movies[index])) {
+        try (FileInputStream stream = new FileInputStream(movie)) {
             player.setDataSource(stream.getFD());
             player.prepareAsync();
             return true;
@@ -168,6 +193,21 @@ public final class CinemaActivity extends android.app.NativeActivity {
     }
 
     public int[] movieSize() {
+        if (conversion != null) {
+            if (!conversion.isDone()) return null;
+            File ready;
+            try {
+                ready = conversion.get();
+                Log.i("GoCinema", dts.reused ? "DTS cache hit" : "DTS converted to stereo AAC");
+            } catch (Exception e) {
+                Log.w("GoCinema", "Cannot prepare DTS audio", e);
+                return new int[]{e.getCause() instanceof DtsJob.StorageException ? 2 : 1};
+            } finally {
+                conversion = null;
+                dts = null;
+            }
+            if (!openMovie(ready)) return new int[0];
+        }
         if (failed == player) return new int[0];
         if (prepared != player) return null;
         int width = player.getVideoWidth(), height = player.getVideoHeight();
@@ -211,6 +251,10 @@ public final class CinemaActivity extends android.app.NativeActivity {
     }
 
     public void releaseMovie() {
+        if (dts != null) dts.cancel();
+        if (conversion != null) conversion.cancel(true);
+        dts = null;
+        conversion = null;
         if (preview != null) preview.cancel(true);
         preview = null;
         if (player != null) player.release();
