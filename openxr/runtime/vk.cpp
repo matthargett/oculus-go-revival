@@ -22,6 +22,7 @@ VkQueue queue;
 namespace {
 void *lib;
 decltype(&go_marlin_image) importImage;
+decltype(&go_marlin_mutable_image) importMutable;
 decltype(&go_marlin_destroy) destroyImage;
 PFNGLEGLIMAGETARGETTEXTURE2DOESPROC bindImage;
 EGLDisplay display;
@@ -80,6 +81,8 @@ bool select(bool vulkan) {
         path = Path::Shared;
         get = (PFN_vkGetInstanceProcAddr)dlsym(lib, "go_marlin_get");
         importImage = (decltype(importImage))dlsym(lib, "go_marlin_image");
+        // Existing private clients can still create ordinary UNORM swapchains.
+        importMutable = (decltype(importMutable))dlsym(lib, "go_marlin_mutable_image");
         destroyImage = (decltype(destroyImage))dlsym(lib, "go_marlin_destroy");
         INFO("Vulkan binding: client Marlin + shared EGL images");
         return get && importImage && destroyImage;
@@ -94,6 +97,7 @@ bool select(bool vulkan) {
 void reset() {
     if (lib) dlclose(lib);
     lib = nullptr;
+    importMutable = nullptr;
     get = nullptr;
     instance = nullptr;
     physical = nullptr;
@@ -250,7 +254,12 @@ static bool record(VkCommandBuffer cmd, VkImage image, bool acquire) {
     return true;
 }
 
-bool setup(Chain &chain, ovrTextureSwapChain *textures, uint32_t w, uint32_t h) {
+bool supportsMutable() {
+    return path == Path::Shared && importMutable;
+}
+
+bool setup(Chain &chain, ovrTextureSwapChain *textures, uint32_t w, uint32_t h, bool mutableFormat) {
+    if (mutableFormat && !supportsMutable()) return false;
     VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     ai.commandPool = pool;
     ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -281,7 +290,8 @@ bool setup(Chain &chain, ovrTextureSwapChain *textures, uint32_t w, uint32_t h) 
         if (path == Path::Native) {
             item.image = vrapi_GetTextureSwapChainBufferVulkan(textures, i);
         } else {
-            int r = importImage(instance, device, display, w, h,
+            auto allocateImage = mutableFormat ? importMutable : importImage;
+            int r = allocateImage(instance, device, display, w, h,
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, &item);
             if (r != 0) { ERR("Shared image import failed %d", r); return false; }
             GLuint name = vrapi_GetTextureSwapChainHandle(textures, i);

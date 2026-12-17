@@ -13,7 +13,7 @@ if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then
     lib="$tmp/out/arm64-v8a/libgo_vk.so"
     "${bin[0]}/llvm-nm" -D --defined-only "$lib" | awk '{print $NF}' >"$tmp/exports"
     while read -r name; do grep -qx "$name" "$tmp/exports"; done <client.txt
-    for name in go_marlin_get go_marlin_image go_marlin_destroy; do
+    for name in go_marlin_get go_marlin_image go_marlin_mutable_image go_marlin_destroy; do
         grep -qx "$name" "$tmp/exports"
     done
     "${bin[0]}/llvm-readelf" -d "$lib" > "$tmp/deps"

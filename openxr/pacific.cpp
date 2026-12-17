@@ -455,8 +455,10 @@ XrResult gfxCreateSwapchain(HxSessionGfx *g, const XrSwapchainCreateInfo *ci,
     if (go_vk::path == go_vk::Path::Shared &&
         (ci->width != go_vk::sharedExtent || ci->height != go_vk::sharedExtent))
         return XR_ERROR_FEATURE_UNSUPPORTED;
-    constexpr XrSwapchainUsageFlags allowed =
+    const bool mutableFormat = (ci->usageFlags & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT) != 0;
+    XrSwapchainUsageFlags allowed =
         XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+    if (go_vk::supportsMutable()) allowed |= XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
     if (go_vk::path != go_vk::Path::GLES && (ci->usageFlags & ~allowed))
         return XR_ERROR_FEATURE_UNSUPPORTED;
 #endif
@@ -476,7 +478,7 @@ XrResult gfxCreateSwapchain(HxSessionGfx *g, const XrSwapchainCreateInfo *ci,
     }
 #ifdef PACIFIC_VULKAN
     if (go_vk::path != go_vk::Path::GLES) {
-        if (!go_vk::setup(sc->vk, sc->chain, sc->width, sc->height)) {
+        if (!go_vk::setup(sc->vk, sc->chain, sc->width, sc->height, mutableFormat)) {
             vrapi_DestroyTextureSwapChain(sc->chain);
             go_vk::discard(sc->vk);
             free(sc);

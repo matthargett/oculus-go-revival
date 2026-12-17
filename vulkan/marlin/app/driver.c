@@ -159,8 +159,8 @@ void go_marlin_destroy(VkInstance i,VkDevice d,EGLDisplay display,GoMarlinImage 
     *out=(GoMarlinImage){0};
 }
 
-int go_marlin_image(VkInstance i,VkDevice d,EGLDisplay display,uint32_t w,uint32_t h,
-                    VkImageUsageFlags usage,GoMarlinImage *out) {
+static int import_image(VkInstance i,VkDevice d,EGLDisplay display,uint32_t w,uint32_t h,
+                        VkImageUsageFlags usage,VkImageCreateFlags flags,GoMarlinImage *out) {
     if (!out || !display || !i || !d || i!=instance || d!=device ||
         w!=1024 || h!=1024 || !(usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
         LOG("Unusable swapchain instance=%d device=%d size=%ux%u usage=%x",
@@ -187,7 +187,7 @@ int go_marlin_image(VkInstance i,VkDevice d,EGLDisplay display,uint32_t w,uint32
     VkExternalMemoryImageCreateInfo external={.sType=VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
         .handleTypes=VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID};
     VkImageCreateInfo ci={.sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,.pNext=&external,
-        .imageType=VK_IMAGE_TYPE_2D,.format=fmt.format,.extent={w,h,1},.mipLevels=1,.arrayLayers=1,
+        .flags=flags,.imageType=VK_IMAGE_TYPE_2D,.format=fmt.format,.extent={w,h,1},.mipLevels=1,.arrayLayers=1,
         .samples=VK_SAMPLE_COUNT_1_BIT,.tiling=VK_IMAGE_TILING_OPTIMAL,.usage=usage,
         .sharingMode=VK_SHARING_MODE_EXCLUSIVE,.initialLayout=VK_IMAGE_LAYOUT_UNDEFINED};
     VK_TRY(vkCreateImage(d,&ci,NULL,&out->image));
@@ -200,6 +200,16 @@ int go_marlin_image(VkInstance i,VkDevice d,EGLDisplay display,uint32_t w,uint32
         .allocationSize=props.allocationSize,.memoryTypeIndex=(uint32_t)__builtin_ctz(props.memoryTypeBits)};
     VK_TRY(vkAllocateMemory(d,&alloc,NULL,&out->memory));
     VK_TRY(vkBindImageMemory(d,out->image,out->memory,0));
+    if (flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) {
+        VkImageViewCreateInfo v={.sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image=out->image,.viewType=VK_IMAGE_VIEW_TYPE_2D,
+            .format=VK_FORMAT_R8G8B8A8_SRGB,
+            .subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1}};
+        VkImageView view=VK_NULL_HANDLE;
+        VK_TRY(vkCreateImageView(d,&v,NULL,&view));
+        vkDestroyImageView(d,view,NULL);
+        LOG("Mutable RGBA8 import accepted sRGB view");
+    }
 #undef VK_TRY
     out->egl=create(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,&s->native,NULL);
     if (!out->egl) { LOG("EGL image import %#x",eglGetError()); goto fail; }
@@ -208,4 +218,14 @@ int go_marlin_image(VkInstance i,VkDevice d,EGLDisplay display,uint32_t w,uint32
 fail:
     go_marlin_destroy(i,d,display,out);
     return -1;
+}
+
+int go_marlin_image(VkInstance i,VkDevice d,EGLDisplay display,uint32_t w,uint32_t h,
+                    VkImageUsageFlags usage,GoMarlinImage *out) {
+    return import_image(i,d,display,w,h,usage,0,out);
+}
+
+int go_marlin_mutable_image(VkInstance i,VkDevice d,EGLDisplay display,uint32_t w,uint32_t h,
+                            VkImageUsageFlags usage,GoMarlinImage *out) {
+    return import_image(i,d,display,w,h,usage,VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,out);
 }
