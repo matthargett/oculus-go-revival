@@ -1,0 +1,2 @@
+# Unified patches preserve upstream indentation and context.
+*-uinput.patch -whitespace
