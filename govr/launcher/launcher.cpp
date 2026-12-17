@@ -27,7 +27,8 @@ struct Launcher {
     ovrMobile *vr = nullptr;
     Renderer scene;
     Menu menu;
-    jmethodID generation, catalog, launch;
+    jmethodID generation, catalog, launch, connectPad, padBanner;
+    int padHint = 0;
     PadInput pad;
     int version = 0;
     bool resumed = false, center = true, dwell = false;
@@ -50,6 +51,8 @@ struct Launcher {
         generation = java.Env->GetMethodID(c, "generation", "()I");
         catalog = java.Env->GetMethodID(c, "catalog", "()I");
         launch = java.Env->GetMethodID(c, "launch", "(I)Z");
+        connectPad = java.Env->GetMethodID(c, "connectPad", "()V");
+        padBanner = java.Env->GetMethodID(c, "padBanner", "()I");
         pad.init(java, c);
         bool ok = !error() && scene.init(java, c);
         java.Env->DeleteLocalRef(c);
@@ -96,6 +99,9 @@ struct Launcher {
         case AKEYCODE_DPAD_RIGHT:
         case AKEYCODE_DPAD_DOWN:
             move(1);
+            break;
+        case AKEYCODE_C:
+            java.Env->CallVoidMethod(java.ActivityObject, connectPad);
             break;
         case AKEYCODE_SPACE:
         case AKEYCODE_ENTER:
@@ -146,7 +152,9 @@ struct Launcher {
                 if (action == AKEY_EVENT_ACTION_UP &&
                     !(AKeyEvent_getFlags(event) & AKEY_EVENT_FLAG_CANCELED)) {
                     auto held = AKeyEvent_getEventTime(event) - AKeyEvent_getDownTime(event);
-                    if (code == AKEYCODE_VOLUME_UP)
+                    if (code == AKEYCODE_VOLUME_UP && held > 700000000)
+                        java.Env->CallVoidMethod(java.ActivityObject, connectPad);
+                    else if (code == AKEYCODE_VOLUME_UP)
                         open();
                     else if (held > 500000000)
                         refresh();
@@ -279,7 +287,9 @@ struct Launcher {
                 open();
             }
         }
+        if (frame % 12 == 0) padHint = java.Env->CallIntMethod(java.ActivityObject, padBanner);
         int hint = now < failedUntil ? 12 : !menu.count ? 10 : dwell ? 11 : 9;
+        if (padHint >= 13 && padHint <= 15) hint = padHint;
         auto layer = vrapi_DefaultLayerProjection2();
         scene.render(layer, pose, frame % 3, world, tilt, menu, hint, progress, source == Control::Sony);
         const ovrLayerHeader2 *layers[] = {&layer.Header};

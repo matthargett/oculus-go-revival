@@ -8,7 +8,7 @@ static Mat rotation(float pitch, float yaw) { return ovrMatrix4f_CreateRotation(
 
 struct Renderer {
     // Width/height are also used by the Canvas art and by the plane projection.
-    static constexpr int side = 1024, images = 13;
+    static constexpr int side = 1024, images = 16;
     GLuint textures[images]{}, program = 0, mesh = 0, depth = 0, fb[2][3]{};
     ovrTextureSwapChain *chain[2]{};
     GLint matrix, kind, progress;

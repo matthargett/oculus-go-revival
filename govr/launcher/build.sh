@@ -27,7 +27,7 @@ mkdir -p "$lib" "$temp/classes"
     -I"$glue" -I"$sdk/Include" -I../src/client/jni launcher.cpp "$temp/glue.o" \
     -L"$vr" -lvrapi -lEGL -lGLESv3 -llog -landroid -Wl,--no-undefined -o "$lib/liblauncher.so"
 cp "$vr/libvrapi.so" "$lib/"
-javac --release 8 -cp "$jar" -d "$temp/classes" LauncherActivity.java Art.java
+javac --release 8 -cp "$jar" -d "$temp/classes" LauncherActivity.java Art.java PadLink.java
 "$bt/d8" --min-api 25 --lib "$jar" --output "$temp" "$temp/classes/"*/*/*/*.class
 "$bt/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o "$temp/base.apk"
 (cd "$temp"; zip -q base.apk classes.dex lib/arm64-v8a/*.so)
