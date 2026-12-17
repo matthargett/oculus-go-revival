@@ -1,0 +1,152 @@
+--- a/drivers/input/misc/uinput.c
++++ b/drivers/input/misc/uinput.c
+@@ -98,16 +98,6 @@
+ 					uinput_request_alloc_id(udev, request));
+ }
+ 
+-static void uinput_request_done(struct uinput_device *udev,
+-				struct uinput_request *request)
+-{
+-	/* Mark slot as available */
+-	udev->requests[request->id] = NULL;
+-	wake_up(&udev->requests_waitq);
+-
+-	complete(&request->done);
+-}
+-
+ static int uinput_request_send(struct uinput_device *udev,
+ 			       struct uinput_request *request)
+ {
+@@ -121,8 +111,6 @@
+ 		retval = -ENODEV;
+ 		goto out;
+ 	}
+-
+-	init_completion(&request->done);
+ 
+ 	/*
+ 	 * Tell our userspace application about this new request
+@@ -140,18 +128,24 @@
+ {
+ 	int error;
+ 
++	/* A flush can observe the request as soon as the slot is reserved. */
++	init_completion(&request->done);
+ 	error = uinput_request_reserve_slot(udev, request);
+ 	if (error)
+ 		return error;
+ 
+ 	error = uinput_request_send(udev, request);
+-	if (error) {
+-		uinput_request_done(udev, request);
+-		return error;
+-	}
+-
+-	wait_for_completion(&request->done);
+-	return request->retval;
++	if (!error) {
++		wait_for_completion(&request->done);
++		error = request->retval;
++	}
++
++	/* The submitter owns this stack object until the slot is unlinked. */
++	spin_lock(&udev->requests_lock);
++	udev->requests[request->id] = NULL;
++	spin_unlock(&udev->requests_lock);
++	wake_up(&udev->requests_waitq);
++	return error;
+ }
+ 
+ /*
+@@ -169,7 +163,7 @@
+ 		request = udev->requests[i];
+ 		if (request) {
+ 			request->retval = -ENODEV;
+-			uinput_request_done(udev, request);
++			complete(&request->done);
+ 		}
+ 	}
+ 
+@@ -228,6 +222,14 @@
+ 	request.u.effect_id = effect_id;
+ 
+ 	return uinput_request_submit(udev, &request);
++}
++
++/* No userspace peer can service effect erasure during device removal. */
++static int uinput_dev_flush(struct input_dev *dev, struct file *file)
++{
++	if (!file)
++		return 0;
++	return input_ff_flush(dev, file);
+ }
+ 
+ static void uinput_destroy_device(struct uinput_device *udev)
+@@ -270,6 +272,7 @@
+ 
+ 		dev->ff->upload = uinput_dev_upload_effect;
+ 		dev->ff->erase = uinput_dev_erase_effect;
++		dev->flush = uinput_dev_flush;
+ 		dev->ff->playback = uinput_dev_playback;
+ 		dev->ff->set_gain = uinput_dev_set_gain;
+ 		dev->ff->set_autocenter = uinput_dev_set_autocenter;
+@@ -849,7 +852,7 @@
+ 			}
+ 
+ 			req->retval = ff_up.retval;
+-			uinput_request_done(udev, req);
++			complete(&req->done);
+ 			goto out;
+ 
+ 		case UI_END_FF_ERASE:
+@@ -865,7 +868,7 @@
+ 			}
+ 
+ 			req->retval = ff_erase.retval;
+-			uinput_request_done(udev, req);
++			complete(&req->done);
+ 			goto out;
+ 	}
+ 
+--- a/drivers/input/ff-core.c
++++ b/drivers/input/ff-core.c
+@@ -239,9 +239,9 @@
+ EXPORT_SYMBOL_GPL(input_ff_erase);
+ 
+ /*
+- * flush_effects - erase all effects owned by a file handle
+- */
+-static int flush_effects(struct input_dev *dev, struct file *file)
++ * input_ff_flush - erase all effects owned by a file handle
++ */
++int input_ff_flush(struct input_dev *dev, struct file *file)
+ {
+ 	struct ff_device *ff = dev->ff;
+ 	int i;
+@@ -257,6 +257,7 @@
+ 
+ 	return 0;
+ }
++EXPORT_SYMBOL_GPL(input_ff_flush);
+ 
+ /**
+  * input_ff_event() - generic handler for force-feedback events
+@@ -340,7 +341,7 @@
+ 	mutex_init(&ff->mutex);
+ 
+ 	dev->ff = ff;
+-	dev->flush = flush_effects;
++	dev->flush = input_ff_flush;
+ 	dev->event = input_ff_event;
+ 	__set_bit(EV_FF, dev->evbit);
+ 
+--- a/include/linux/input.h
++++ b/include/linux/input.h
+@@ -526,6 +526,7 @@
+ int input_ff_event(struct input_dev *dev, unsigned int type, unsigned int code, int value);
+ 
+ int input_ff_upload(struct input_dev *dev, struct ff_effect *effect, struct file *file);
++int input_ff_flush(struct input_dev *dev, struct file *file);
+ int input_ff_erase(struct input_dev *dev, int effect_id, struct file *file);
+ 
+ int input_ff_create_memless(struct input_dev *dev, void *data,
