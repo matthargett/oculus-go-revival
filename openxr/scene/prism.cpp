@@ -2,6 +2,8 @@
 #include <android/window.h>
 #include <android_native_app_glue.h>
 #include <math.h>
+#include <initializer_list>
+#include <stdio.h>
 #include <sys/system_properties.h>
 #include <string.h>
 
@@ -21,11 +23,14 @@ struct App {
     bool open(ANativeActivity *activity) {
         char value[PROP_VALUE_MAX] = {};
         __system_property_get("debug.go.ffr", value);
-        inner = 512;
+        inner = 320;
         if (!strcmp(value,"0")) inner = width;
-        if (!strcmp(value,"768")) inner = 768;
-        if (!strcmp(value,"640")) inner = 640;
-        if (!strcmp(value,"448")) inner = 448;
+        for (int side : {352, 384, 416, 448, 512, 640, 768}) {
+            char name[8];
+            snprintf(name,sizeof(name),"%d",side);
+            if (!strcmp(value,name)) inner=side;
+        }
+        LOG("lighting=dual ssgi=6 volume=analytic");
         LOG("render=%dx%dx2 resolve=%d FFR=%d", inner,inner,width,inner!=width);
         PFN_xrInitializeLoaderKHR loader;
         XR(xrGetInstanceProcAddr(XR_NULL_HANDLE,"xrInitializeLoaderKHR",

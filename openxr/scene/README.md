@@ -3,11 +3,12 @@
 Prism is a small ARM64 OpenXR load test for an Oculus Go on Android
 7.1.1. Face forward to see two metallic cubes, two glazed triangular
 pyramids and three orbiting spheres above a checkerboard floor. Turn
-your head to see the pavilion. Both builds use the same animation clock,
+your head to see the pavilion. All three builds use the same animation clock,
 geometry, lighting, field of view and stereo density map.
 
 The GLES build uses the Go's system GL driver. The Vulkan build uses a
-private Pixel XL driver in the application process. Both use the
+private Pixel XL driver in the application process. [Prism Dawn](dawn/)
+uses native WebGPU over GLES. All three use the
 [API 25 loader](../loader/), Android runtime broker and
 [Pacific XR](../runtime/VULKAN.md) to present through VrApi.
 Keep the private libraries and binaries on your development machine and
@@ -87,13 +88,26 @@ adb shell 'setprop debug.go.hz ""'
   Full-screen coverage allows `loadOp=DONT_CARE` on this driver.
   [gles.cpp](gles.cpp) issues the equivalent draw with
   `GL_OVR_multiview2` and `gl_ViewID_OVR`.
-* [scene.glsl](scene.glsl) intersects analytic geometry. Reflections
-  sample the procedural pavilion, floor and nearby pyramid. Contact
-  shading and local colored bounce are approximations. The intermediate
-  alpha channel carries clamped ray depth. [resolve.glsl](resolve.glsl)
-  uses two weighted taps for short screen-space shadows and color bleed.
-  This is a lighting approximation without a full global illumination
-  solver or a temporal history buffer.
+* [scene.glsl](scene.glsl) and [prism.wgsl](dawn/prism.wgsl) trace the
+  same scene. Amber and blue directional lights cast two moving shadows
+  from each object. Box silhouettes use projected support planes. Pyramid
+  shadows use ray clipping. The transition widens as the gap between the
+  caster and receiver grows. Metallic faces trace one reflected ray into
+  the pavilion, tile or a pyramid. The two lights evaluate visibility
+  again at the reflected receiver so moving shadows appear in the mirror.
+* For fog, intersect each eye ray with the four solids' extruded shadow
+  volumes and integrate the illuminated distance to the visible surface
+  or 5.5 m. Rounded caster proxies, overlapping chord lengths and a single
+  scattering term keep this fast. Spheres cast surface shadows only.
+  Reflected rays reuse direct lighting and skip a second fog integral.
+* [resolve.glsl](resolve.glsl) gathers a single screen-space diffuse bounce
+  using six samples on three axes. Estimate the horizon from opposing
+  radial depth slopes to suppress flat surfaces. Use the nearer emitter's
+  color and reduce ambient light in concavities. Sample the current eye
+  only, accounting for the foveated coordinate derivative. The intermediate
+  RGBA8 texture holds display-compressed color and 8-bit depth to 10 m.
+  This approximates indirect light using visible surfaces. Missing
+  off-screen emitters, edge bleed and subpixel shimmer are possible.
 * The resolve draws one full-screen triangle per eye to two ordinary
   1024×1024 OpenXR swapchain images. The shared Vulkan path uses the
   runtime's EGL aliases for those final images. There is an intermediate
@@ -114,11 +128,20 @@ resolve still runs at full resolution.
 
 | `debug.go.ffr` | Scene per eye | Scene fragments relative to full | Linear density at the edge |
 | --- | --- | --- | --- |
+| `1`, `320` or unset | 320×320 | 9.8% | 18.5% |
+| `352` | 352×352 | 11.8% | 20.8% |
+| `384` | 384×384 | 14.1% | 23.1% |
+| `416` | 416×416 | 16.5% | 25.5% |
 | `448` | 448×448 | 19.1% | 28.0% |
-| `1` or unset | 512×512 | 25.0% | 33.3% |
+| `512` | 512×512 | 25.0% | 33.3% |
 | `640` | 640×640 | 39.1% | 45.5% |
 | `768` | 768×768 | 56.3% | 60.0% |
 | `0` | 1024×1024 | 100% | 100% |
+
+The default prioritizes frame pacing at 72 Hz. At 320, the center
+still has one input texel per output pixel along each axis. Textures
+near the periphery and straight edges lose visible detail. Try 384 or
+448 at 60 Hz for higher quality and check the compositor stale count.
 
 The test exercises application-side multiview. The current Pacific XR
 binding still presents two single-layer color swapchains. No runtime
