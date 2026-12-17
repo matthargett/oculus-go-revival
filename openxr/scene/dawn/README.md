@@ -26,7 +26,7 @@ adb logcat -s GoDawn Prism Dawn PacificXR VrApi
 ```
 
 Use the same [scene size, refresh rate and warm-up](../README.md) for
-each comparison. The default 512×512 stereo pass uses the same fixed
+each comparison. The default 320×320 stereo pass uses the same fixed
 density map and full 1024×1024 resolve as the GLSL renderer. The common
 OpenXR loop submits two projection views. Pacific XR then presents through
 VrApi, which handles asynchronous timewarp. The application does no CPU

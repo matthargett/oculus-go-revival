@@ -69,9 +69,18 @@ def read(root, api, hz, step):
     label, signature = PATHS[api]
     name = api + str(hz) + ("-half" if step == 2 else "")
     d = root / name
+    if not d.exists():
+        return None
     log = (d / "scene.log").read_text()
-    require(f"request={hz} result=0 interval={step}" in log and signature in log and
-            "render=512x512x2 resolve=1024 FFR=1" in log, "unexpected scene in " + name)
+    require(f"request={hz} result=0 interval={step}" in log and signature in log,
+            "unexpected renderer or cadence in " + name)
+    dimensions = set(re.findall(r"\brender=(\d+)x(\d+)x2 resolve=1024 FFR=([01])\b", log))
+    require(len(dimensions) == 1, "missing or ambiguous scene size in " + name)
+    inner, height, ffr = map(int, dimensions.pop())
+    require(inner == height and inner in (320, 352, 384, 416, 448, 512, 640, 768, 1024)
+            and ffr == (inner < 1024), "unexpected scene size or FFR in " + name)
+    lighting = "lighting=dual ssgi=6 volume=analytic" in log
+    require(lighting or "lighting=" not in log, "unknown lighting mode in " + name)
     saved = json.loads((d / "result.json").read_text())
     rows = [dict(w.split("=", 1) for w in s.split())
             for s in (d / "frames.log").read_text().splitlines() if s.strip()]
@@ -125,6 +134,7 @@ def read(root, api, hz, step):
     bins = [[len(b), median(b), sorted(b)[(99*len(b)-1)//100]] if b else [0, None, None]
             for b in buckets]
     return dict(**result, step=step, api=api, label=label, bins=bins, spikes=outliers,
+                inner=inner, lighting=lighting,
                 busy=[min(busy), median(busy), max(busy)], clocks=[min(clocks), max(clocks)],
                 profile=profile(d/"profile.log", start, elapsed), png=read_image(d/"eyes.png"))
 
@@ -136,6 +146,10 @@ def main():
     args = parser.parse_args()
     runs = [read(args.runs, api, hz, 1) for hz in (60, 72) for api in PATHS]
     runs.append(read(args.runs, "pixel", 72, 2))
+    runs = [r for r in runs if r is not None]
+    require(runs, "no recognized run directories")
+    require(len({(r["inner"], r["lighting"]) for r in runs}) == 1,
+            "mixed scene sizes or lighting modes, use one directory per comparison")
     payload = json.dumps(runs, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     args.output.write_text(HTML.replace("/*DATA*/", payload), encoding="utf-8")
     print(f"{len(runs)} runs verified. Wrote {args.output}")
@@ -211,7 +225,7 @@ summary:hover{background:#18283a}
 details p{padding:0 22px 15px;font-size:14px}
 details th,details td{padding:9px 12px;font-size:13px}
 details th:first-child{position:sticky;left:0;background:#142230}
-details td:last-child,details thead th:last-child{border-left:2px solid #78544a}
+details td.half,details thead th.half{border-left:2px solid #78544a}
 details .raw{padding-top:16px}
 footer{margin-top:18px;line-height:1.65}
 @media(max-width:775px){
@@ -231,17 +245,17 @@ footer{margin-top:18px;line-height:1.65}
 </header>
 <noscript>This offline report needs JavaScript for the local tables and charts.</noscript>
 <div class="head">
- <div><div class="eyebrow">OpenXR · One headset</div>
+ <div><div class="eyebrow" id="mode"></div>
  <h1>Stereo frame pacing</h1><p id="lead"></p>
  <div class="tiles" id="summary"></div></div>
- <figure><button id="preview" aria-label="Enlarge selected stereo capture"><img id="photo" alt="Prism stereo scene with illuminated arches, pyramids and a mirrored floor" width="2560" height="1440"><span>Enlarge ↗</span></button><figcaption id="caption"></figcaption></figure>
+ <figure><button id="preview" aria-label="Enlarge selected stereo capture"><img id="photo" alt="Prism stereo scene with illuminated arches, pyramids and a checkerboard floor" width="2560" height="1440"><span>Enlarge ↗</span></button><figcaption id="caption"></figcaption></figure>
 </div>
 <section>
- <div class="pad row"><h2>Renderer comparison</h2><small>Choose a row to inspect the run below</small></div>
+ <div class="pad row"><h2>Run comparison</h2><small>Choose a row to inspect the run below</small></div>
  <div class="scroll" tabindex="0" role="region" aria-label="Scrollable renderer comparison">
  <table id="overview"><thead><tr><th>Renderer</th><th>Returns/s</th><th>Median ms</th><th>P95 ms</th><th>P99 ms</th><th>Peak ms</th><th>Over 1.5×</th><th>Stale/s</th><th>GPU busy</th><th>GPU MHz</th></tr></thead><tbody id="rows"></tbody></table>
  </div>
- <div class="note" id="half"></div>
+ <div class="note" id="scope"></div>
 </section>
 <section class="pad">
  <div class="row"><h2>Time between submit returns</h2>
@@ -260,7 +274,7 @@ footer{margin-top:18px;line-height:1.65}
 </section>
 <details open>
  <summary>CPU counters · Render thread</summary>
- <p>User-mode events on one thread during a separate sample within each run. Rates are in millions per second. Branch misses were available, but total branches were unavailable, so a branch miss percentage cannot be calculated.</p>
+ <p>User-mode events on one thread during a separate sample within each run. Rates are in millions per second. A missing branch total prevents calculation of a branch miss percentage.</p>
  <div class="scroll" tabindex="0" role="region" aria-label="CPU comparison"><table id="cpu"></table></div>
  <div class="note">Counts are scaled by enabled time over running time. CPU work on other threads, kernel activity and compositor CPU costs fall outside this sample.</div>
 </details>
@@ -271,8 +285,8 @@ footer{margin-top:18px;line-height:1.65}
  <p class="raw">The separate GPU busy percentage is the median of sparse driver samples. Clock speeds differ between runs. Neither source establishes per-app GPU time, utilization headroom, cache hit rates or power consumption.</p>
 </details>
 <footer>
- <b>Method.</b> One run per setting. The app reported stereo rendering at 512 × 512 per eye, resolve 1024, FFR flag 1. OpenGL ES uses multiview, Pixel Vulkan uses the private Pixel XL driver, and Dawn uses EGL. Each window starts on a 60-return batch boundary after at least 10 s of warm-up. Chart buckets use the measured monotonic clock and include the final partial second. P95 and P99 use nearest rank.<br>
- <b>Scope.</b> Submission cadence can include waits. It cannot establish scanout, unique displayed frames, input latency or GPU execution time. Stale, early and tear values average sampled runtime rates and can overlap. Throttle status is a sampled flag. Battery temperature is not a GPU temperature reading. No optical or power measurement was taken. Short sequential runs on one device cannot establish sustained thermal behavior.
+ <b>Method.</b> One run per setting. <span id="resolution"></span> OpenGL ES uses multiview, Pixel Vulkan uses the private Pixel XL driver and Dawn uses its OpenGL ES backend. Each window starts on a 60-return batch boundary after at least 10 s of warm-up. Chart buckets use the measured monotonic clock and include the final partial second. P95 and P99 use nearest rank.<br>
+ <b>Scope.</b> Submission cadence can include waits. It cannot establish scanout, unique displayed frames, input latency or GPU execution time. Stale, early and tear values average sampled runtime rates and can overlap. Throttle status is a sampled flag. The battery sensor measures battery temperature. No optical or power measurement was taken. Short sequential runs on one device cannot establish sustained thermal behavior.
 </footer>
 <dialog id="zoom"><div class="row"><span id="zoomTitle"></span><button id="close">Close ×</button></div><img id="large" alt="Enlarged stereo capture of the selected run"></dialog>
 </main><script>
@@ -283,15 +297,25 @@ const $=id=>document.getElementById(id), fmt=(n,p=3)=>n.toFixed(p), num=n=>n.toL
       title=r=>r.label+' · '+r.hz+' Hz'+(r.step===2?' · half rate':''),
       tile=(v,s)=>'<div><b>'+v+'</b><small>'+s+'</small></div>',
       fact=(s,v)=>'<div><span>'+s+'</span><b>'+v+'</b></div>';
-const full=runs.slice(0,6), half=runs[6], long=full.reduce((s,r)=>s+r.spikes.length,0),
-      frames=full.reduce((s,r)=>s+r.frames,0),
-      error=Math.max(...full.map(r=>Math.abs(r.fps/r.hz-1)))*100;
-$('lead').textContent='Across six full-rate runs, all three renderers averaged within '+fmt(Math.ceil(error*100)/100,2)+'% of their 60 or 72 Hz target. '+num(long)+' of '+num(frames)+' intervals exceeded 1.5 times the target period.';
-$('summary').innerHTML=tile('60 & 72 Hz','Panel modes')+tile(num(frames),'Full-rate intervals')+tile(fmt(half.fps,2)+'/s','Half-rate returns');
-$('half').textContent='Interval 2 targets one app return every two panel periods. '+num(half.over_1_5_periods)+' intervals exceeded 1.5 single panel periods. '+num(half.spikes.length)+' exceeded 1.5 times the intended app period. GPU busy shows the sample median.';
+const {inner,lighting}=runs[0], half=runs.find(r=>r.step===2),
+      long=runs.reduce((s,r)=>s+r.spikes.length,0), frames=runs.reduce((s,r)=>s+r.frames,0),
+      stale=Math.max(...runs.map(r=>r.stale_per_s)),
+      error=Math.max(...runs.map(r=>Math.abs(r.fps*r.step/r.hz-1)))*100;
+$('mode').textContent='OpenXR · '+(lighting?'Two lights · SSGI · Volumetric shadows':'Original scene');
+$('lead').textContent='Across '+runs.length+(runs.length===1?' run':' runs')+', '+num(long)+' of '+num(frames)+' intervals exceeded 1.5 times the app target. '+
+ (stale>=1?'The highest sampled stale rate averaged '+fmt(stale,2)+'/s. Return cadence alone can hide repeated images.':
+ 'Mean return rates were within '+fmt(Math.ceil(error*100)/100,2)+'% of each app target.');
+$('summary').innerHTML=tile(inner+' × '+inner,'Scene per eye')+tile('1024 × 1024','Output per eye')+
+ tile(inner<1024?'Fixed':'Off','Foveation');
+$('scope').textContent='Stale/s is a VrApi counter. Even at target returns per second the compositor can reuse an earlier image. GPU busy is the sample median.'+
+ (half?' Interval 2 targets one app return every two panel periods. '+num(half.over_1_5_periods)+' intervals exceeded 1.5 panel periods. '+num(half.spikes.length)+' exceeded 1.5 app periods.':'');
+$('resolution').textContent='The app reported '+inner+' × '+inner+' per eye resolved to 1024 × 1024. '+
+ (inner<1024?'The shader concentrates samples near the view center.':'Fixed foveation was disabled.')+
+ (lighting?' Each renderer logged two lights, six screen-space bounce samples and analytic volumetric shadows.':'');
 let list='';
 runs.forEach((r,i)=>{
- if(i%3===0)list+='<tr class="group '+(i===6?'half':'')+'"><th colspan="10">'+r.hz+' Hz panel &nbsp; / &nbsp; '+(i===6?'Half rate · interval 2':'Full rate · interval 1')+' &nbsp; / &nbsp; '+fmt(1000*r.step/r.hz,2)+' ms target</th></tr>';
+ const prev=runs[i-1];
+ if(!prev||prev.hz!==r.hz||prev.step!==r.step) list+='<tr class="group '+(r.step===2?'half':'')+'"><th colspan="10">'+r.hz+' Hz panel &nbsp; / &nbsp; '+(r.step===2?'Half rate · interval 2':'Full rate · interval 1')+' &nbsp; / &nbsp; '+fmt(1000*r.step/r.hz,2)+' ms target</th></tr>';
  list+='<tr data-run="'+i+'" style="--accent:'+color[r.api]+'"><th scope="row"><button aria-label="Inspect '+title(r)+'">'+r.label+'</button></th>';
  list+=[r.fps,r.median_ms,r.p95_ms,r.p99_ms,r.max_ms].map(n=>'<td>'+fmt(n)+'</td>').join('');
  list+='<td class="'+(r.spikes.length?'alert':'')+'">'+r.spikes.length+'</td><td>'+fmt(r.stale_per_s)+'</td><td>'+r.busy[1]+'%</td><td>'+between(r.clocks)+'</td></tr>';
@@ -301,8 +325,8 @@ $('rows').innerHTML=list;
 const triggers=document.querySelectorAll('[data-run]');
 triggers.forEach((el,i)=>el.onclick=()=>choose(i));
 function counters(id,fields){
- let s='<thead><tr><th scope="col">Event</th>'+runs.map(r=>'<th scope="col">'+({gles:'GLES',pixel:'Vulkan',dawn:'Dawn'}[r.api])+' '+r.hz+(r.step===2?' ½':'')+'</th>').join('')+'</tr></thead><tbody>';
- const row=(label,values)=>'<tr><th scope="row">'+label+'</th>'+values.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+ let s='<thead><tr><th scope="col">Event</th>'+runs.map(r=>'<th scope="col" class="'+(r.step===2?'half':'')+'">'+({gles:'GLES',pixel:'Vulkan',dawn:'Dawn'}[r.api])+' '+r.hz+(r.step===2?' ½':'')+'</th>').join('')+'</tr></thead><tbody>';
+ const row=(label,values)=>'<tr><th scope="row">'+label+'</th>'+values.map((v,i)=>'<td class="'+(runs[i].step===2?'half':'')+'">'+v+'</td>').join('')+'</tr>';
  s+=row('Sample duration',runs.map(r=>fmt(r.profile.duration)+' s'));
  for(const [key,label] of Object.entries(fields)){
   s+=row(label,runs.map(r=>{
@@ -316,7 +340,7 @@ function counters(id,fields){
 }
 counters('cpu',{cycles:'Cycles · M/s',instructions:'Instructions · M/s',l1d_refills:'L1D refills · M/s',branch_misses:'Branch misses · M/s',branches:'Branches · M/s'});
 counters('gpu',{sp_busy_cycles:'Shader busy cycles',sp_stall_tp:'Shader stalls on texture',fs_texture:'Fragment texture',fs_full_alu:'Fragment full ALU',fs_half_alu:'Fragment half ALU',ic_l1_requests:'Instruction L1 requests',ic_l1_misses:'Instruction L1 misses',tp_l1_requests:'Texture L1 requests',tp_l1_misses:'Texture L1 misses',uche_tp_beats:'UCHE texture beats'});
-let active=4;
+let active=Math.max(0,runs.findIndex(r=>r.api==='pixel'&&r.hz===72&&r.step===1));
 const svg=$('plot'), slider=$('cursor');
 function draw(){
  const r=runs[active],w=Math.max(svg.clientWidth,230),h=224,left=43,end=w-12,base=191;
@@ -356,7 +380,7 @@ function choose(i){
  fact('GPU busy · '+r.panel_samples+' samples',between([r.busy[0],r.busy[2]])+'%')+
  fact('Battery · throttle flag',between(r.battery_range_c)+' °C · '+r.max_throttled);
  slider.max=r.bins.length-1;
- slider.value=r.spikes.length?Math.floor(r.spikes[0][0]):Math.floor(r.seconds/2);
+ slider.value=Math.min(r.bins.length-1, Math.floor(r.spikes.length?r.spikes[0][0]:r.seconds/2));
  draw();
 }
 $('picker').onchange=e=>choose(+e.target.value);

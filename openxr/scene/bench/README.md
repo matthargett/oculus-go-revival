@@ -8,11 +8,15 @@ JavaScript enabled. It needs no server or network access.
 python3 report.py /path/to/runs /path/to/index.html
 ```
 
-The input directory contains `gles60`, `pixel60`, `dawn60`, `gles72`,
-`pixel72`, `dawn72` and `pixel72-half`. Each run must include `frames.log`,
-`result.json`, `monitor.json`, `profile.log`, `scene.log` and `eyes.png`.
-Use Prism's stereo 512×512 scene, 1024 resolve and FFR flag 1. Review all
-screenshots before sharing. The report embeds the actual pixels, rejects
+The input directory may contain any subset of `gles60`, `pixel60`,
+`dawn60`, `gles72`, `pixel72`, `dawn72` and `pixel72-half`, including just
+one run. Each run must include `frames.log`, `result.json`, `monitor.json`,
+`profile.log`, `scene.log` and `eyes.png`. Keep one scene resolution and
+lighting mode per report. The generator checks these against startup logs
+and accepts earlier untagged 512×512 runs as the original scene. At 1024
+the scene and output dimensions match and fixed foveation must be off.
+
+Review all screenshots before sharing. The report embeds the actual pixels, rejects
 unexpected PNG metadata and leaves out raw logs, system paths, absolute
 timestamps, head poses and process identifiers.
 
@@ -23,7 +27,9 @@ profile window and summary statistics. It excludes the first ten seconds
 through the next full batch boundary. P95 and P99 use nearest rank.
 The half-rate trial targets two 72 Hz periods per return. Its threshold
 uses this longer app period. The raw collector counts against one panel
-period and is shown separately.
+period and is shown separately. A high VrApi stale rate can accompany
+steady submit returns. The measured app rate alone cannot tell how many
+fresh images were displayed.
 
 CPU events cover user mode on one render thread. The script divides
 collector-scaled counts by the measured sample duration. KGSL counter
@@ -44,12 +50,17 @@ llvm=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
 "$llvm/aarch64-linux-android25-clang" -O2 -mcpu=kryo counters.c -o go4-count
 adb push go4-count /data/local/tmp/go4-count
 adb shell chmod 755 /data/local/tmp/go4-count
-python3 measure.py
+python3 measure.py --inner 320 --lighting
 python3 report.py runs index.html
 adb shell rm /data/local/tmp/go4-count
 ```
 
-Run `python3 measure.py --only pixel60 --output trial` for one setting.
+Pass `--only pixel60 --output trial` for one setting. Repeat `--only` to
+collect a subset. The `--lighting` flag verifies the startup marker for
+two directional lights, six screen-space samples and analytic volumetric
+shadows. Omit it for legacy binaries. Use `--inner` for the scene width
+per eye (320, 352, 384, 416, 448, 512, 640, 768 or 1024). The collector
+defaults to 320. Use 512 for the original build. The output stays 1024×1024.
 Use an empty output directory. The profiler programs KGSL counters
 for the Go's A530 and uses perf_event_open on the Prism render thread.
 It leaves clocks and governors alone. Counter readback does not expose
