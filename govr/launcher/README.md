@@ -1,0 +1,55 @@
+# Go Launcher
+
+A small ARM64 VrApi library for Oculus Go on Android 7.1. It looks for four
+enabled, exported activities on entry and when recentered. Only available
+cards are shown. No account, root, network or storage permissions are needed.
+
+| Card | Android component |
+| --- | --- |
+| Go Cinema | `org.gorevival.cinema/.CinemaActivity` |
+| Prism · Vulkan | `org.gorevival.prism/android.app.NativeActivity` |
+| Prism · OpenGL ES | `org.gorevival.prism.gles/android.app.NativeActivity` |
+| Prism Dawn | `org.gorevival.prism.dawn/android.app.NativeActivity` |
+
+Use the same SDK, NDK, JDK and VrApi setup as [Go Cinema](../cinema/README.md).
+From the repository root, run
+
+```sh
+govr/launcher/build.sh
+adb install -r govr/build/launcher/launcher.apk
+adb shell am start -n org.gorevival.launcher/.LauncherActivity
+```
+
+The local debug key lives at `govr/keystore/launcher.keystore`. Keep it for
+updates. Do not redistribute Oculus SDK files or commit keys or APKs.
+
+## Controls
+
+* Look at a card or aim a tracked Go remote. Use the trigger or trackpad
+  click, A / Cross, Enter, Space or Volume Up to open the highlighted app.
+* D-pad, left stick and Volume Down cycle cards. Move your head or pointer
+  deliberately to return to aiming. Back or B exits.
+* Press PS (Android button mode), Start or hold Volume Down for half a second
+  to recenter and rescan. Starting the launcher again also recenters its
+  existing task. A separate system service is needed to route PS from
+  another app.
+* The [Sony gamepad bridge](../../input/GAMEPAD.md) can provide a relative
+  orientation pointer. Calibrate the pad while pointing straight ahead.
+  Position is not measured. Standard gamepads still have button navigation.
+* For hands-free testing, add `--ez dwell true` to the start command.
+  Looking at a card for about 1.65 seconds opens it. Omit that flag to
+  return to click activation.
+
+The HOME alias is disabled by default. An optional
+`adb shell pm enable org.gorevival.launcher/.Home` allows Android to list
+this app as a HOME candidate without setting a default. To withdraw it use
+`adb shell pm disable org.gorevival.launcher/.Home`.
+
+## Checks
+
+From this directory run `c++ -std=c++17 test.cpp -o /tmp/go-launcher-test &&
+/tmp/go-launcher-test` for catalog permutations, hit tests and mesh validity.
+For a device check, launch each available card, return, aim between cards
+and use the D-pad. Check that the next launch matches the highlighted title.
+The room is one static triangle mesh rendered from each eye's predicted
+view into 1024×1024 swap chains. Menu artwork is drawn once at startup.
