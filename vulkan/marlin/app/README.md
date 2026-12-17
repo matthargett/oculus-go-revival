@@ -25,8 +25,9 @@ vulkan/marlin/app/build.sh "$work/open"
 ```
 
 The host tests exercise six live image lifetimes, error cleanup, fence
-handoff, gralloc validation, the metadata query and all 55 entry points
-imported by Khronos hello_xr 1.1.65. For a sanitizer run add
+handoff, gralloc validation, the metadata query and the ARM64 dispatch
+exports for Khronos hello_xr 1.1.65 and OpenXR CTS 1.1.65.0.
+For a sanitizer run add
 `-fsanitize=address,undefined` to the host test command.
 
 For the private application build, set PIXEL_HAL to the authorized ARM64
@@ -106,8 +107,11 @@ pixels back to the CPU.
 ## Dispatch limits
 
 [driver.c](driver.c) implements the narrow single-instance, single-device
-surface of the ARM64 Khronos 1.1.65 Vulkan sample. Its forwarding exports
-are generated from the local NDK and [client.txt](client.txt). The
+interface used by the ARM64 Khronos 1.1.65 Vulkan sample and the
+[OpenXR CTS subset](../../../openxr/cts/). The forwarding exports
+are generated from the local NDK and [client.txt](client.txt).
+OpenXR CTS imports 74 Vulkan functions. Its packager checks them all
+before including the private dispatch library. The
 test requests at least Vulkan 1.1 for AHB dependencies and ensures both
 VK_ANDROID_external_memory_android_hardware_buffer and
 VK_EXT_queue_family_foreign are enabled. The loader and image handles
@@ -116,3 +120,10 @@ Use the OpenXR player's own package build to select the appropriate
 dispatch library. General loader behavior, window-system presentation,
 arbitrary formats, app layers, device loss and multi-device or concurrent
 instance creation are outside this experiment.
+
+Clients using the updated library can request a mutable-format import
+through `go_marlin_mutable_image`. In that path the driver receives
+`VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` for the UNORM image and the helper
+also creates and destroys a compatible sRGB view as an allocation check.
+Ordinary imports keep their original creation flags. This optional entry
+point allows existing test packages to keep using `go_marlin_image`.
