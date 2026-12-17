@@ -35,6 +35,19 @@ final class StereoLayout {
         return combine(metadata, fileName(file.getName()));
     }
 
+    // The Go extractor can omit unsupported audio tracks. Inspect the first
+    // Matroska audio TrackEntry directly, in the same order as FFmpeg 0:a:0.
+    static boolean firstAudioDts(File file) {
+        if (!file.getName().toLowerCase(Locale.ROOT).endsWith(".mkv")) return false;
+        try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
+            if (in.readInt() != 0x1a45dfa3) return false;
+            in.seek(0);
+            return new Container(in).mkv(0, in.length(), true) == 1;
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
     static int combine(int metadata, int name) {
         if (metadata == UNKNOWN) return name;
         // Container specifies the axis and eye order. A matching tag can specify squeeze.
@@ -69,7 +82,7 @@ final class StereoLayout {
         int read() throws IOException {
             boolean ebml = in.readInt() == 0x1a45dfa3;
             in.seek(0);
-            return ebml ? mkv(0, in.length()) : mp4(0, in.length());
+            return ebml ? mkv(0, in.length(), false) : mp4(0, in.length());
         }
 
         private int mp4(int level, long end) throws IOException {
@@ -126,14 +139,23 @@ final class StereoLayout {
             return !id && value == (1L << (7*n)) - 1 ? -1 : value;
         }
 
-        private int mkv(int level, long end) throws IOException {
+        private int mkv(int level, long end, boolean audio) throws IOException {
+            boolean audioTrack = false, dts = false;
             while (in.getFilePointer() < end && --budget >= 0) {
                 long id = vint(true, end), size = vint(false, end);
                 long payload = in.getFilePointer();
                 if (size == -1 && id == MKV[0]) size = end - payload; // streaming segment
                 if (size < 0 || size > end - payload) return UNKNOWN;
                 long next = payload + size;
-                if (id == MKV[level]) {
+                if (audio && level == 3) {
+                    if (id == 0x83 && size > 0 && size <= 8) { // TrackType
+                        long type = 0;
+                        while (in.getFilePointer() < next) type = (type << 8) | in.readUnsignedByte();
+                        audioTrack = type == 2;
+                    } else if (id == 0x86 && size == 5) { // CodecID
+                        dts = in.readInt() == 0x415f4454 && in.readUnsignedByte() == 'S'; // A_DTS
+                    }
+                } else if (id == MKV[level]) {
                     if (level == MKV.length - 1) {
                         if (size < 1 || size > 8) return UNKNOWN;
                         long mode = 0;
@@ -143,12 +165,12 @@ final class StereoLayout {
                         if (mode == 3 || mode == 2) return mode == 3 ? TB : TB | REVERSE;
                         return UNKNOWN;
                     }
-                    int found = mkv(level + 1, next);
+                    int found = mkv(level + 1, next, audio);
                     if (found != UNKNOWN) return found;
                 }
                 in.seek(next);
             }
-            return UNKNOWN;
+            return audioTrack ? (dts ? 1 : 0) : UNKNOWN;
         }
     }
 
