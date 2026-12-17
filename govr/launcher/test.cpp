@@ -1,9 +1,40 @@
 #include "menu.h"
 #include "room.h"
+#include "../src/client/jni/sony_aim.h"
 #include <cassert>
 #include <cstdio>
 
 int main() {
+    SonyAim aim;
+    assert(!aim.sample(7, 0, 0, 0, 0, 1));
+    assert(aim.sample(7, 0, -.10f, 0, .995f, 1.5));
+    assert(aim.x == 0 && aim.y == 0);
+    assert(aim.sample(7, 0, -.20f, 0, .98f, 2));
+    assert(aim.x > .19f && aim.x < .21f);
+    assert(!aim.sample(8, 0, 0, 0, 1, 2.5));
+    assert(aim.device == 7 && aim.x > .19f);
+    aim.navigate(3);
+    assert(!aim.sample(7, 0, -.15f, 0, .989f, 3.3));
+    assert(!aim.sample(7, 0, -.16f, 0, .987f, 4));
+    assert(aim.sample(7, .06f, -.16f, 0, .985f, 4.5));
+    assert(aim.y > .10f);
+    aim.navigate(5);
+    aim.recenter(8);
+    assert(aim.active && aim.device == 8 && aim.x == 0 && aim.y == 0);
+    assert(aim.sample(8, -.1f, 0, 0, .995f, 5.1));
+    assert(aim.y < -.19f);
+    assert(aim.sample(8, 0, 0, 0, 1, 5.2));
+    assert(aim.x == 0 && aim.y == 0);
+
+    PadStep stick;
+    assert(stick.update(.62f, 0, 0, 0) == 1);
+    assert(stick.update(.62f, .7f, 0, 0) == 0);
+    assert(stick.update(.44f, 0, 0, 0) == 0);
+    assert(stick.update(.69f, 0, 0, 0) == 0);
+    assert(stick.update(.07f, .07f, 0, 0) == 0);
+    assert(stick.update(-.9f, 0, 0, -1) == -2);
+    assert(stick.update(-.9f, 0, 0, 1) == 2);
+
     Menu menu;
     for (int mask = 0; mask < 16; ++mask) {
         menu.set(mask);

@@ -7,6 +7,8 @@
 #include "layout.h"
 #include "cadence.h"
 #include "point.h"
+#include "sony_aim.h"
+#include "cursor.h"
 #include "VrApi_Input.h"
 #ifdef CINEMA_THEATER
 #include "theater/theater.h"
@@ -42,19 +44,18 @@ struct Cinema {
     ovrTextureSwapChain* video = nullptr;
     std::vector<std::string> names;
     ScreenParams screen;
-    jmethodID prepare, movieSize, attach, control, release, status, preparingDts, sonyPad;
+    jmethodID prepare, movieSize, attach, control, release, status, preparingDts;
     int selected = 0, width = 0, height = 0;
     bool resumed = false, center = true, loading = false;
     float yaw = 0;
     uint32_t previous = 0;
     Target target = Target::None;
-    bool tracked = false, sony = false;
+    bool tracked = false;
 #ifdef CINEMA_THEATER
     bool room = true;
 #endif
-    int padDevice = -1;
-    Target padTarget = Target::None;
-    double padUntil = 0;
+    PadInput gamepad;
+    PadCursor cursor;
     long long frame = 0, reportRate = 0;
     int rate = 60;
     void applyRate() {
@@ -64,7 +65,6 @@ struct Cinema {
     }
     MovieFormat format;
     double hideAt = 0;
-    int previousX = 0, previousY = 0;
 
     bool error() {
         if (!java.Env->ExceptionCheck()) return false;
@@ -105,7 +105,8 @@ struct Cinema {
         release = e->GetMethodID(cls, "releaseMovie", "()V");
         status = e->GetMethodID(cls, "movieStatus", "()I");
         preparingDts = e->GetMethodID(cls, "preparingDts", "()Z");
-        sonyPad = e->GetMethodID(cls, "sonyPad", "(I)Z");
+        gamepad.init(java, cls);
+        cursor.create();
         e->DeleteLocalRef(cls);
     }
 
@@ -241,23 +242,18 @@ struct Cinema {
     }
 
     void pad(AInputEvent* event) {
-        const int id = AInputEvent_getDeviceId(event);
-        if (id != padDevice) {
-            sony = java.Env->CallBooleanMethod(java.ActivityObject, sonyPad, id);
-            if (error()) sony = false;
-            padDevice = id;
-        }
-        if (!sony || video || loading) return;
-        auto axis = [&](int a) { return AMotionEvent_getAxisValue(event, a, 0); };
-        padTarget = pointSony(axis(AMOTION_EVENT_AXIS_RX), axis(AMOTION_EVENT_AXIS_RY),
-                              axis(AMOTION_EVENT_AXIS_RUDDER), axis(AMOTION_EVENT_AXIS_WHEEL));
-        padUntil = padTarget == Target::None ? 0 : NowSeconds()+1;
+        int step = gamepad.motion(java, event);
+        if (step == -1) key(AKEYCODE_DPAD_LEFT);
+        if (step ==  1) key(AKEYCODE_DPAD_RIGHT);
+        if (step == -2) key(AKEYCODE_DPAD_UP);
+        if (step ==  2) key(AKEYCODE_DPAD_DOWN);
     }
 
     void remote() {
         uint32_t down = 0;
-        bool aiming = false;
-        Target next = Target::None;
+        gamepad.poll(java, NowSeconds());
+        bool aiming = !video && !loading && gamepad.aim.active;
+        Target next = aiming ? sonyRow(target, gamepad.aim.y) : Target::None;
         ovrInputCapabilityHeader caps{};
         for (int i = 0; vrapi_EnumerateInputDevices(vr, i, &caps) >= 0; ++i) {
             if (caps.Type != ovrControllerType_TrackedRemote) continue;
@@ -275,10 +271,6 @@ struct Cinema {
             auto r = ovrMatrix4f_CreateFromQuaternion(&hand.HeadPose.Pose.Orientation);
             auto m = ovrMatrix4f_Multiply(&inv, &r);
             next = pointAtMenu(-m.M[0][2], -m.M[1][2], -m.M[2][2]);
-            aiming = true;
-        }
-        if (!aiming && !video && !loading && NowSeconds() < padUntil) {
-            next = padTarget;
             aiming = true;
         }
         if (aiming != tracked || target != next) {
@@ -318,8 +310,7 @@ struct Cinema {
     void leave() {
         if (vr) {
             if (loading) stop();
-            padUntil = 0;
-            padDevice = -1;
+            gamepad.aim = {};
             if (video) {
                 java.Env->CallVoidMethod(java.ActivityObject, control, 1);
                 error();
@@ -353,7 +344,7 @@ struct Cinema {
             center = false;
         }
         auto black = vrapi_DefaultLayerBlackProjection2();
-        ovrLayerCylinder2 film, hud;
+        ovrLayerCylinder2 film, hud, reticle;
         ovrLayerEquirect2 sphere;
         const ovrLayerHeader2* layers[] = {&black.Header, nullptr, nullptr};
         int count = 1;
@@ -372,6 +363,10 @@ struct Cinema {
         }
         panel.Update(java.Env);
         if (panel.visible) { hud = panel.BuildLayer(); layers[count++] = &hud.Header; }
+        if (!video && !loading && !names.empty() && panel.visible && cursor.chain && gamepad.aim.active) {
+            reticle = cursor.layer(gamepad.aim.x, gamepad.aim.y);
+            layers[count++] = &reticle.Header;
+        }
         ovrSubmitFrameDescription2 desc{};
         desc.SwapInterval = 1;
         desc.FrameIndex = frame;
@@ -398,22 +393,22 @@ int32_t input(android_app* a, AInputEvent* event) {
             return 1;
         }
         if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN && !AKeyEvent_getRepeatCount(event)) {
-            if (code == AKEYCODE_BUTTON_A && !c.video && !c.loading &&
-                AInputEvent_getDeviceId(event) == c.padDevice && NowSeconds() < c.padUntil) {
-                c.key(c.padTarget == Target::Film ? AKEYCODE_DPAD_DOWN :
-                      c.padTarget == Target::Format ? AKEYCODE_M : AKEYCODE_BUTTON_A);
-            } else c.key(code);
+            if (c.gamepad.key(c.java, event, code)) return 1;
+            if (code >= AKEYCODE_DPAD_UP && code <= AKEYCODE_DPAD_RIGHT)
+                c.gamepad.aim.navigate(NowSeconds());
+            if ((code == AKEYCODE_BUTTON_A || code == AKEYCODE_BUTTON_R2) &&
+                !c.video && !c.loading && c.gamepad.aim.active &&
+                AInputEvent_getDeviceId(event) == c.gamepad.aim.device) {
+                // Act on the last visibly highlighted row.
+                c.key(c.target == Target::Film ? AKEYCODE_DPAD_DOWN :
+                      c.target == Target::Format ? AKEYCODE_M : AKEYCODE_BUTTON_A);
+            } else c.key(code == AKEYCODE_BUTTON_R2 ? AKEYCODE_BUTTON_A : code);
         }
         return 1;
     }
     if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_MOTION &&
         (AInputEvent_getSource(event) & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK) {
         c.pad(event);
-        int x = (int)AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HAT_X, 0);
-        int y = (int)AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HAT_Y, 0);
-        if (x && x != c.previousX) c.key(x < 0 ? AKEYCODE_DPAD_LEFT : AKEYCODE_DPAD_RIGHT);
-        if (y && y != c.previousY) c.key(y < 0 ? AKEYCODE_DPAD_UP : AKEYCODE_DPAD_DOWN);
-        c.previousX = x; c.previousY = y;
         return 1;
     }
     return 0;
@@ -462,6 +457,7 @@ void android_main(android_app* app) {
     }
     c.leave();
     if (app->userData) c.stop();
+    if (c.cursor.chain) vrapi_DestroyTextureSwapChain(c.cursor.chain);
     if (c.panel.chain) vrapi_DestroyTextureSwapChain(c.panel.chain);
     if (c.panel.buffer) c.java.Env->DeleteGlobalRef(c.panel.buffer);
     if (c.panel.activityClass) c.java.Env->DeleteGlobalRef(c.panel.activityClass);

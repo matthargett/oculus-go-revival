@@ -50,6 +50,12 @@ struct Renderer {
                     pixel = mix(vec4(.02,.04,.07,.63),vec4(1),core);
                     pixel = mix(pixel,vec4(.45,1,.94,1),ring*arc);
                     pixel *= 1.-smoothstep(.39,.49,r);
+                    if (kind == 3) {
+                        float line = 1.-smoothstep(.026,.05,abs(r-.32));
+                        pixel = mix(vec4(.01,.025,.045,.94),vec4(0.,1.,.91,1.),line);
+                        pixel = mix(pixel,vec4(1.,.87,.25,1.),1.-smoothstep(.105,.14,r));
+                        pixel *= 1.-smoothstep(.39,.43,r);
+                    }
                 }
             })";
         program = glCreateProgram();
@@ -149,7 +155,7 @@ struct Renderer {
     }
 
     void render(ovrLayerProjection2 &layer, const ovrTracking2 &pose, int index, const Mat &world,
-                const Mat &tilt, const Menu &menu, int hint, float dwell) {
+                const Mat &tilt, const Menu &menu, int hint, float dwell, bool sony) {
         layer.HeadPose = pose.HeadPose;
         for (int i = 0; i < menu.count; ++i)
             lift[i] += .2f * ((menu.selected == i ? 1.f : 0.f) - lift[i]);
@@ -193,9 +199,10 @@ struct Renderer {
             }
             plane(view, hint, 0, menu.count ? -.686f : 0, 1.99f, .221f);
             if (menu.pointing && fabsf(menu.yaw) < .96f && fabsf(menu.elevation) < 1.2f) {
-                glUniform1i(kind, 2);
+                glUniform1i(kind, sony ? 3 : 2);
                 glUniform1f(progress, dwell);
-                plane(view, -1, menu.yaw, menu.elevation, .054f, .054f);
+                float size = sony ? .11f : .054f;
+                plane(view, -1, menu.yaw, menu.elevation, size, size);
             }
             glDisable(GL_BLEND);
             GLenum discard = GL_DEPTH_ATTACHMENT;
