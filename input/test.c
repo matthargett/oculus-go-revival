@@ -203,6 +203,14 @@ static void test_orientation(void) {
             timestamp[1] += 100;
             if (model == DUALSENSE) timestamp[2] += 10;
         }
+        // A two-count shift at rest should settle without absorbing deliberate yaw.
+        gyro[2] = 10;
+        gyro[3] = 0;
+        for (int i = 0; i < 2500; ++i, ticks += step) {
+            for (int j = 0; j < (model == DS4 ? 2 : 4); ++j) timestamp[j] = ticks >> (8*j);
+            assert(read_gamepad(model, false, packet, sizeof packet, &s, &g));
+        }
+        assert(s.bias[1] > .0108f && s.bias[1] < .011f);
         buttons[2] = 2;
         assert(read_gamepad(model, false, packet, sizeof packet, &s, &g));
         assert(g.axis[QY] == 0 && g.axis[QW] == 32767);
