@@ -224,3 +224,47 @@ The loaders, test APK packaging and native fixtures are adapted for API
 25. Selections overlap. None of these results establish certification,
 full browser compatibility, or support for cameras, positional tracking
 or world anchors.
+
+## Pacific kernel 4.4.302
+
+The [kernel port](../platform/pacific/linux44/) builds an ARM64
+Image.gz-dtb from the LineageOS 21 Marlin tree and the original Oculus
+sources. The working test headset remained on Android 7.1.1 / 3.18.31.
+The new kernel has not been booted on the Go.
+
+The first link ended at 0x82082000 including BSS. Moving WLAN to a
+matching, signed 4.4 module brought that down to 0x81d88000 assuming the
+observed 0x80080000 start. The actual placement of the bootloader's
+device tree remains unmeasured. The new gzip plus two DTBs measured
+10,897,510 bytes on the test build. The RAM diagnostic measured
+10,907,648 bytes. Its ARM64 PID 1 passed five emulated paths with
+mocked syscalls. The diagnostic disables storage, charging, USB, panel
+and sensor devices. It cannot demonstrate those drivers working.
+
+A separate source replay matched all 47 edited or imported files,
+the Kbuild configuration and both DTBs. Compared with the 3.18 boards,
+the selected hardware checks covered 91 nodes and 987 properties for
+CNC and 97 nodes and 1,034 properties for EVT. The live EVT FDT also
+passed. Both use UFS. The 2 MiB Oculus ION pool has no obvious private
+CMA area on this Go. See the source notes before changing its size.
+
+### Stock tracking baseline
+
+With the headset awake and the stock tracking service active, three
+concurrent read-only sensor probes observed ten seconds each. Values
+are microseconds from the primary interrupt timestamp to the userspace
+reader, including scheduler delay. There were no power-management
+fences in these windows. An Android 7.1 linker warning about DT_FLAGS_1
+did not prevent the three ARM64 probes from completing.
+
+| Sensor | Samples | Median interval | Median to reader | p95 | p99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| BMI055 gyro | 10,005 | 998.8 | 556.1 | 1,173.2 | 1,447.8 | 3,773.8 |
+| BMI055 accelerometer | 9,968 | 1,002.7 | 552.3 | 1,167.0 | 1,446.6 | 5,244.6 |
+| LIS2MDL | 1,003 | 9,977.0 | 970.1 | 1,568.2 | 1,965.3 | 2,809.9 |
+
+The same compiler and 4.4 headers produced identical instructions for
+the original and ported 44-byte primary IRQ handlers. Actual cache
+misses, IRQ timing and display latency on 4.4 remain unmeasured. Restore
+and verify battery history, firmware and USB configfs setup before
+trying a full system. The board port alone cannot run Android 10 or 14.
