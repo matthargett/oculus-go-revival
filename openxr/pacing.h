@@ -9,18 +9,23 @@
 namespace pacific {
 struct Pacing {
     int requested, total, used;
+    int interval;
     int64_t last;
     char intervals[960];
 
     void start(ovrMobile *vr, HxConfig *config) {
         *this = {};
         char value[PROP_VALUE_MAX] = {};
+        interval = 1;
         __system_property_get("debug.go.hz", value);
         if (strcmp(value, "60") && strcmp(value, "72")) return;
         requested = atoi(value);
+        __system_property_get("debug.go.divisor", value);
+        if (!strcmp(value, "2")) interval = 2;
         int result = vrapi_SetDisplayRefreshRate(vr, float(requested));
-        if (result >= 0 && config) config->refreshHz = float(requested);
-        __android_log_print(ANDROID_LOG_INFO, "GoPace", "request=%d result=%d", requested, result);
+        if (result < 0) interval = 1;
+        if (result >= 0 && config) config->refreshHz = float(requested) / interval;
+        __android_log_print(ANDROID_LOG_INFO, "GoPace", "request=%d result=%d interval=%d", requested, result, interval);
     }
 
     void record(const ovrJava &java) {
@@ -34,14 +39,18 @@ struct Pacing {
         last = now;
         if (++total % 60 != 1 || total == 1) return;
         __android_log_print(ANDROID_LOG_INFO, "GoPace",
-            "n=%d ns=%lld hz=%.2f fps=%.2f stale=%.2f early=%.2f tears=%.2f throttled=%d us=%s",
+            "n=%d ns=%lld hz=%.2f fps=%.2f stale=%.2f early=%.2f tears=%.2f throttled=%d render_ms=%.3f warp_ms=%.3f scan_ms=%.3f us=%s",
             total, (long long)now,
             vrapi_GetSystemPropertyFloat(&java, VRAPI_SYS_PROP_DISPLAY_REFRESH_RATE),
             vrapi_GetSystemStatusFloat(&java, VRAPI_SYS_STATUS_APP_FRAMES_PER_SECOND),
             vrapi_GetSystemStatusFloat(&java, VRAPI_SYS_STATUS_STALE_FRAMES_PER_SECOND),
             vrapi_GetSystemStatusFloat(&java, VRAPI_SYS_STATUS_EARLY_FRAMES_PER_SECOND),
             vrapi_GetSystemStatusFloat(&java, VRAPI_SYS_STATUS_SCREEN_TEARS_PER_SECOND),
-            vrapi_GetSystemStatusInt(&java, VRAPI_SYS_STATUS_THROTTLED), intervals);
+            vrapi_GetSystemStatusInt(&java, VRAPI_SYS_STATUS_THROTTLED),
+            vrapi_GetSystemStatusFloat(&java, VRAPI_SYS_STATUS_RENDER_LATENCY_MILLISECONDS),
+            vrapi_GetSystemStatusFloat(&java, VRAPI_SYS_STATUS_TIMEWARP_LATENCY_MILLISECONDS),
+            vrapi_GetSystemStatusFloat(&java, VRAPI_SYS_STATUS_SCANOUT_LATENCY_MILLISECONDS),
+            intervals);
         used = 0;
     }
 };

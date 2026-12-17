@@ -2,6 +2,9 @@
 // coordinate session state without changing the upstream source tree.
 #define xrNegotiateLoaderRuntimeInterface hyperNegotiate
 #include "vk.h"
+#include "layers.h"
+bool pacificTravel();
+bool pacificHasFocus();
 #include "build/runtime_go.cpp"
 #undef xrNegotiateLoaderRuntimeInterface
 #include <android/log.h>
@@ -14,6 +17,7 @@ XrTime pacificPrediction(XrTime previous);
 
 namespace {
 #include "vk_entries.h"
+#include "action_names.h"
 
 constexpr ExtDesc enabled[] = {
     {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, XR_KHR_vulkan_enable_SPEC_VERSION},
@@ -77,7 +81,6 @@ XRAPI_ATTR XrResult XRAPI_CALL goGetSystemProperties(XrInstance h, XrSystemId id
     XrResult r = GetSystemProperties(h, id, p);
     if (XR_SUCCEEDED(r)) {
         copyStr(p->systemName, sizeof(p->systemName), "Oculus Go (pacific)");
-        p->graphicsProperties.maxLayerCount = 1;
         for (auto n = reinterpret_cast<XrBaseOutStructure *>(p->next); n; n = n->next)
             if (n->type == XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT)
                 reinterpret_cast<XrSystemHandTrackingPropertiesEXT *>(n)->supportsHandTracking = XR_FALSE;
@@ -121,6 +124,16 @@ XRAPI_ATTR XrResult XRAPI_CALL goPollEvent(XrInstance h, XrEventDataBuffer *ev) 
             setState(s, XR_SESSION_STATE_STOPPING);
         }
     }
+    // With a live surface, a modal can take input without stopping VR.
+    if (s && s->running && !s->exitRequested &&
+        (s->state == XR_SESSION_STATE_FOCUSED || s->state == XR_SESSION_STATE_VISIBLE)) {
+        auto wanted = pacificHasFocus() ? XR_SESSION_STATE_FOCUSED : XR_SESSION_STATE_VISIBLE;
+        if (s->state != wanted) {
+            __android_log_print(ANDROID_LOG_INFO, "PacificXR", "Window focus: %s",
+                                wanted == XR_SESSION_STATE_VISIBLE ? "VISIBLE" : "FOCUSED");
+            setState(s, wanted);
+        }
+    }
     return PollEvent(h, ev);
 }
 
@@ -153,20 +166,35 @@ XRAPI_ATTR XrResult XRAPI_CALL goEndFrame(XrSession h, const XrFrameEndInfo *inf
     if (!info || info->type != XR_TYPE_FRAME_END_INFO) return XR_ERROR_VALIDATION_FAILURE;
     if (info->environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_OPAQUE)
         return XR_ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED;
-    if (info->layerCount > 1) return XR_ERROR_LAYER_LIMIT_EXCEEDED;
-    if (info->layerCount) {
-        if (!info->layers || !info->layers[0] || info->layers[0]->type != XR_TYPE_COMPOSITION_LAYER_PROJECTION)
-            return XR_ERROR_LAYER_INVALID;
-        const auto *projection = reinterpret_cast<const XrCompositionLayerProjection *>(info->layers[0]);
-        if (!projection->views || projection->viewCount != 2) return XR_ERROR_LAYER_INVALID;
-        for (int eye = 0; eye < 2; ++eye) {
-            const auto &sub = projection->views[eye].subImage;
-            Swapchain *sc = asSwapchain(sub.swapchain);
-            if (!sc) return XR_ERROR_HANDLE_INVALID;
-            if (sub.imageArrayIndex) return XR_ERROR_VALIDATION_FAILURE;
-            if (!pacific::fits(sub.imageRect, sc->width, sc->height))
-                return XR_ERROR_SWAPCHAIN_RECT_INVALID;
-        }
+    static_assert(MAX_LAYERS == ovrMaxLayerCount);
+    if (info->layerCount > MAX_LAYERS) return XR_ERROR_LAYER_LIMIT_EXCEEDED;
+    if (info->layerCount && !info->layers) return XR_ERROR_VALIDATION_FAILURE;
+    auto check = [](const XrSwapchainSubImage &sub) {
+        Swapchain *sc = asSwapchain(sub.swapchain);
+        if (!sc) return XR_ERROR_HANDLE_INVALID;
+        if (sub.imageArrayIndex) return XR_ERROR_VALIDATION_FAILURE;
+        if (!pacific::fits(sub.imageRect, sc->width, sc->height))
+            return XR_ERROR_SWAPCHAIN_RECT_INVALID;
+        return XR_SUCCESS;
+    };
+    for (uint32_t i = 0; i < info->layerCount; ++i) {
+        auto *l = info->layers[i];
+        if (!l) return XR_ERROR_LAYER_INVALID;
+        if (l->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
+            auto *p = reinterpret_cast<const XrCompositionLayerProjection *>(l);
+            if (!p->views || p->viewCount != 2) return XR_ERROR_LAYER_INVALID;
+            for (int eye = 0; eye < 2; ++eye) {
+                XrResult r = check(p->views[eye].subImage);
+                if (XR_FAILED(r)) return r;
+            }
+        } else if (l->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
+            auto *q = reinterpret_cast<const XrCompositionLayerQuad *>(l);
+            if (!(q->size.width > 0 && q->size.height > 0) ||
+                !isfinite(q->size.width) || !isfinite(q->size.height))
+                return XR_ERROR_VALIDATION_FAILURE;
+            XrResult r = check(q->subImage);
+            if (XR_FAILED(r)) return r;
+        } else return XR_ERROR_LAYER_INVALID;
     }
     XrResult r = EndFrame(h, info);
     if (XR_SUCCEEDED(r) && pacificSubmitFailed()) return XR_ERROR_RUNTIME_FAILURE;
@@ -179,6 +207,8 @@ XRAPI_ATTR XrResult XRAPI_CALL goGetInstanceProcAddr(XrInstance h, const char *n
     if (XR_FAILED(r)) return r;
 #define REDIRECT(id) if (!strcmp(name, "xr" #id)) *fn = reinterpret_cast<PFN_xrVoidFunction>(go##id)
     REDIRECT(GetInstanceProcAddr);
+    REDIRECT(CreateActionSet);
+    REDIRECT(CreateAction);
     REDIRECT(EnumerateInstanceExtensionProperties);
     REDIRECT(CreateInstance);
     REDIRECT(GetInstanceProperties);

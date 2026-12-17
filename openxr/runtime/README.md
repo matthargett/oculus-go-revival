@@ -107,12 +107,47 @@ establish motion quality, actual display cadence or OpenXR conformance.
 The runtime also builds for ARMv7. That path has no device result here.
 
 For GLES use one XR thread, one current EGL context, one session and
-one opaque stereo projection with single-sample RGBA8 textures. The
+single-sample RGBA8 textures. The
 [packed demo](../README.md#optional-packed-stereo) also tests two eye
 rectangles sharing one wide image through the same VrApi backend.
 A nominal 1.6 m eye height and modeled neck position stand in for an
-unmeasured floor and translation. No texture arrays, quads,
+unmeasured floor and translation. No texture arrays,
 passthrough, hand tracking, real controller bindings or haptics are
 implemented. An application must keep pumping Android and XR events.
 The sample can log VrApi's optional network-state permission check. The
 test manifest deliberately omits that permission.
+
+### Ordered composition
+
+The broker supports up to 16 projection and quad layers with an opaque
+environment. The single opaque projection path keeps the original eye
+mapping. For other submissions the adapter preserves application order,
+maps each eye to VrApi tangent coordinates and sends one layer list to
+`vrapi_SubmitFrame2`. Quads use the modeled IPD, their size in meters and
+each eye's transform to the plane. Both alpha modes and eye visibility
+are covered by the [ordered layer check](../layer-test/).
+
+The implementation retains released swapchain indices for repeated
+submission, waits for each distinct image where the Vulkan CPU fallback
+is needed, and flushes the compositor before destroying a referenced
+chain. A successful flush or leaving VR retires all previous references.
+The runtime still relies on VrApi pacing for reuse of individual images.
+The Go has no depth-based positional reprojection here. Submitting
+16 layers can cost more compositor time than a single projection.
+
+### Orientation-only travel tests
+
+On Pacific, VIEW uses the tracked orientation and VrApi's estimated neck
+position. The position is valid without positional tracking. No hand,
+anchor, camera or Guardian capability is inferred. Unbound action spaces
+have no pose. STAGE bounds return `XR_SPACE_BOUNDS_UNAVAILABLE` and zeros.
+For a seated compatibility test, set `adb shell setprop debug.go.travel 1`
+before startup to place the STAGE origin at LOCAL. This is an approximation,
+since STAGE normally implies a floor. The default keeps the nominal floor.
+
+A live Activity that loses window focus while retaining its resumed
+surface stays VISIBLE until focus returns. In travel mode, set
+`debug.go.modal` to 1 then 0 to exercise loss and return of input focus
+without a system dialog. An actual pause or surface loss still stops the
+session. Clear both properties after testing. Never count this as
+exercising an unavailable feature in a conformance run.
