@@ -18,6 +18,11 @@ glue="$ndk/sources/android/native_app_glue"
 vr="$sdk/Libs/Android/arm64-v8a/Release"
 out=../build/cinema
 mkdir -p "$out" ../keystore
+case "${1:-}" in
+    --with-dts) ./build-dts.sh ;;
+    "") ;;
+    *) echo "Usage: $0 [--with-dts]" >&2; exit 1 ;;
+esac
 temp=$(mktemp -d "$out/work.XXXXXX")
 trap 'rm -rf "$temp"' EXIT
 lib="$temp/lib/arm64-v8a"
@@ -27,9 +32,16 @@ mkdir -p "$lib" "$temp/classes"
     -I"$glue" -I"$sdk/Include" -I../src/client/jni cinema.cpp "$temp/glue.o" \
     -L"$vr" -lvrapi -lEGL -lGLESv3 -llog -landroid -Wl,--no-undefined -o "$lib/libcinema.so"
 cp "$vr/libvrapi.so" "$lib/"
-javac --release 8 -cp "$jar" -d "$temp/classes" CinemaActivity.java StereoLayout.java ../src/client/java/com/govr/client/PanelText.java
+javac --release 8 -cp "$jar" -d "$temp/classes" CinemaActivity.java DtsJob.java StereoLayout.java ../src/client/java/com/govr/client/PanelText.java
 "$bt/d8" --min-api 25 --lib "$jar" --output "$temp" "$temp/classes/"*/*/*/*.class
 "$bt/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o "$temp/base.apk"
+if [[ "${1:-}" == --with-dts ]]; then
+    cp "$out/dts/libcinemaff.so" "$lib/"
+    mkdir -p "$temp/assets/ffmpeg"
+    cp "$out/dts/COPYING.LGPLv2.1" "$temp/assets/ffmpeg/"
+    cp build-dts.sh "$temp/assets/ffmpeg/"
+    (cd "$temp"; zip -q base.apk assets/ffmpeg/*)
+fi
 (cd "$temp"; zip -q base.apk classes.dex lib/arm64-v8a/*.so)
 "$bt/zipalign" -f -p 4 "$temp/base.apk" "$temp/aligned.apk"
 ks=../keystore/cinema.keystore
