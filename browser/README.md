@@ -111,8 +111,9 @@ adb reverse --remove tcp:8123
 ## Chromium baselines
 
 The [M119 OpenXR experiment](m119/README.md) adds a small pinned source
-check, API 25 loader fix and presentation surface handoff. It includes an
-ARM64 build recipe and results from a separate SurfaceTexture test app.
+check, API 25 loader fix, presentation surface handoff and an opt-in
+SurfaceTexture mailbox transport. It includes an ARM64 build recipe,
+host checks and separate graphics tests on the headset.
 The stock browser remains the browser used by this offline demo.
 
 The official unlocked Android 7.1.1 image (build `20480400000200000`) includes the following browser.
@@ -192,9 +193,9 @@ With the host server and reverse port above, compare the stock page with
   requires [shared buffers](https://chromium.googlesource.com/chromium/src/+/refs/tags/119.0.6045.193/device/vr/android/xr_image_transport_base.cc#30).
   The [hardware buffer check](https://chromium.googlesource.com/chromium/src/+/refs/tags/119.0.6045.193/base/android/android_hardware_buffer_compat.cc#60)
   requires API 26 or later. A command-line flag cannot provide this on API 25.
-* A candidate API 25 port could adapt the existing non-shared SurfaceTexture
-  path and use [GoVR's VrApi integration](../govr/src/client/jni/main.cpp)
-  for predicted poses and frame submission. Verify both eyes, head tracking,
+* The [experimental transport patch](m119/transport.patch) adapts the
+  existing SurfaceTexture path to the OpenXR GLES binding. It requires a
+  new M119 APK and a compatible runtime. Verify both eyes, head tracking,
   controller input and pause/resume on hardware before treating it as a
   replacement. An Android 10+ port would separately need a working OpenXR
   runtime and shared image transport.
