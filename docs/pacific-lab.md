@@ -16,7 +16,11 @@ The launcher looks up each installed app by component. The optional
 enabled. No change of Android HOME is required.
 
 The headset can operate without a working gamepad. In the launcher,
-Volume Down advances and Volume Up opens. Hold Volume Down to recenter.
+Volume Down advances and a short Volume Up press opens. Hold Volume Down
+to recenter. For a saved DS4 try PS once. If its light goes out, hold
+Volume Up on the launcher for one second and release it, then hold
+Share + PS on the pad until it flashes rapidly. Stay in the launcher
+while it requests a connection. This does not accept new pairings.
 A tracked Go remote or optional gaze dwell can select a card. A Bluetooth
 keyboard and mouse are useful for [full-screen Android apps](../input/).
 Avoid forwarding Android mouse events into VR Shell.
@@ -27,7 +31,32 @@ Avoid forwarding Android mouse events into VR Shell.
   rejected its saved link key with HCI status 0x06, then the replacement
   pairing timed out at user confirmation. A fresh confirmed bond opened
   the HID channels for 054c:05c4. Android registered the virtual pad and
-  the bridge received full reports. Test reconnect separately.
+  the bridge received full reports. PS alone sometimes produced no radio
+  request. Initiating the connection from the headset while the pad was
+  rapidly flashing worked again, including with Wi-Fi restored. The new
+  launcher command found the live link and showed the connected banner.
+  Reconnecting from a cold boot using the volume button remains untested.
+* The Go negotiated Bluetooth HID sniff subrating after the first 30 s.
+  This DS4 then produced half-second gaps. A removable [interop table
+  override](../input/SERVICE.md#ds4-report-gaps-on-pacific) changed the
+  observed subrating from 768/48 slots to 48/48. In consecutive roughly
+  one-minute captures, the original 776 intervals averaged 12.98 reports/s
+  with p95 493.9 ms and max 525 ms. With the rule, 2,070 intervals gave
+  34.52 reports/s with p95 56.7 ms and max 61.7 ms. A repeat gave p95
+  31.9 ms. These measure incoming HCI reports. They exclude rendering
+  and display latency. The change is specific to the tested address prefix
+  and may increase power use. The installed Magisk copy matched the live
+  configuration. Boot persistence remains unverified.
+* Physical DS4 navigation, launch and PS return worked. The wearer saw
+  the pointer track with lag before the polling change. Keep it still for
+  one second after clicking the touchpad to recenter. A brush does not
+  recenter. The 2D mouse worker checks foreground focus independently.
+  D-pad and stick hold their selection until a deliberate turn. There
+  is no physical position tracking. The final motion filter showed a peak
+  quaternion component span of about 0.0004 in stationary minute samples.
+  In a separate 2,347-report replay with deliberately seeded bias, peak
+  drift fell from 18.27° to 0.62°. A clean start remained near 0.11°.
+  An on-headset comparison by the wearer after tuning remains open.
 * A DualSense 054c:0ce6 sent buttons and gyro through stock hidraw. One
   HID feature ioctl reported EIO even though the device switched to full
   reports. A separate Bluetooth test read features 09, 20 and 05 and sent
@@ -57,7 +86,82 @@ Avoid forwarding Android mouse events into VR Shell.
   byte-preserved compressed video. This costs cache space and preparation
   time. No lossless passthrough or subjective audio evaluation was verified.
 
-## Frame pacing on the same scene
+## WebGL and OpenXR on Android 7.1
+
+The [M119 port](../browser/m119/) registers an XR-thread SurfaceTexture
+as a Viz target. It keeps the API 25 broker, handles one WebGL mailbox
+per outstanding pose and copies the external texture with its Android UV
+matrix into a packed stereo image. It is opt-in on Nougat. The checker
+validated all 52 pinned source files, compiled selected production methods
+for ARM64 and exercised 600 simulated transfers plus error cases on the
+host. A complete ChromePublic build still needs an x86-64 Linux checkout.
+The Mac had about 24 GiB free. The full browser, permission flow, GPU
+process loss and actual Blink mailbox delivery remain unverified.
+
+The [hardware probes](../openxr/host/) used the patched Activity and
+the M119-pinned OpenXR 1.0.27 loader with the JNI fix. They used separate
+processes for presentation and production. Each sent 600 accepted stereo
+frames through one 2048×1024 image. The OES transform inverted Y. Both
+eyes had the expected upright, distinct markers at frames 1, 300 and 600.
+
+* The EGL producer completed 600 swaps, matched by timestamp.
+* The installed WebView 61 rendered a local JavaScript page using WebGL 2.
+  The consumer rejected an initial blank buffer and checked the frame
+  sequence in both eyes on every submission. The 599 intervals from
+  sample 1 to sample 600 took 30.376 s, about 19.72 accepted frames/s.
+  This includes JavaScript callbacks, a virtual display and synchronous
+  validation readbacks. It measures the diagnostic path. The fixture
+  leaves navigator.xr untouched.
+
+The two Android paths worked on the original Go kernel and OS. Neither
+requires an AHardwareBuffer allocation. The browser build is a separate
+test of that transport in Chromium.
+
+## Prism with two directional lights
+
+The updated [Prism](../openxr/scene/) renders amber and blue lights,
+moving penumbrae and a one-bounce reflection with direct lighting and
+shadowing on its receiver. Four rounded shadow volumes affect the view
+ray in fog. Screen-space indirect light uses three opposed pairs of
+samples within one eye. These are real-time approximations. Each image
+uses an application-side multiview pass and a nonlinear 320²-to-1024²
+resolve. Dawn uses its GLES backend. The original table below uses a
+different shader and higher input resolution.
+
+The first Vulkan lighting experiment at 512² ran near 42 fps on the
+72 Hz panel. Evaluating the two constant directions separately reached
+62–63 fps in a short test before adding SSGI. At 384² we saw 72 returns/s
+alongside 72 stale frames/s. Skipping distant SSGI and reducing the inner
+size improved pacing. This trades peripheral detail for time. The center
+keeps the output texel spacing. Check straight edges and moving highlights
+in the headset before choosing a default for another scene.
+
+Each full-rate sample below covers at least 60 seconds after warmup.
+Run the [collector](../openxr/scene/bench/) with `--inner 320 --lighting`.
+The long column counts app return intervals over 1.5 refresh periods.
+The half-rate row normally exceeds that threshold. Stale and tear rates
+come from VrApi. These counters and the app intervals measure different
+parts of presentation. Clocks are samples, not locked settings.
+
+| Renderer | Hz | Returns/s | p99 ms | Stale/s | Tears/s | Long | GPU MHz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan | 60 | 59.858 | 17.216 | 1.050 | 0.000 | 0 | 401.8 |
+| GLES | 60 | 59.858 | 17.241 | 0.000 | 0.000 | 0 | 315 |
+| Dawn | 60 | 59.858 | 17.289 | 0.000 | 0.000 | 1 | 401.8 |
+| Vulkan | 72 | 71.821 | 14.413 | 0.694 | 0.000 | 0 | 510 |
+| GLES | 72 | 71.821 | 14.457 | 0.708 | 0.000 | 0 | 401.8–510 |
+| Dawn | 72 | 71.804 | 14.409 | 1.764 | 0.000 | 1 | 510 |
+| Vulkan, interval 2 | 72 | 35.910 | 28.286 | 0.000 | 0.000 | 1320 | 315 |
+
+The Dawn app met the 5% target in returned fps at both refresh rates.
+At 72 Hz its render thread counted 2.390 billion cycles, 11,055,793
+branch misses and 8,473,994 L1D refills in about ten seconds. Vulkan
+counted 1.159 billion cycles, 4,786,138 misses and 5,992,743 refills.
+At the same refresh rate Dawn reported more stale frames than Vulkan.
+Neither result establishes equal GPU cost, latency, thermal headroom or
+register spills. Asynchronous timewarp remained active in every run.
+
+## Original Prism baseline
 
 Use [the collector and report generator](../openxr/scene/bench/).
 Each full-rate run covers at least 60 seconds after warm-up. Both eyes
