@@ -126,3 +126,37 @@ adb shell 'su -c "/data/local/tmp/padmouse --exercise-launcher -1 dawn"'
 Use `--exercise-stick` in place of `--exercise-launcher` for the left stick.
 Selection depends on headset gaze and the installed catalog. Check
 `Selected package` and `Launcher focused after synthetic PS` in the output.
+
+## DS4 report gaps on Pacific
+
+One DS4 (054c:05c4) switched to a long Bluetooth sniff subrate after
+about 30 seconds. The Go's existing Bluetooth interop table recognizes
+a per-address-prefix setting under `INTEROP_UPDATE_HID_SSR_MAX_LAT`.
+For this pad the `00:1F:E2` rule with value `0x0001` changed the
+observed subrating event from 768/48 slots to 48/48. The underlying
+sniff interval stayed at 48 slots, or 30 ms.
+
+Two approximately 60-second windows of inbound HID reports in Bluetooth
+HCI traces gave the following results. These are report arrival gaps.
+They exclude input processing, app rendering, scanout and optical latency.
+
+| Setting | Reports/s | P95 gap | P99 gap | Max gap |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 12.98 | 493.9 ms | 522.8 ms | 525.0 ms |
+| DS4 override | 34.52 | 56.7 ms | 60.1 ms | 61.7 ms |
+
+This is a prefix rule for one tested family. Check your own controller
+address first. It affects other HID devices sharing that prefix and may
+increase battery use. It does not fix DualSense disconnects. The optional
+Magisk overlay copies the current interop file locally, so remove it
+before changing firmware and regenerate it for the new build.
+
+```sh
+adb push input/ds4-polling.sh /data/local/tmp/
+adb shell 'su -c "sh /data/local/tmp/ds4-polling.sh install"'
+```
+
+Use `status` or `uninstall` in place of `install` to inspect or undo it.
+The module applies and uninstalls at reboot. The measured session used
+a temporary bind mount with the same rule. Cold boot needs a separate
+check. No Bluetooth binary change is necessary for this test.
