@@ -2,6 +2,8 @@
     package="org.gorevival.launcher" android:versionCode="1" android:versionName="0.1">
   <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="25"/>
   <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
+  <uses-permission android:name="android.permission.BLUETOOTH"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>
   <application android:allowBackup="false" android:label="Go Launcher">
     <meta-data android:name="com.samsung.android.vr.application.mode" android:value="vr_only"/>
     <activity android:name=".LauncherActivity" android:screenOrientation="landscape"

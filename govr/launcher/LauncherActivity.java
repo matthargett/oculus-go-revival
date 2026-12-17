@@ -23,6 +23,26 @@ public final class LauncherActivity extends NativeActivity {
         System.loadLibrary("launcher");
     }
     private volatile int generation;
+    private volatile PadLink link;
+
+    public int padBanner() {
+        PadLink current = link;
+        return current == null ? 0 : current.banner();
+    }
+
+    public void connectPad() {
+        runOnUiThread(() -> {
+            if (!hasWindowFocus() || padBanner() != 0) return;
+            link = new PadLink();
+            link.start(this);
+        });
+    }
+
+    @Override protected void onPause() {
+        if (link != null) link.finish(0);
+        link = null;
+        super.onPause();
+    }
 
     @Override protected void onCreate(Bundle state) {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

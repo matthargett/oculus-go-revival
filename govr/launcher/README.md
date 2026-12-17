@@ -2,7 +2,9 @@
 
 A small ARM64 VrApi library for Oculus Go on Android 7.1. It looks for four
 enabled, exported activities on entry and when recentered. Only available
-cards are shown. No account, root, network or storage permissions are needed.
+cards are shown. No account, root, internet or storage access is needed.
+Bluetooth and Bluetooth Admin allow user-initiated reconnection of saved
+gamepads on Android 7.1.
 
 | Card | Android component |
 | --- | --- |
@@ -29,10 +31,20 @@ updates. Do not redistribute Oculus SDK files or commit keys or APKs.
   click, A / Cross, Enter, Space or Volume Up to open the highlighted app.
 * D-pad, left stick and Volume Down cycle cards. Move your head or pointer
   deliberately to return to aiming. Back or B exits.
-* Press PS (Android button mode), Start or hold Volume Down for half a second
-  to recenter and rescan. Starting the launcher again also recenters its
-  existing task. A separate system service is needed to route PS from
-  another app.
+* Press Start or hold Volume Down for half a second to recenter and
+  rescan. Starting the launcher again also recenters its existing task.
+  With the [Sony service](../../input/SERVICE.md) running, PS returns
+  from other apps. Without it, a delivered Android Mode key recenters.
+* For a paired DS4, try PS once. If the light goes out, hold Volume Up
+  in the launcher for one second and release, or press C on a keyboard.
+  Hold Share + PS on the DS4 until it flashes rapidly. For DualSense,
+  use Create + PS. Keep the launcher open and the pad nearby. It tries
+  saved gamepad entries for up to 36 seconds and shows the link status.
+  A connected status means the HID profile is up. It does not verify
+  button delivery or resolve the DualSense disconnect seen in testing.
+  The launcher uses the API 25 BluetoothInputDevice profile, matching
+  gamepad class and known controller names. It never scans, accepts a
+  pairing prompt, erases keys or toggles the radio.
 * With the [Sony bridge](../../input/GAMEPAD.md) in full-report mode,
   aim the aqua ring at a card and press Cross or R2. The first pose
   centers the pointer. Click the touchpad to center again or to switch
