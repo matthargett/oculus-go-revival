@@ -4,6 +4,7 @@
 
 #include <assert.h>
 #include <string.h>
+#include <zlib.h>
 
 static void test_reports(void) {
     assert(identify(0x054c, 0x05c4) == DS4);
@@ -217,6 +218,41 @@ static void test_orientation(void) {
     }
 }
 
+static void full_ds4(struct attitude *s, uint16_t step, uint8_t gyro_y) {
+    // Full Bluetooth report, +1 g on Y. Timestamps wrap every 350 ms.
+    uint16_t ticks = s->ticks + step;
+    uint8_t packet[BT_SIZE] = {0x11, 0xc0, [7] = 8, [12] = ticks, ticks >> 8,
+                               [17] = gyro_y, [24] = 32};
+    uint8_t hidp = 0xa1;
+    uLong crc = crc32(crc32(0, &hidp, 1), packet, BT_SIZE - 4);
+    for (int i = 0; i < 4; ++i) packet[BT_SIZE - 4 + i] = crc >> (8 * i);
+    struct gamepad g;
+    assert(read_gamepad(DS4, true, packet, BT_SIZE, s, &g));
+}
+
+static void test_noisy_rest(void) {
+    struct attitude s = {0};
+    // Start with four extra counts of Y bias. At rest a single noisy
+    // count used to keep restarting calibration every other packet.
+    for (int i = 0; i < 32; ++i) full_ds4(&s, 5432, 5); // about 29 ms
+    for (int i = 0; i < 500; ++i) full_ds4(&s, 5432, i % 2 ? 0 : 2);
+    assert(s.bias[1] > 0.001f && s.bias[1] < 0.0012f);
+    assert(s.q[1] > -0.006f && s.q[1] < 0);
+    // A duplicate does not invalidate stillness. A gap in controller
+    // ticks must restart the timer without integrating the missing turn.
+    float bias = s.bias[1], yaw = s.q[1], rest = s.stationary;
+    full_ds4(&s, 0, 161);
+    assert(rest > 1 && s.stationary == rest && s.q[1] == yaw);
+    full_ds4(&s, 18750, 161);
+    assert(!s.stationary && s.q[1] == yaw && s.bias[1] == bias);
+    // Even a slow 0.5 deg/s turn responds on its first frame and cannot
+    // become a learned offset if sustained.
+    full_ds4(&s, 5432, 9);
+    assert(s.q[1] > yaw);
+    for (int i = 0; i < 200; ++i) full_ds4(&s, 5432, 9);
+    assert(s.bias[1] == bias && s.q[1] - yaw > 0.025f);
+}
+
 static void test_rumble(void) {
     const uint8_t bt4[BT_SIZE] = {
         0x11, 0xc4, 0, 1, 0, 0, 0x34, 0xab, [74] = 0x8b, 0xd1, 0x5c, 0xaf
@@ -292,6 +328,7 @@ int main(void) {
     test_service();
     test_extended();
     test_orientation();
+    test_noisy_rest();
     test_rumble();
     test_reports();
     test_motion();
