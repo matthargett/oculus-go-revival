@@ -19,6 +19,10 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL go_marlin_get(VkInstance instance, cons
 // matching EGL image for use on the stock Go GL driver on the same device.
 int go_marlin_image(VkInstance instance, VkDevice device, EGLDisplay display,
                     uint32_t width, uint32_t height, VkImageUsageFlags usage, GoMarlinImage *out);
+// Optional variant. Request VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT and verify
+// an alternate sRGB image view on the imported UNORM allocation.
+int go_marlin_mutable_image(VkInstance instance, VkDevice device, EGLDisplay display,
+                            uint32_t width, uint32_t height, VkImageUsageFlags usage, GoMarlinImage *out);
 // Caller must release all Vulkan views, GL textures and compositor work first.
 void go_marlin_destroy(VkInstance instance, VkDevice device, EGLDisplay display, GoMarlinImage *image);
 
