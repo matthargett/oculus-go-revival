@@ -117,6 +117,12 @@ static void test_android(void) {
     assert(!check(focused, "  mCurrentFocus=null\n", "org.example"));
     assert(!check(focused, "mLastFocus=Window{1 u0 org.example/.Main}\n", "org.example"));
     assert(!check(focused, "mCurrentFocus=Window{1 u0 org.example/.Main EXITING}\n", "org.example"));
+    const char *sample = "mCurrentFocus=Window{abc u0 org.example/.Main}\n";
+    assert(check(focused_2d, sample, "sample.sketch,org.example,other.app"));
+    assert(!check(focused_2d, sample, "org.examples,org.exam"));
+    assert(!check(focused_2d, sample, "org.example,com.oculus.vrshell"));
+    assert(!check(focused_2d, "mCurrentFocus=null\n", "org.example"));
+    assert(!check(focused_2d, "mCurrentFocus=Window{abc u0 org.example/.Main}\nmCurrentFocus=null\n", "org.example"));
     assert(!check(focused, "mCurrentFocus=Window{1 u0 com.oculus.vrshell/.Main}\n", "com.oculus.vrshell"));
     assert(!check(focused, "mCurrentFocus=Window{1 u0 org.example/.Main}\nmCurrentFocus=null\n", "org.example"));
     const char *devices = "  Device 9: Test 1\n    Sources: 0x00000101\n"
@@ -230,7 +236,52 @@ static void test_rumble(void) {
     assert(!memcmp(data, usb5, sizeof usb5));
 }
 
+static void test_service(void) {
+    struct gamepad g = {.axis = {[QW] = 32767}};
+    uint8_t simple[] = {1,128,127,0,255,0x22,0x10,0xfd,99,225};
+    for (enum model m = DS4; m <= DUALSENSE; ++m) {
+        assert(read_simple(m, simple, sizeof simple, &g));
+        assert(g.axis[HAT_X] == 1 && !g.axis[HAT_Y]);
+        assert(!g.axis[LEFT_X] && !g.axis[LEFT_Y]);
+        assert(g.axis[RIGHT_X] == -127 && g.axis[RIGHT_Y] == 127);
+        assert(g.axis[TRIGGER_L] == 99 && g.axis[TRIGGER_R] == 225);
+        assert(g.buttons == ((1u << CROSS) | (1u << SHARE) | (1u << PS)));
+        for (int i = QX; i <= QW; ++i) assert(!g.axis[i]);
+        assert(!read_simple(m, simple, 9, &g));
+        assert(!read_simple(m, simple, 11, &g));
+        simple[5] = 0x0f;
+        assert(!read_simple(m, simple, 10, &g));
+        simple[5] = 0x22;
+    }
+    assert(!read_simple(UNKNOWN, simple, 10, &g));
+    simple[0] = 0x31;
+    assert(!read_simple(DUALSENSE, simple, 10, &g));
+    struct ps_button ps = {0};
+    const unsigned press = 1u << PS;
+    assert(!launcher_edge(&ps, press));
+    assert(!launcher_edge(&ps, press));
+    assert(!launcher_edge(&ps, 0));
+    assert(launcher_edge(&ps, press | (1u << CROSS)));
+    assert(!launcher_edge(&ps, press));
+    assert(!launcher_edge(&ps, 1u << MUTE));
+    assert(launcher_edge(&ps, press));
+    ps = (struct ps_button){0};
+    assert(!launcher_edge(&ps, press));
+    assert(input_sibling("/h/d0", "/h/d0/input/input12"));
+    assert(!input_sibling("/h/d0", "/h/d01/input/input12"));
+    assert(!input_sibling("/h/d0", "/h/d0x/input/input13"));
+    assert(!input_sibling("/h/d0", "/h/d0/input/input"));
+    assert(!input_sibling("/h/d0", "/h/d0/input/input4/foo"));
+    const char *label = "Go Sony DS4";
+    assert(check(gamepad_registered, "  Device 9: Go Sony DS4\n  Sources: 0x01000511\n",label));
+    assert(!check(gamepad_registered, "Device 4: Go Sony DS4\nSources: 0x00002002\n",label));
+    assert(!check(gamepad_registered, "Device 4: Go Sony DS4\nDevice 5: X\nSources: 0x01000511\n",label));
+    assert(!check(gamepad_registered, "Device 4: Go Sony DS4\nSources: 0x01000511\n"
+                  "Device 5: Go Sony DS4\nSources: 0x01000511\n",label));
+}
+
 int main(void) {
+    test_service();
     test_extended();
     test_orientation();
     test_rumble();
