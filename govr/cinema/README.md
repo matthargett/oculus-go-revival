@@ -223,11 +223,12 @@ to play. Volume buttons retain their normal function during playback.
 The app returns to the list at the end of a movie. Pausing and resuming
 mid-film still need another input.
 
-**With the [Sony gamepad bridge](../../input/GAMEPAD.md)**, the orientation
-axes aim at three menu rows. Point straight ahead at calibration
-to center on Play. Tilt up for Next or down for Format, then press Cross.
-When the pad leaves the menu or reports stop, the normal gamepad controls
-return. Cross still toggles pause during playback.
+**With the [Sony gamepad bridge](../../input/GAMEPAD.md)** in full-report
+mode, the aqua ring starts on Play. Tilt up for Next or down for Format
+and press Cross or R2. Click the touchpad to recenter on Play and hold
+still for one second. The D-pad and left stick take priority until a
+deliberate tilt or pad click. The ring disappears during playback.
+Cross or R2 toggles pause. See [controller diagnostics](../launcher/README.md#checks).
 
 **With a tracked Go remote**, the menu highlights the row under the
 controller's forward ray. Aim at Next, Play or Format and pull the trigger.

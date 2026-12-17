@@ -43,11 +43,19 @@ public final class CinemaActivity extends android.app.NativeActivity {
         PanelText.renderText(text, w, h, out);
     }
 
-    public boolean sonyPad(int deviceId) {
-        InputDevice device = InputDevice.getDevice(deviceId);
-        if (device == null) return false;
-        String name = device.getName();
-        return "Go Sony DS4".equals(name) || "Go Sony DualSense".equals(name) || "Go Sony test".equals(name);
+    // The service can create a buttons-only pad with the same name.
+    // Do not reinterpret a regular controller's right stick as a quaternion.
+    public int padProfile(int deviceId) {
+        InputDevice d = InputDevice.getDevice(deviceId);
+        if (d == null) return -1;
+        String n = d.getName();
+        int profile = "Go Sony DS4".equals(n) || "Go Sony DualSense".equals(n)
+            || "Go Sony test".equals(n) ? 16 : 0;
+        if (d.getMotionRange(android.view.MotionEvent.AXIS_RX) != null) profile |= 1;
+        if (d.getMotionRange(android.view.MotionEvent.AXIS_RY) != null) profile |= 2;
+        if (d.getMotionRange(android.view.MotionEvent.AXIS_RUDDER) != null) profile |= 4;
+        if (d.getMotionRange(android.view.MotionEvent.AXIS_WHEEL) != null) profile |= 8;
+        return profile;
     }
 
     public String[] listMovies() {

@@ -61,11 +61,19 @@ public final class LauncherActivity extends NativeActivity {
         }
     }
 
-    public boolean sony(int deviceId) {
+    // The service can create a buttons-only pad with the same name.
+    // Do not reinterpret a regular controller's right stick as a quaternion.
+    public int padProfile(int deviceId) {
         InputDevice d = InputDevice.getDevice(deviceId);
-        if (d == null) return false;
+        if (d == null) return -1;
         String n = d.getName();
-        return "Go Sony DS4".equals(n) || "Go Sony DualSense".equals(n) || "Go Sony test".equals(n);
+        int profile = "Go Sony DS4".equals(n) || "Go Sony DualSense".equals(n)
+            || "Go Sony test".equals(n) ? 16 : 0;
+        if (d.getMotionRange(android.view.MotionEvent.AXIS_RX) != null) profile |= 1;
+        if (d.getMotionRange(android.view.MotionEvent.AXIS_RY) != null) profile |= 2;
+        if (d.getMotionRange(android.view.MotionEvent.AXIS_RUDDER) != null) profile |= 4;
+        if (d.getMotionRange(android.view.MotionEvent.AXIS_WHEEL) != null) profile |= 8;
+        return profile;
     }
 
     public void paint(int id, int width, int height, ByteBuffer buffer) {
