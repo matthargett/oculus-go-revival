@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Host tests for Pacific IRQ handlers, FIFO and sensor UAPI."""
+"""Host checks for an imported and patched Pacific source tree.
+
+The C fixtures compile the real FIFO reader and producer, SDP decision and
+current setter with fake platform calls. They never touch a charger or an attached USB device.
+"""
 import argparse
 import os
 from pathlib import Path
@@ -132,15 +136,108 @@ def fifo(tree):
     fixture(FIFO_STUBS + body + FIFO_CASES)
 
 
+USB_STUBS = """
+#include <assert.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <stddef.h>
+#define CONFIG_PACIFIC_BOARD 1
+#define min(a,b) ((a) < (b) ? (a) : (b))
+#define dev_info(...) ((void)0)
+#define dev_dbg(...) ((void)0)
+#define dbg_event(...) ((void)0)
+#define queue_work(...) assert(false)
+#define dwc3_gadget_get_link_state(d) 0
+#define platform_get_drvdata(p) (p)
+#define container_of(ptr,t,m) ((t *)((char *)(ptr) - offsetof(t, m)))
+#define READ_ONCE(x) (x)
+#define WRITE_ONCE(x,y) ((x) = (y))
+enum { POWER_SUPPLY_TYPE_USB = 1, POWER_SUPPLY_PROP_SDP_CURRENT_MAX,
+       DWC3_ID_FLOAT, DRD_STATE_PERIPHERAL, USB_STATE_DEFAULT, DWC3_LINK_STATE_CMPLY };
+union power_supply_propval { int intval; };
+struct work_struct { int unused; };
+struct dwc3 { struct { int state; } gadget; };
+struct dwc3_msm {
+    struct { struct work_struct work; } sdp_check;
+    struct dwc3 *dwc3;
+    int vbus_active, usb_compliance_mode, pacific_sdp_pending, usb_data_enabled;
+    int in_restart, id_state, suspend, drd_state, usb_psy, max_power;
+};
+static int vote, type, result;
+#define get_psy_type(m) type
+static int power_supply_set_property(int psy, int key, union power_supply_propval *val) {
+    assert(key == POWER_SUPPLY_PROP_SDP_CURRENT_MAX);
+    vote = val->intval;
+    return result;
+}
+"""
+USB_CASES = """
+int main(void) {
+    struct dwc3 core = {0};
+    struct dwc3_msm m = { .dwc3 = &core, .id_state = DWC3_ID_FLOAT,
+        .drd_state = DRD_STATE_PERIPHERAL, .vbus_active = 1, .usb_data_enabled = 1 };
+    vote = -1;
+    type = POWER_SUPPLY_TYPE_USB;
+    check_for_sdp_connection(&m.sdp_check.work);
+    assert(vote == -1);
+    int *blockers[] = { &m.in_restart, &m.suspend, &m.usb_compliance_mode };
+    for (unsigned i = 0; i < 3; ++i) {
+        *blockers[i] = m.pacific_sdp_pending = 1;
+        check_for_sdp_connection(&m.sdp_check.work);
+        assert(vote == -1);
+        *blockers[i] = 0;
+    }
+    int *required[] = { &m.id_state, &m.vbus_active, &m.drd_state,
+                        &m.usb_data_enabled, &type };
+    for (unsigned i = 0; i < 5; ++i) {
+        int saved = *required[i];
+        *required[i] = 0;
+        m.pacific_sdp_pending = 1;
+        check_for_sdp_connection(&m.sdp_check.work);
+        assert(vote == -1);
+        *required[i] = saved;
+    }
+    core.gadget.state = USB_STATE_DEFAULT;
+    m.pacific_sdp_pending = 1;
+    check_for_sdp_connection(&m.sdp_check.work);
+    assert(vote == -1);
+    core.gadget.state = 0;
+    m.pacific_sdp_pending = 1;
+    check_for_sdp_connection(&m.sdp_check.work);
+    assert(vote == 500000 && !m.pacific_sdp_pending);
+    for (unsigned ma = 0; ma <= 900; ++ma) {
+        assert(!dwc3_msm_gadget_vbus_draw(&m, ma));
+        assert(vote == (int)(1000 * min(ma, 500U)));
+    }
+    result = -EIO;
+    assert(dwc3_msm_gadget_vbus_draw(&m, 2) == -EIO);
+    assert(m.max_power == 500);
+    return 0;
+}
+"""
+
+
+def usb(tree):
+    text = (tree / "drivers/usb/dwc3/dwc3-msm.c").read_text()
+    require("static bool pacific_legacy_sdp;" in text and
+            "if (pacific_legacy_sdp && mdwc->extcon_vbus" in text, "SDP must be opt-in")
+    body = function(text, "static int dwc3_msm_gadget_vbus_draw(struct dwc3_msm *mdwc, unsigned mA)")
+    body += function(text, "static void check_for_sdp_connection(struct work_struct *w)")
+    fixture(USB_STUBS + body + USB_CASES)
+
+
 def objects(out):
     config = (out / ".config").read_text().splitlines()
     for key in ("PACIFIC_BOARD", "MISCFIFO", "OCULUS_MINISENSOR_SPI", "OCULUS_LIS2MDL_I2C",
                 "SPI_QUP", "I2C_MSM_V2", "EXTCON", "USB_DWC3_QCOM", "USB_CONFIGFS_F_FS"):
         require(f"CONFIG_{key}=y" in config, key)
     for name in ("staging/oculus/miscfifo", "staging/oculus/minisensor-core",
-                 "staging/oculus/lis2mdl"):
+                 "staging/oculus/lis2mdl", "usb/dwc3/dwc3-msm"):
         obj = (out / "drivers" / (name + ".o")).read_bytes()
         require(obj[:6] == b"\x7fELF\x02\x01" and obj[18:20] == b"\xb7\x00", name)
+        if name.endswith("dwc3-msm"):
+            require(b"IsPRSwap\x00" not in obj and b"PolicyIsDFP\x00" not in obj,
+                    "Pixel role-swap globals in Pacific object")
 
 
 if __name__ == "__main__":
@@ -151,6 +248,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     sensors(args.stock, args.tree)
     fifo(args.tree)
+    usb(args.tree)
     if args.out:
         objects(args.out)
-    print("Pacific sensor checks passed")
+    print("Pacific sensor and USB checks passed")

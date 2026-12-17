@@ -22,6 +22,11 @@ SERIES = [
     "sensors.patch",
     "pacific-panel.patch",
     "pacific-panel-power.patch",
+    "pacific-usb-power.patch",
+    "pacific-charge-stage.patch",
+    "pacific-rails.patch",
+    "pacific-usb.patch",
+    "pacific-charge-fault.patch",
 ]
 
 

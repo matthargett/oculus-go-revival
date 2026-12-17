@@ -76,3 +76,39 @@ These host tests exercise real C functions with stub GPIO and DSI calls.
 Verify both rails and backlight pulses on hardware before enabling the panel.
 The optional per-channel color selection in Oculus's 3.18 MDP layer
 buffer is still missing from the donor compositor path.
+
+## Power and peripherals
+
+See [sensor and USB tests](PERIPHERALS.md). The Go is a micro-USB device.
+Remove the Pixel FUSB302 driver and its HTC charger requirements. The
+DWC3 driver uses the PMIC extcon path. The charger and fuel gauge return
+before initialization unless the root DT explicitly opts into staged
+charging. Neither board opts in. This leaves bootloader and autonomous
+PMIC behavior in place. It also prevents normal USB detection. Never
+rely on this configuration for charge control or long-running use.
+
+The source includes a provisional staged policy. The stock code indexed
+the first voltage threshold for all ages. The port uses the corresponding
+age threshold and rejects missing or invalid samples. The persistent
+cycle history, input current, temperature cutoffs, shutdown, unplug and
+suspend behavior all need hardware validation before enabling the policy.
+The host fixture evaluates the table and invalid samples only.
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -Wno-sign-compare \
+  -I"$SRC/drivers/power/supply/qcom" test-charge.c -o "$OUT/test-charge"
+"$OUT/test-charge"
+# Keep any live FDT private. It can contain identifiers and boot arguments.
+python3 -B check-board.py "$PRIVATE_EVT_DTB" "$OUT/arch/arm64/boot/dts/qcom/oculus-pacific-v1.1.dtb"
+```
+
+The board comparison normalizes phandle references and selects hardware
+properties. It excludes boot arguments. The CDP donor adds 20 ms of VDDIO
+settling on power-up, which needs verification. The display rails use the
+Pacific 800 mA LAB and 300 kΩ IBB settings.
+
+**Memory caveat.** Both trees declare a 2 MiB pool for heap 30. On the
+running 3.18 EVT unit the four CMA areas contained 1,024, 5,120, 39,936
+and 8,192 pages. None matched a 512-page private area. The 4 MiB alignment
+check and default-area fallback in the source could explain this. Retain
+the declared layout until allocation tracing confirms the actual backing.

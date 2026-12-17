@@ -108,7 +108,7 @@ def check(out, dtbs_only):
         MISCFIFO OCULUS_MINISENSOR_SPI OCULUS_LIS2MDL_I2C"""
     for flag in required.split():
         require(f"CONFIG_{flag}=y" in cfg, flag)
-    for flag in "HTC_BATT NANOHUB FPR_FPC QCOM_DLOAD_MODE".split():
+    for flag in "HTC_BATT NANOHUB TYPEC_FUSB302 FPR_FPC QCOM_DLOAD_MODE".split():
         require(f"CONFIG_{flag}=y" not in cfg, flag)
     require('CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"' in cfg, "binder")
     image = (boot / "Image.gz-dtb").read_bytes()
