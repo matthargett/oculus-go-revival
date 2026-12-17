@@ -22,6 +22,7 @@ extern VkQueue queue;
 struct Chain {
     GoMarlinImage images[3];
     VkCommandBuffer acquire[3], release[3];
+    VkSemaphore signal[3]; // binary, exported as Linux sync_file per release
     VkFence done[3][2]; // acquire, release
     uint32_t pending[3];
 };
@@ -32,7 +33,7 @@ bool start(const XrGraphicsBindingVulkanKHR &b, EGLDisplay &display, EGLContext 
 void stop();
 bool setup(Chain &chain, ovrTextureSwapChain *textures, uint32_t w, uint32_t h);
 bool transfer(Chain &chain, uint32_t i, bool acquire);
-bool ready();
+bool ready(const Chain &left, uint32_t li, const Chain &right, uint32_t ri);
 void drain(Chain &chain);
 void discard(Chain &chain);
 } // namespace go_vk
