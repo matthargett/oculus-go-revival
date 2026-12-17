@@ -12,7 +12,7 @@ case "$group" in
     focus) cases=$(paste -sd, focus.txt) ;;
     *) echo 'Expected info, smoke, multiview, features or focus.' >&2; exit 2 ;;
 esac
-[[ $cases =~ ^[a-zA-Z0-9_.*,]+$ ]] || { echo "Invalid case list" >&2; exit 2; }
+[[ $cases =~ ^[a-zA-Z0-9_.*,-]+$ ]] || { echo "Invalid case list" >&2; exit 2; }
 [[ ${TIMEOUT:-90} =~ ^[0-9]+$ ]] || { echo "Expected TIMEOUT in seconds" >&2; exit 2; }
 mkdir -p build
 out=${2:-build/$group.qpa}
@@ -30,6 +30,7 @@ fi
 for ((i=0; i<${TIMEOUT:-90}; ++i)); do
     sleep 1
     if adb shell "$reader grep -q '^#endTestsCasesTime' $file" 2>/dev/null; then break; fi
+    adb shell "pidof $pkg" >/dev/null || break
 done
 adb exec-out "$reader cat $file" > "$out"
 if ! grep -q '^#endTestsCasesTime' "$out"; then

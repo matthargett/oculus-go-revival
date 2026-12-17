@@ -92,6 +92,16 @@ run `adb uninstall org.gorevival.deqp`.
 * Android 10 dEQP imports five hardware buffer functions unavailable on
   API 25. The private compatibility library supplies allocation and
   reference management. Lock and unlock return an explicit unsupported
-  error. Exclude hardware buffer, WSI, external interop and asset-dependent
+  error. Exclude hardware buffer, WSI, and external interop
   cases from this harness. Check logcat for any unsupported AHB access.
   No test result is substituted or rewritten.
+
+The build includes the original Vulkan test assets. A missing shader such
+as `VertexFetchShaderDrawParameters.vert` is a harness resource error.
+An incomplete file without the final timing block is rejected.
+
+Pacific results with Android 10 r16 tests and the private 1.1.87 driver
+were 41 passes in the focused group and 196 passes out of 324 multiview
+cases. The other 128 reported NotSupported. Of those, 64 exceeded the
+view-count limit, 48 needed geometry shaders and 16 needed tessellation.
+The selections overlap.

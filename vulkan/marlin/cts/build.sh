@@ -29,7 +29,9 @@ flags=(-std=c11 -Wall -Wextra -Werror -O2 -mcpu=kryo -shared -fPIC -Wl,--no-unde
 "$cc" "${flags[@]}" -I"${HAL_DIR:-../..}" loader.c -Wl,-soname,libgohalx.so -llog -ldl -o "$lib/libgohalx.so"
 "$cc" "${flags[@]}" activity.c -Wl,-soname,libgocts.so -llog -L"$lib" -Wl,--no-as-needed \
     -ldeqp -lnativewindow -Wl,--allow-shlib-undefined -o "$lib/libgocts.so"
-"$bt/aapt2" link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o build/base.apk
+# Preserve shader, mesh and reference assets used by each Vulkan case.
+unzip -oq "$apk" 'assets/vulkan/*' -d build
+"$bt/aapt2" link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -A build/assets -o build/base.apk
 (cd build; zip -q base.apk lib/arm64-v8a/*.so)
 "$bt/zipalign" -f -p 4 build/base.apk build/aligned.apk
 ks=build/debug.keystore
