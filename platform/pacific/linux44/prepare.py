@@ -20,6 +20,8 @@ SERIES = [
     "ramoops-dt-size.patch",
     "import-sensors.py",
     "sensors.patch",
+    "pacific-panel.patch",
+    "pacific-panel-power.patch",
 ]
 
 

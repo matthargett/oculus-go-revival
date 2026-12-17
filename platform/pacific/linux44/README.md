@@ -57,3 +57,22 @@ that key, personal boot images, or device logs.
   device-specific validation of the HALs, charging, audio, radio,
   thermal limits, suspend, pstore and both display variants.
   See the [platform notes](../README.md) for the userland work.
+
+## Low persistence display
+
+The Pacific MDSS changes retain the stock framebuffer duty controls,
+BOE and JDI pulse calculation, split-controller ownership and power GPIO
+sequencing. Only the Pacific target with the Oculus duty properties uses
+the new calculation. One JDI edge case would encode 1,024 rows as zero
+on stock. This version clamps the width to 255 four-row steps. Do not
+select the experimental 90 Hz definition. The test target is 60/72 Hz.
+
+```sh
+sh test-pacific-panel.sh "$SRC"
+sh test-pacific-io.sh "$SRC"
+```
+
+These host tests exercise real C functions with stub GPIO and DSI calls.
+Verify both rails and backlight pulses on hardware before enabling the panel.
+The optional per-channel color selection in Oculus's 3.18 MDP layer
+buffer is still missing from the donor compositor path.
