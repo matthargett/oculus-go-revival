@@ -1,17 +1,13 @@
-// Included only by the packed Java host test, on its single XR thread.
-// The producer and consumer share a context here. Chromium additionally
-// needs mailbox synchronization and a cross-process producer endpoint.
+// The XR thread samples one external texture. The service owns all
+// framebuffer generation in another process.
 struct FramePipe {
     JNIEnv *env;
     jobject java;
-    jfloatArray transform;
+    jfloatArray transform, eyeData;
     jmethodID latch, closeJava;
     GLuint texture, shader;
     GLint matrix;
     int width, height;
-    EGLDisplay display;
-    EGLContext context;
-    EGLSurface window, original;
     unsigned latched;
 
     bool failed() {
@@ -21,14 +17,10 @@ struct FramePipe {
         return true;
     }
 
-    bool open(JNIEnv *jni, EGLConfig config, int w, int h) {
+    bool open(JNIEnv *jni, int w, int h) {
         env = jni;
         width = w;
         height = h;
-        display = eglGetCurrentDisplay();
-        original = eglGetCurrentSurface(EGL_DRAW);
-        context = eglGetCurrentContext();
-
         const char* vertexSource = R"(#version 300 es
 uniform mat4 matrix;
 out vec2 uv;
@@ -62,40 +54,55 @@ void main() { color = texture(src, uv); })";
 
         jclass cls = env->FindClass("org/chromium/components/webxr/FramePipe");
         if (failed() || !cls) return false;
-        jmethodID init = env->GetMethodID(cls, "<init>", "(III)V");
+        jmethodID init = env->GetMethodID(cls, "<init>", "(IIILjava/lang/String;Ljava/lang/String;)V");
         if (failed() || !init) return false;
-        jmethodID surface = env->GetMethodID(cls, "producer", "()Landroid/view/Surface;");
-        if (failed() || !surface) return false;
-        latch = env->GetMethodID(cls, "latch", "([F)Z");
+        latch = env->GetMethodID(cls, "latch", "([F[F)Z");
         if (failed() || !latch) return false;
         closeJava = env->GetMethodID(cls, "close", "()V");
         if (failed() || !closeJava) return false;
         // All JNI calls occur within the same render() native call.
         transform = env->NewFloatArray(16);
         if (failed() || !transform) return false;
-        java = env->NewObject(cls, init, jint(texture), jint(w), jint(h));
+        eyeData = env->NewFloatArray(22);
+        if (failed() || !eyeData) return false;
+        auto vs = env->NewStringUTF(vertex);
+        if (failed() || !vs) return false;
+        auto fs = env->NewStringUTF(fragment);
+        if (failed() || !fs) return false;
+        java = env->NewObject(cls, init, jint(texture), jint(w), jint(h), vs, fs);
         if (failed() || !java) return false;
-        jobject s = env->CallObjectMethod(java, surface);
-        if (failed() || !s) return false;
-        ANativeWindow *producer = ANativeWindow_fromSurface(env, s);
-        if (failed() || !producer) return false;
-        window = eglCreateWindowSurface(display, config, producer, nullptr);
-        ANativeWindow_release(producer);
         LOG("SurfaceTexture producer %dx%d", width, height);
-        return window && glGetError() == GL_NO_ERROR;
+        return glGetError() == GL_NO_ERROR;
     }
 
-    bool start() {
-        if (!eglMakeCurrent(display, window, window, context)) return false;
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        return true;
+    // Verify asymmetric markers in the acquired image before it is released.
+    // These few samples deliberately synchronize the GPU for a correctness
+    // test. They are not part of normal presentation or a performance run.
+    bool markers() {
+        GLubyte rgba[2][4]{};
+        for (int eye = 0; eye < 2; ++eye)
+            glReadPixels(width * (1 + 2*eye) / 4, height * 69 / 100,
+                         1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba[eye]);
+        LOG("Stereo sample %u left=%u,%u,%u right=%u,%u,%u", latched,
+            rgba[0][0],rgba[0][1],rgba[0][2],rgba[1][0],rgba[1][1],rgba[1][2]);
+        return rgba[0][0] > 215 && rgba[0][1] < 85 && rgba[0][2] < 60 &&
+               rgba[1][0] < 60 && rgba[1][1] > 215 && rgba[1][2] < 130;
     }
 
-    bool copy(GLuint fbo) {
-        bool swapped = eglSwapBuffers(display, window);
-        if (!eglMakeCurrent(display, original, original, context) || !swapped) return false;
+    bool copy(GLuint fbo, const XrView* views) {
+        for (int eye = 0; eye < 2; ++eye) {
+            const auto& view = views[eye];
+            const auto& a = view.fov;
+            const auto& q = view.pose.orientation;
+            const auto& p = view.pose.position;
+            const float data[] = {tanf(a.angleLeft), tanf(a.angleDown),
+                                  tanf(a.angleRight), tanf(a.angleUp),
+                                  q.x, q.y, q.z, q.w, p.x, p.y, p.z};
+            env->SetFloatArrayRegion(eyeData, 11 * eye, 11, data);
+            if (failed()) return false;
+        }
         glActiveTexture(GL_TEXTURE0);
-        bool received = env->CallBooleanMethod(java, latch, transform);
+        bool received = env->CallBooleanMethod(java, latch, transform, eyeData);
         if (failed() || !received) return false;
         float m[16];
         env->GetFloatArrayRegion(transform, 0, 16, m);
@@ -108,11 +115,10 @@ void main() { color = texture(src, uv); })";
         glDrawArrays(GL_TRIANGLES, 0, 3);
         if (!latched) LOG("OES UV scale=%.2f,%.2f offset=%.2f,%.2f", m[0],m[5],m[12],m[13]);
         ++latched;
-        return true;
+        return (latched != 1 && latched != 300 && latched != 600) || markers();
     }
 
     void close() {
-        if (window) eglDestroySurface(display, window);
         if (java) {
             env->CallVoidMethod(java, closeJava);
             failed();
