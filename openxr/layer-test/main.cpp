@@ -1,0 +1,320 @@
+#include <android/log.h>
+#include <jni.h>
+#include <stdint.h>
+#include <EGL/egl.h>
+#define XR_USE_GRAPHICS_API_OPENGL_ES
+#define XR_USE_PLATFORM_ANDROID
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "LayerCheck", __VA_ARGS__)
+#define ERR(...) __android_log_print(ANDROID_LOG_ERROR, "LayerCheck", __VA_ARGS__)
+#define XR(expr) do { const XrResult r_ = (expr); if (XR_FAILED(r_)) { \
+    ERR("%s failed %d", #expr, r_); return false; } } while (0)
+
+#include <GLES3/gl3.h>
+#include <stdlib.h>
+#include <android/window.h>
+#include <android_native_app_glue.h>
+#include <math.h>
+#include <sys/system_properties.h>
+#include <string.h>
+
+namespace layers {
+
+namespace {
+constexpr auto stereo = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+struct App {
+    XrInstance instance;
+    XrSession session;
+    XrSpace local;
+    XrSwapchain images[3];
+    XrGraphicsBindingOpenGLESAndroidKHR binding;
+    EGLSurface surface;
+    uint32_t layerCount;
+    GLuint fbo;
+    bool running, quit;
+    unsigned frames;
+
+    bool open(ANativeActivity *activity) {
+        PFN_xrInitializeLoaderKHR loader;
+        XR(xrGetInstanceProcAddr(XR_NULL_HANDLE,"xrInitializeLoaderKHR",
+            reinterpret_cast<PFN_xrVoidFunction*>(&loader)));
+        XrLoaderInitInfoAndroidKHR li{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
+        li.applicationVM=activity->vm;
+        li.applicationContext=activity->clazz;
+        XR(loader(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&li)));
+        XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
+        android.applicationVM=activity->vm;
+        android.applicationActivity=activity->clazz;
+        const char *ext[] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
+            XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME
+        };
+        XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
+        ci.next=&android;
+        strcpy(ci.applicationInfo.applicationName,"LayerCheck");
+        ci.applicationInfo.apiVersion=XR_MAKE_VERSION(1,0,0);
+        ci.enabledExtensionNames=ext;
+        ci.enabledExtensionCount=2;
+        XR(xrCreateInstance(&ci,&instance));
+        XrSystemGetInfo sys{XR_TYPE_SYSTEM_GET_INFO};
+        sys.formFactor=XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
+        XrSystemId id;
+        XR(xrGetSystem(instance,&sys,&id));
+        XrSystemProperties props{XR_TYPE_SYSTEM_PROPERTIES};
+        XR(xrGetSystemProperties(instance,id,&props));
+        char value[PROP_VALUE_MAX]{};
+        __system_property_get("debug.go.layers",value);
+        layerCount=value[0] ? strtoul(value,nullptr,10) : 16;
+        if (!layerCount || layerCount>17) layerCount=16;
+        LOG("reported=%u requested=%u",props.graphicsProperties.maxLayerCount,layerCount);
+        if (!init(instance,id)) return false;
+        XrSessionCreateInfo sc{XR_TYPE_SESSION_CREATE_INFO};
+        sc.systemId=id;
+        sc.next=&binding;
+        XR(xrCreateSession(instance,&sc,&session));
+        XrReferenceSpaceCreateInfo ref{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+        ref.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_VIEW;
+        ref.poseInReferenceSpace.orientation.w=1;
+        XR(xrCreateReferenceSpace(session,&ref,&local));
+        XrSwapchainCreateInfo swap{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        swap.usageFlags=XR_SWAPCHAIN_USAGE_SAMPLED_BIT|XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+        swap.format=GL_RGBA8;
+        swap.width=swap.height=256;
+        swap.sampleCount=swap.faceCount=swap.arraySize=swap.mipCount=1;
+        glGenFramebuffers(1,&fbo);
+        for (int i=0;i<3;++i) {
+            XR(xrCreateSwapchain(session,&swap,&images[i]));
+            if (!paint(i)) return false;
+        }
+        return true;
+    }
+
+    bool events() {
+        for (;;) {
+            XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
+            auto result=xrPollEvent(instance,&ev);
+            if (result==XR_EVENT_UNAVAILABLE) return true;
+            if (XR_FAILED(result) || ev.type==XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) return false;
+            if (ev.type!=XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) continue;
+            auto state=reinterpret_cast<XrEventDataSessionStateChanged*>(&ev)->state;
+            LOG("state=%d",state);
+            if (state==XR_SESSION_STATE_READY && !running) {
+                XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
+                begin.primaryViewConfigurationType=stereo;
+                XR(xrBeginSession(session,&begin));
+                running=true;
+            } else if (state==XR_SESSION_STATE_STOPPING && running) {
+                XR(xrEndSession(session));
+                running=false;
+            } else if (state==XR_SESSION_STATE_EXITING || state==XR_SESSION_STATE_LOSS_PENDING) {
+                quit=true;
+                return true;
+            }
+        }
+    }
+
+    bool init(XrInstance xr, XrSystemId id) {
+        PFN_xrGetOpenGLESGraphicsRequirementsKHR requirements;
+        XR(xrGetInstanceProcAddr(xr,"xrGetOpenGLESGraphicsRequirementsKHR",
+            reinterpret_cast<PFN_xrVoidFunction*>(&requirements)));
+        XrGraphicsRequirementsOpenGLESKHR limits{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
+        XR(requirements(xr,id,&limits));
+        auto &e=binding;
+        e.type=XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR;
+        e.display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        const EGLint cfg[]={EGL_SURFACE_TYPE,EGL_WINDOW_BIT|EGL_PBUFFER_BIT,
+            EGL_RENDERABLE_TYPE,0x40,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,
+            EGL_ALPHA_SIZE,8,EGL_SAMPLES,0,EGL_NONE};
+        const EGLint ctx[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+        const EGLint pb[]={EGL_WIDTH,16,EGL_HEIGHT,16,EGL_NONE};
+        EGLint n;
+        if (!eglInitialize(e.display,nullptr,nullptr) || !eglChooseConfig(e.display,cfg,&e.config,1,&n) || !n)
+            return false;
+        e.context=eglCreateContext(e.display,e.config,nullptr,ctx);
+        surface=eglCreatePbufferSurface(e.display,e.config,pb);
+        if (!eglMakeCurrent(e.display,surface,surface,e.context)) return false;
+        return true;
+    }
+
+    void shutdown() {
+        auto &e=binding;
+        if (e.display) {
+            eglMakeCurrent(e.display,nullptr,nullptr,nullptr);
+            if (e.context) eglDestroyContext(e.display,e.context);
+            if (surface) eglDestroySurface(e.display,surface);
+            eglTerminate(e.display);
+        }
+    }
+
+    // One release per swapchain, reused for every frame. Each atlas tile
+    // has a white cap on its upper edge for a visible orientation check.
+    bool paint(int i) {
+        XrSwapchainImageOpenGLESKHR textures[3]{};
+        for (auto &t:textures) t.type=XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
+        uint32_t n,index;
+        XR(xrEnumerateSwapchainImages(images[i],3,&n,reinterpret_cast<XrSwapchainImageBaseHeader*>(textures)));
+        XR(xrAcquireSwapchainImage(images[i],nullptr,&index));
+        XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+        wait.timeout=XR_INFINITE_DURATION;
+        XR(xrWaitSwapchainImage(images[i],&wait));
+        if (index>=n || n>3) return false;
+        glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,textures[index].image,0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) return false;
+        if (i==0) glClearColor(.055f,.10f,.18f,1.f);
+        if (i==1) glClearColor(0,0,0,.55f);
+        if (i<2) glClear(GL_COLOR_BUFFER_BIT);
+        else {
+            constexpr float palette[][3]={{1,.4f,.1f},{.1f,.8f,1},{.85f,.35f,.75f},{1,.95f,.3f}};
+            glEnable(GL_SCISSOR_TEST);
+            for (int k=0;k<8;++k) {
+                const auto &rgb=palette[k/2];
+                auto x=k%2*128, y=k/2*64;
+                glScissor(x,y,128,64);
+                const float a=.72f, mul=k%2 ? 1.f : a;
+                glClearColor(rgb[0]*mul,rgb[1]*mul,rgb[2]*mul,a);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glScissor(x,y+56,128,8);
+                glClearColor(1,1,1,1);
+                glClear(GL_COLOR_BUFFER_BIT);
+            }
+            glDisable(GL_SCISSOR_TEST);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        if (glGetError()!=GL_NO_ERROR) return false;
+        XR(xrReleaseSwapchainImage(images[i],nullptr));
+        return true;
+    }
+
+    bool frame() {
+        XrFrameState state{XR_TYPE_FRAME_STATE};
+        XR(xrWaitFrame(session,nullptr,&state));
+        XR(xrBeginFrame(session,nullptr));
+        XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO};
+        end.displayTime=state.predictedDisplayTime;
+        end.environmentBlendMode=XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        XrCompositionLayerProjection projections[2]{};
+        XrCompositionLayerProjectionView out[2][2]{};
+        XrCompositionLayerQuad quads[14]{};
+        const XrCompositionLayerBaseHeader *layers[17]{};
+        if (state.shouldRender) {
+            XrViewLocateInfo locate{XR_TYPE_VIEW_LOCATE_INFO};
+            locate.viewConfigurationType=stereo;
+            locate.displayTime=end.displayTime;
+            locate.space=local;
+            XrViewState flags{XR_TYPE_VIEW_STATE};
+            XrView views[2]{{XR_TYPE_VIEW},{XR_TYPE_VIEW}};
+            uint32_t n=0;
+            XR(xrLocateViews(session,&locate,&flags,2,&n,views));
+            if (n==2 && (flags.viewStateFlags&XR_VIEW_STATE_ORIENTATION_VALID_BIT)) {
+                // Background, 6 quads, 55% black overlay, 6 more quads, two eye markers.
+                for (int i=0;i<2;++i) {
+                    auto &p=projections[i];
+                    p.type=XR_TYPE_COMPOSITION_LAYER_PROJECTION;
+                    p.space=local;
+                    if (i) p.layerFlags=XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+                    p.viewCount=2;
+                    p.views=out[i];
+                    for (int eye=0;eye<2;++eye) {
+                        auto &v=out[i][eye];
+                        v.type=XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
+                        v.pose=views[eye].pose;
+                        v.fov=views[eye].fov;
+                        v.subImage={images[i],{{0,0},{256,256}},0};
+                    }
+                    layers[i*7]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&p);
+                }
+                for (int i=0;i<14;++i) {
+                    auto &q=quads[i];
+                    int col=(i%2)+(i>=6?2:0), row=i%6/2;
+                    q.type=XR_TYPE_COMPOSITION_LAYER_QUAD;
+                    q.space=local;
+                    q.eyeVisibility=XR_EYE_VISIBILITY_BOTH;
+                    q.pose.orientation.w=1;
+                    q.pose.position={(col-1.5f)*.37f,(1-row)*.32f,-1.45f};
+                    q.size={.33f,.27f};
+                    if (i>=12) {
+                        q.eyeVisibility=i==12 ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_RIGHT;
+                        q.pose.position={(i==12?-.16f:.16f),.64f,-1.45f};
+                        q.size={.22f,.1f};
+                        row=3;
+                    }
+                    q.layerFlags=XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+                    if (i%2) q.layerFlags|=XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+                    q.subImage={images[2],{{128*(i%2)+1,64*row+1},{126,62}},0};
+                    layers[i<6?i+1:i+2]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
+                }
+                layers[16]=layers[0];
+                end.layers=layers;
+                end.layerCount=layerCount;
+            }
+        }
+        if (end.layerCount==17) {
+            XrResult r=xrEndFrame(session,&end);
+            LOG("17 layers rejected=%d result=%d",r==XR_ERROR_LAYER_LIMIT_EXCEEDED,r);
+            if (r!=XR_ERROR_LAYER_LIMIT_EXCEEDED) return false;
+            end.layerCount=layerCount=16;
+        }
+        XR(xrEndFrame(session,&end));
+        if (end.layerCount && ++frames%360==1) LOG("submitted=%u frames=%u",layerCount,frames);
+        return true;
+    }
+
+    void close() {
+        if (running && XR_SUCCEEDED(xrRequestExitSession(session))) events();
+        if (fbo) glDeleteFramebuffers(1,&fbo);
+        for (int i=2;i>=0;--i) if (images[i]) xrDestroySwapchain(images[i]);
+        if (local) xrDestroySpace(local);
+        if (session) xrDestroySession(session);
+        shutdown();
+        if (instance) xrDestroyInstance(instance);
+        LOG("closed frames=%u",frames);
+    }
+};
+
+int32_t input(android_app *app,AInputEvent *event) {
+    if (AInputEvent_getType(event)!=AINPUT_EVENT_TYPE_KEY) return 0;
+    auto key=AKeyEvent_getKeyCode(event);
+    if (key!=AKEYCODE_BACK && key!=AKEYCODE_BUTTON_MODE && key!=AKEYCODE_ESCAPE) return 0;
+    if (AKeyEvent_getAction(event)==AKEY_EVENT_ACTION_UP) static_cast<App*>(app->userData)->quit=true;
+    return 1;
+}
+} // namespace
+} // namespace layers
+
+void android_main(android_app *android) {
+    layers::App app{};
+    android->userData=&app;
+    android->onInputEvent=layers::input;
+    auto activity=android->activity;
+    JNIEnv *env;
+    if (activity->vm->AttachCurrentThread(&env,nullptr)!=JNI_OK) {
+        ANativeActivity_finish(activity);
+        return;
+    }
+    ANativeActivity_setWindowFlags(activity,AWINDOW_FLAG_KEEP_SCREEN_ON,0);
+    bool ok=app.open(activity);
+    while (ok && !app.quit && !android->destroyRequested) {
+        android_poll_source *src;
+        int timeout=app.running?0:25;
+        while (ALooper_pollOnce(timeout,nullptr,nullptr,reinterpret_cast<void**>(&src))>=0) {
+            if (src) src->process(android,src);
+            if (android->destroyRequested || app.quit) break;
+            timeout=0;
+        }
+        if (android->destroyRequested || app.quit) break;
+        ok=app.events() && (!app.running || app.quit || app.frame());
+    }
+    if (!ok) ERR("application stopped after failure");
+    app.close();
+    if (!android->destroyRequested) {
+        ANativeActivity_finish(activity);
+        while (!android->destroyRequested) {
+            android_poll_source *src;
+            if (ALooper_pollOnce(-1,nullptr,nullptr,reinterpret_cast<void**>(&src))>=0 && src)
+                src->process(android,src);
+        }
+    }
+    activity->vm->DetachCurrentThread();
+}
