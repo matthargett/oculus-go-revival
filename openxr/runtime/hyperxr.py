@@ -30,4 +30,19 @@ insert('if (!inst->extGles) return XR_ERROR_VALIDATION_FAILURE;',
 for field in ("maxSwapchainImageWidth", "maxSwapchainImageHeight",
               "maxImageRectWidth", "maxImageRectHeight"):
     insert(field + " = 4096;", field + " = go_vk::maxExtent();")
+# All other form factors, including future enumerants, are unsupported.
+insert("""if (info->formFactor == XR_FORM_FACTOR_HANDHELD_DISPLAY) return XR_ERROR_FORM_FACTOR_UNSUPPORTED;
+    return XR_ERROR_VALIDATION_FAILURE;""", "return XR_ERROR_FORM_FACTOR_UNSUPPORTED;")
+# Opt-in travel mode uses a seated approximation when no floor is known.
+insert("""case XR_REFERENCE_SPACE_TYPE_STAGE:
+        case XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR:
+            *out = sp->offset;
+            return true;
+        case XR_REFERENCE_SPACE_TYPE_LOCAL: {""", """case XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR:
+            *out = sp->offset;
+            return true;
+        case XR_REFERENCE_SPACE_TYPE_STAGE:
+            if (!pacificTravel()) { *out = sp->offset; return true; }
+            [[fallthrough]];
+        case XR_REFERENCE_SPACE_TYPE_LOCAL: {""")
 Path(sys.argv[2]).write_text(text)

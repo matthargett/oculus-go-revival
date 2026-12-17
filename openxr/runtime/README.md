@@ -116,3 +116,20 @@ passthrough, hand tracking, real controller bindings or haptics are
 implemented. An application must keep pumping Android and XR events.
 The sample can log VrApi's optional network-state permission check. The
 test manifest deliberately omits that permission.
+
+### Orientation-only travel tests
+
+On Pacific, VIEW uses the tracked orientation and VrApi's estimated neck
+position. The position is valid without positional tracking. No hand,
+anchor, camera or Guardian capability is inferred. Unbound action spaces
+have no pose. STAGE bounds return `XR_SPACE_BOUNDS_UNAVAILABLE` and zeros.
+For a seated compatibility test, set `adb shell setprop debug.go.travel 1`
+before startup to place the STAGE origin at LOCAL. This is an approximation,
+since STAGE normally implies a floor. The default keeps the nominal floor.
+
+A live Activity that loses window focus while retaining its resumed
+surface stays VISIBLE until focus returns. In travel mode, set
+`debug.go.modal` to 1 then 0 to exercise loss and return of input focus
+without a system dialog. An actual pause or surface loss still stops the
+session. Clear both properties after testing. Never count this as
+exercising an unavailable feature in a conformance run.

@@ -10,6 +10,7 @@
 #include <android/native_window_jni.h>
 #include <GLES3/gl3.h>
 #include <stdlib.h>
+#include <sys/system_properties.h>
 #include <string.h>
 #include "VrApi.h"
 #include "VrApi_Helpers.h"
@@ -62,7 +63,8 @@ ANativeWindow *window;
 ANativeWindow *directWindow; // Held by the original single-app demo only.
 bool initialized;
 jfieldID holderId, resumedId;
-jmethodID getSurfaceId, validId, goSurfaceId;
+jmethodID getSurfaceId, validId, goSurfaceId, focusId;
+bool seated;
 bool attached;
 
 // The NDK sample detaches its app thread before the session destructor runs.
@@ -86,6 +88,14 @@ bool jniFailed(JNIEnv *env) {
 
 bool lookupWindow(JNIEnv *env, jobject obj) {
     goSurfaceId = nullptr;
+    char mode[PROP_VALUE_MAX]{};
+    __system_property_get("debug.go.travel", mode);
+    seated = !strcmp(mode, "1");
+    jclass activityClass = env->FindClass("android/app/Activity");
+    if (jniFailed(env) || !activityClass) return false;
+    focusId = env->GetMethodID(activityClass, "hasWindowFocus", "()Z");
+    env->DeleteLocalRef(activityClass);
+    if (jniFailed(env) || !focusId) return false;
     jclass cls = env->FindClass("android/app/NativeActivity");
     if (jniFailed(env) || !cls) return false;
     if (env->IsInstanceOf(obj, cls)) {
@@ -217,6 +227,19 @@ bool pacificActivity(JavaVM *vm, jobject obj) {
     if (!initialized) ERR("VrApi initialization failed %d", status);
     else INFO("VrApi initialized");
     return initialized;
+}
+
+bool pacificTravel() { return seated; }
+
+bool pacificHasFocus() {
+    JNIEnv *env = envForThread();
+    if (!env || !focusId || !activity.ActivityObject) return false;
+    // Developer control for exercising modal dismissal without a UI overlay.
+    char modal[PROP_VALUE_MAX]{};
+    if (seated && __system_property_get("debug.go.modal", modal) && !strcmp(modal, "1"))
+        return false;
+    bool focused = env->CallBooleanMethod(activity.ActivityObject, focusId);
+    return !jniFailed(env) && focused;
 }
 
 // Called from xrPollEvent on the rendering thread after Android event pumping.

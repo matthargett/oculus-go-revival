@@ -2,6 +2,8 @@
 // coordinate session state without changing the upstream source tree.
 #define xrNegotiateLoaderRuntimeInterface hyperNegotiate
 #include "vk.h"
+bool pacificTravel();
+bool pacificHasFocus();
 #include "build/runtime_go.cpp"
 #undef xrNegotiateLoaderRuntimeInterface
 #include <android/log.h>
@@ -119,6 +121,16 @@ XRAPI_ATTR XrResult XRAPI_CALL goPollEvent(XrInstance h, XrEventDataBuffer *ev) 
             if (s->state == XR_SESSION_STATE_FOCUSED) setState(s, XR_SESSION_STATE_VISIBLE);
             if (s->state == XR_SESSION_STATE_VISIBLE) setState(s, XR_SESSION_STATE_SYNCHRONIZED);
             setState(s, XR_SESSION_STATE_STOPPING);
+        }
+    }
+    // With a live surface, a modal can take input without stopping VR.
+    if (s && s->running && !s->exitRequested &&
+        (s->state == XR_SESSION_STATE_FOCUSED || s->state == XR_SESSION_STATE_VISIBLE)) {
+        auto wanted = pacificHasFocus() ? XR_SESSION_STATE_FOCUSED : XR_SESSION_STATE_VISIBLE;
+        if (s->state != wanted) {
+            __android_log_print(ANDROID_LOG_INFO, "PacificXR", "Window focus: %s",
+                                wanted == XR_SESSION_STATE_VISIBLE ? "VISIBLE" : "FOCUSED");
+            setState(s, wanted);
         }
     }
     return PollEvent(h, ev);
