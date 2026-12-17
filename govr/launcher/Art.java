@@ -31,11 +31,17 @@ final class Art {
             }
             text("Library", 39, 20, 64, Color.WHITE);
         } else if (id == 9) {
-            text("Aim or move     ·     × / Vol +  Open     ·     PS  Center", 0, 15, 46, Color.WHITE);
+            text("× / Vol +  Open     ·     PS  Home     ·     Hold Vol +  Connect", 0, 15, 46, Color.WHITE);
         } else if (id == 10) {
             text("Install Go Cinema or Prism to begin", 0, 16, 50, Color.WHITE);
         } else if (id == 11) {
             text("Look at a card to open", 0, 16, 50, Color.WHITE);
+        } else if (id == 13) {
+            text("Connecting   ·   Hold Share or Create + PS", 0, 15, 44, Color.WHITE);
+        } else if (id == 14) {
+            text("Controller connected", 0, 15, 46, Color.WHITE);
+        } else if (id == 15) {
+            text("No connection   ·   Check Bluetooth pairing", 0, 15, 44, 0xffffd4b0);
         } else {
             text("Could not open app", 0, 16, 50, 0xffffd4b0);
         }
