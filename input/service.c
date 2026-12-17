@@ -1,4 +1,6 @@
 #include "service.h"
+#include "stream.h"
+#include <sys/socket.h>
 
 #include <dirent.h>
 #include <errno.h>
@@ -193,28 +195,123 @@ static void release_mouse(struct mouse *m) {
     *m = (struct mouse){.fd = -1};
 }
 
-static void touch(struct mouse *m, const char *package, struct sample *s, int64_t now) {
-    struct change c = track(&m->pointer, s);
-    bool changed = c.dx || c.dy || c.wheel || c.button_changed;
-    if (!changed && !c.pressed) return;
-    if (m->fd < 0) {
-        if (now < m->check || !changed) return;
-        if (check_dump(WINDOWS, focused_2d, package)) {
-            m->fd = create_mouse();
-            // Ignore the first gesture. Device registration takes time.
-            m->pointer = (struct pointer){0};
-        } else m->check = now + 800;
+struct motion { int64_t when; struct sample sample; };
+struct touch_worker { pid_t pid; int channel; struct sample previous; };
+
+static void mouse_loop(int channel, const char *package) {
+    struct mouse m = {.fd = -1};
+    while (!stopped) {
+        // A held click still requires periodic focus checks. Sleep through
+        // idle gamepad activity, including all gyro-only frames.
+        bool held = m.fd >= 0 && m.pointer.last.pressed;
+        struct pollfd p = {.fd = channel, .events = POLLIN};
+        int ready = poll(&p, 1, held ? 150 : -1);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0 || (p.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+        struct motion event = {0};
+        struct change c = {0};
+        int64_t now = milliseconds();
+        if (ready) {
+            if (recv(channel, &event, sizeof event, 0) != sizeof event) break;
+            if (now - event.when > 150) {
+                // Never replay a queue of old clicks after slow registration.
+                if (held) release_mouse(&m);
+                m.pointer = (struct pointer){0};
+                continue;
+            }
+            c = track(&m.pointer, &event.sample);
+            if (!c.dx && !c.dy && !c.wheel && !c.button_changed && !c.pressed) continue;
+        }
+        if (m.fd < 0) {
+            if (now >= m.check && check_dump(WINDOWS, focused_2d, package)) {
+                m.fd = create_mouse();
+                m.pointer = (struct pointer){0};
+            } else if (now >= m.check) m.check = milliseconds() + 800;
+            continue;
+        }
+        if (!ready || now >= m.check || c.button_changed) {
+            if (!check_dump(WINDOWS, focused_2d, package)) {
+                release_mouse(&m);
+                m.check = milliseconds() + 800;
+                continue;
+            }
+            m.check = now + 150;
+        }
+        if (!ready) continue;
+        if (milliseconds() - event.when > 150) {
+            release_mouse(&m);
+            continue;
+        }
+        if (!stopped && (c.dx || c.dy || c.wheel || c.button_changed)) send_mouse(m.fd, c);
+    }
+    release_mouse(&m);
+}
+
+// Both helpers are direct, private children. Never let a blocked dumpsys
+// retain the controller, the stock event grab, or either virtual device.
+static void end_child(pid_t *pid) {
+    if (*pid <= 0) return;
+    kill(*pid, SIGKILL);
+    while (waitpid(*pid, NULL, 0) < 0 && errno == EINTR) {}
+    *pid = -1;
+}
+
+static void stop_mouse(struct touch_worker *w) {
+    if (w->pid <= 0) return;
+    close(w->channel);
+    end_child(&w->pid);
+}
+
+static void start_mouse(struct touch_worker *w, int hid, int pad, const char *package) {
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair)) {
+        perror("mouse socketpair");
         return;
     }
-    if (now >= m->check || c.button_changed) {
-        if (!check_dump(WINDOWS, focused_2d, package)) {
-            release_mouse(m);
-            m->check = now + 800;
-            return;
-        }
-        m->check = now + 150;
+    pid_t parent = getpid();
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(pair[0]);
+        close(hid);
+        close(pad);
+        if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(1);
+        mouse_loop(pair[1], package);
+        _exit(0);
     }
-    if (changed && !stopped) send_mouse(m->fd, c);
+    close(pair[1]);
+    if (pid < 0) {
+        perror("fork mouse");
+        close(pair[0]);
+        return;
+    }
+    // Prime track() on the first observed release, never on a held press.
+    *w = (struct touch_worker){.pid = pid, .channel = pair[0], .previous.pressed = true};
+}
+
+static void queue_mouse(struct touch_worker *w, const struct sample *sample, int64_t now) {
+    if (!touch_changed(&w->previous, sample)) return;
+    struct motion event = {.when = now, .sample = *sample};
+    if (send(w->channel, &event, sizeof event, MSG_DONTWAIT | MSG_NOSIGNAL) != sizeof event) {
+        // Dropping only a release could leave a button held in another app.
+        // A failed or saturated worker loses its mouse for this connection.
+        fprintf(stderr, "Mouse worker unavailable. Continuing with gamepad only.\n");
+        stop_mouse(w);
+    }
+}
+
+static pid_t check_registration(int hid, int pad, int channel, enum model model) {
+    pid_t parent = getpid();
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(hid);
+        close(pad);
+        if (channel >= 0) close(channel);
+        if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(1);
+        const char *label = model == DS4 ? "Go Sony DS4" : "Go Sony DualSense";
+        _exit(check_dump("/system/bin/dumpsys -t 1 input", gamepad_registered, label) ? 0 : 1);
+    }
+    if (pid < 0) perror("fork gamepad registration");
+    return pid;
 }
 
 static void service_pad(int hid, const char *name, const struct hidraw_devinfo *info,
@@ -223,7 +320,10 @@ static void service_pad(int hid, const char *name, const struct hidraw_devinfo *
     struct pollfd p = {.fd = hid, .events = POLLIN};
     struct attitude attitude = {0};
     struct ps_button ps = {0};
-    struct mouse mouse = {.fd = -1};
+    struct touch_worker mouse = {0};
+    struct publisher publisher = {0};
+    struct pose_stats stats = {0};
+    pid_t registration = -1;
     int pad = -1, grab = -1;
     bool pose = false, requested = false, output = false, registered = false;
     int64_t last_valid = 0, next_grab = 0, request_time = 0;
@@ -233,7 +333,7 @@ static void service_pad(int hid, const char *name, const struct hidraw_devinfo *
             (unsigned)info->product, bt ? "Bluetooth" : "USB");
     while (!stopped) {
         if (launcher > 0 && waitpid(launcher, NULL, WNOHANG) == launcher) launcher = -1;
-        int ready = poll(&p, 1, 150);
+        int ready = poll(&p, 1, publish_timeout(&publisher, milliseconds(), 150));
         if (ready < 0 && errno == EINTR) continue;
         if (stopped || ready < 0 || (p.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
         int64_t now = milliseconds();
@@ -241,14 +341,23 @@ static void service_pad(int hid, const char *name, const struct hidraw_devinfo *
             // Never swallow physical input on stale or invalid reports.
             if (grab >= 0) close(grab);
             grab = -1;
-            release_mouse(&mouse);
+            stop_mouse(&mouse);
+            end_child(&registration);
+            publisher = (struct publisher){0};
+            stats = (struct pose_stats){0};
             close(pad);
             pad = -1;
             pose = false;
             ps = (struct ps_button){0};
             attitude = (struct attitude){0};
         }
-        if (!ready) continue;
+        if (!ready) {
+            if (pad >= 0 && publish(&publisher, NULL, now)) {
+                send_gamepad(pad, &publisher.last, pose);
+                count_frame(&stats, &publisher.last, pose);
+            }
+            continue;
+        }
         uint8_t packet[128];
         ssize_t len = read(hid, packet, sizeof packet);
         if (len < 0 && (errno == EINTR || errno == EAGAIN)) continue;
@@ -275,10 +384,14 @@ static void service_pad(int hid, const char *name, const struct hidraw_devinfo *
             if (grab >= 0) close(grab);
             grab = -1;
             if (pad >= 0) close(pad);
-            release_mouse(&mouse);
+            stop_mouse(&mouse);
+            end_child(&registration);
+            publisher = (struct publisher){0};
+            stats = (struct pose_stats){0};
             if (!full) attitude = (struct attitude){0};
             pose = full;
             pad = create_gamepad(model, pose);
+            if (pose && opt->mouse_package) start_mouse(&mouse, hid, pad, opt->mouse_package);
             next_grab = now + 400;
             registered = false;
             attempts = 0;
@@ -288,24 +401,35 @@ static void service_pad(int hid, const char *name, const struct hidraw_devinfo *
         // PS is reserved by this service. Do not emit the wake-up press or
         // forward BUTTON_MODE to the current game during the task transition.
         g.buttons &= ~(1u << PS);
-        send_gamepad(pad, &g, pose);
+        if (publish(&publisher, &g, now)) {
+            send_gamepad(pad, &publisher.last, pose);
+            count_frame(&stats, &publisher.last, pose);
+        }
+        report_pose(&stats, stderr, name, pose, &g, now);
+        if (mouse.pid > 0) {
+            struct sample sample;
+            if (decode(model, bt, packet, len, &sample)) queue_mouse(&mouse, &sample, now);
+        }
         if (opt->grab && grab < 0 && now >= next_grab && attempts < 4) {
-            const char *label = model == DS4 ? "Go Sony DS4" : "Go Sony DualSense";
-            if (!registered)
-                registered = check_dump("/system/bin/dumpsys -t 1 input", gamepad_registered, label);
+            if (!registered && registration <= 0) {
+                registration = check_registration(hid, pad, mouse.pid > 0 ? mouse.channel : -1, model);
+            }
+            if (registration > 0) {
+                int status;
+                pid_t done = waitpid(registration, &status, WNOHANG);
+                if (!done || (done < 0 && errno == EINTR)) continue;
+                registered = done > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+                registration = -1;
+            }
             if (registered) grab = grab_stock(name, info);
             next_grab = now + 600;
             if (grab >= 0) fprintf(stderr, "%s grabbed matching stock gamepad\n", name);
             else if (++attempts == 4) fprintf(stderr, "%s stock input left active\n", name);
         }
-        if (full && opt->mouse_package) {
-            struct sample sample;
-            if (decode(model, bt, packet, len, &sample))
-                touch(&mouse, opt->mouse_package, &sample, now);
-        }
     }
     if (grab >= 0) close(grab);
-    release_mouse(&mouse);
+    stop_mouse(&mouse);
+    end_child(&registration);
     if (pad >= 0) close(pad);
     fprintf(stderr, "%s disconnected\n", name);
 }
