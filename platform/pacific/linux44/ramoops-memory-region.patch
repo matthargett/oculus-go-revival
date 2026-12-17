@@ -1,0 +1,33 @@
+diff --git a/fs/pstore/ram.c b/fs/pstore/ram.c
+--- a/fs/pstore/ram.c
++++ b/fs/pstore/ram.c
+@@ -673,19 +673,18 @@
+ 
+ 	dev_set_drvdata(dev, pdata);
+ 
+-	if (pdev->dev.of_node)
++	/*
++	 * The legacy Android binding supplies the address directly. Boards
++	 * using memory-region instead need the standard parser, including
++	 * the ftrace reservation that determines the other buffer offsets.
++	 */
++	if (dev->of_node) {
+ 		ramoops_of_init(pdev);
+-
+-	if (dev->of_node && !pdata) {
+-		pdata = devm_kzalloc(&pdev->dev, sizeof(*pdata), GFP_KERNEL);
+-		if (!pdata) {
+-			err = -ENOMEM;
+-			goto fail_out;
++		if (!pdata->mem_size) {
++			err = ramoops_parse_dt(pdev, pdata);
++			if (err < 0)
++				goto fail_out;
+ 		}
+-
+-		err = ramoops_parse_dt(pdev, pdata);
+-		if (err < 0)
+-			goto fail_out;
+ 	}
+ 
+ 	/* Only a single ramoops area allowed at a time, so fail extra

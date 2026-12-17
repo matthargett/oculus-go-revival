@@ -1,0 +1,14 @@
+--- a/arch/arm/boot/dts/qcom/Makefile
++++ b/arch/arm/boot/dts/qcom/Makefile
+@@ -1 +1,3 @@
++dtb-$(CONFIG_PACIFIC_BOARD) += oculus-pacific-v1.0.dtb oculus-pacific-v1.1.dtb
++
+ ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
+--- a/arch/arm64/boot/dts/Makefile
++++ b/arch/arm64/boot/dts/Makefile
+@@ -15,3 +15,5 @@
+ dts-dirs += xilinx
++ifneq ($(CONFIG_PACIFIC_BOARD),y)
+ dts-dirs += htc
++endif
+
