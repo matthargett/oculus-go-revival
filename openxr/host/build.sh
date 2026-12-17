@@ -3,15 +3,17 @@ set -euo pipefail
 cd "$(dirname "$0")"
 : "${M119_SRC:?Path to the patched M119 source tree}"
 : "${HYPERXR:?Set HYPERXR as for the direct demo}"
-mkdir -p build/classes build/lib/arm64-v8a
-cp ../loader/build/lib/arm64-v8a/libopenxr_loader.so build/lib/arm64-v8a/
+mkdir -p build/lib/arm64-v8a
+classes=$(mktemp -d "$PWD/build/classes.XXXXXXXX")
+trap 'rm -r "$classes"' EXIT
+cp "${HOST_LOADER:-../loader/build/lib/arm64-v8a/libopenxr_loader.so}" build/lib/arm64-v8a/libopenxr_loader.so
 activity="$M119_SRC/components/webxr/android/java/src/org/chromium/components/webxr/XrHostActivity.java"
 grep -q 'Surface goXrSurface(' "$activity"
-javac --release 8 -classpath "$ANDROID_JAR" -d build/classes FramePipe.java XrSessionCoordinator.java "$activity" \
+javac --release 8 -classpath "$ANDROID_JAR" -d "$classes" FramePipe.java XrSessionCoordinator.java GpuProducer.java "$activity" \
     "$M119_SRC/build/android/java/src/org/chromium/build/annotations/UsedByReflection.java"
 bt=$BUILD_TOOLS
 "$bt/d8" --min-api 25 --lib "$ANDROID_JAR" --output build \
-    build/classes/org/chromium/{components/webxr,build/annotations}/*.class
+    "$classes"/org/chromium/{components/webxr,build/annotations}/*.class
 bin=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
 "${bin[0]}/aarch64-linux-android25-clang++" -std=c++17 -O2 -mcpu=kryo -fPIC -shared -nostdlib++ \
     -fno-exceptions -fno-rtti -DPACIFIC_TEST_PACKED -DPACIFIC_JAVA_HOST \

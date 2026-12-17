@@ -1,40 +1,78 @@
 package org.chromium.components.webxr;
 
 import android.graphics.SurfaceTexture;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Message;
+import android.os.Messenger;
+import android.os.Process;
+import android.os.RemoteException;
+import android.util.Log;
 import android.view.Surface;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
-// Construct, latch and close on the GL thread. Only a notification crosses
-// the UI thread. The producer never queues a second outstanding frame.
+// Construct, submit, latch and close on the XR thread. The remote
+// producer can never queue a second frame until the first is latched.
 final class FramePipe implements SurfaceTexture.OnFrameAvailableListener {
     private final SurfaceTexture texture;
-    private final Surface producer;
     private final HandlerThread events = new HandlerThread("Frame arrival");
     private final Semaphore ready = new Semaphore(0);
+    private final Messenger gpu = XrSessionCoordinator.gpu;
 
-    FramePipe(int name, int width, int height) {
+    FramePipe(int name, int width, int height, String vertex, String fragment)
+            throws RemoteException {
         texture = new SurfaceTexture(name);
         texture.setDefaultBufferSize(width, height);
         events.start();
         texture.setOnFrameAvailableListener(this, new Handler(events.getLooper()));
-        producer = new Surface(texture);
+        Surface target = new Surface(texture);
+        try {
+            Bundle b = new Bundle();
+            b.putParcelable("surface", target);
+            b.putInt("width", width);
+            b.putInt("height", height);
+            b.putString("vertex", vertex);
+            b.putString("fragment", fragment);
+            send(GpuProducer.OPEN, b);
+        } catch (RemoteException failure) {
+            close();
+            throw failure;
+        } finally {
+            target.release();
+        }
+        Log.i("PacificTest", "Consumer pid=" + Process.myPid());
     }
 
-    Surface producer() { return producer; }
+    private void send(int what, Bundle data) throws RemoteException {
+        Message message = Message.obtain(null, what);
+        message.setData(data);
+        gpu.send(message);
+    }
 
     @Override public void onFrameAvailable(SurfaceTexture t) { ready.release(); }
 
-    boolean latch(float[] transform) {
+    boolean latch(float[] transform, float[] views) throws RemoteException {
+        long stamp = System.nanoTime();
+        Bundle b = new Bundle();
+        b.putLong("stamp", stamp);
+        b.putFloatArray("views", views);
+        send(GpuProducer.FRAME, b);
         try {
-            if (!ready.tryAcquire(250, TimeUnit.MILLISECONDS)) return false;
+            if (!ready.tryAcquire(500, TimeUnit.MILLISECONDS)) {
+                Log.e("PacificTest", "Timed out waiting for producer");
+                return false;
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
         }
         texture.updateTexImage();
+        if (texture.getTimestamp() != stamp) {
+            Log.e("PacificTest", "Frame timestamp mismatch");
+            return false;
+        }
         texture.getTransformMatrix(transform);
         return true;
     }
@@ -42,7 +80,6 @@ final class FramePipe implements SurfaceTexture.OnFrameAvailableListener {
     void close() {
         texture.setOnFrameAvailableListener(null);
         events.quitSafely();
-        producer.release();
         texture.release();
     }
 }
