@@ -4,7 +4,7 @@ import re
 import sys
 
 
-def verify(log):
+def verify(log, webgl=False):
     # Old logcat buffers may include other apps or earlier test runs.
     # Check the newest session and isolate the two contributing processes.
     start = log.rfind("Acquired Activity with goXrSurface()")
@@ -15,7 +15,8 @@ def verify(log):
     if not lines:
         raise ValueError("Expected threadtime logcat output")
     consumer = lines[0][0]
-    producer = [pid for pid, msg in lines if msg == f"Producer pid={pid} size=2048x1024"]
+    kind = "WebGL producer" if webgl else "Producer"
+    producer = [pid for pid, msg in lines if msg == f"{kind} pid={pid} size=2048x1024"]
     if len(producer) != 1 or producer[0] == consumer:
         raise ValueError("Missing independent producer")
     host = [msg for pid, msg in lines if pid == consumer]
@@ -27,7 +28,15 @@ def verify(log):
                 "Java host shutdown complete"):
         if msg not in host:
             raise ValueError("Missing " + msg)
-    if (producer[0], "Producer swaps=600") not in lines:
+    if webgl:
+        messages = [msg for pid, msg in lines if pid == producer[0]]
+        checks = [r"WebGL requests=600$", r"WebView hardware=true viewport=2048x1024$",
+                  r"WebGL JS \d+ WebGL [12]\.0 "]
+        checks.extend(rf"WebGL JS \d+ draw {i} canvas=2048x1024$" for i in (1, 300, 600))
+        for pattern in checks:
+            if not any(re.match(pattern, msg) for msg in messages):
+                raise ValueError("Missing " + pattern)
+    elif (producer[0], "Producer swaps=600") not in lines:
         raise ValueError("Missing 600 producer swaps")
     for sample in (1, 300, 600):
         prefix = f"Stereo sample {sample} "
@@ -44,10 +53,12 @@ def verify(log):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: python3 verify.py host.log")
+    webgl = sys.argv[1:2] == ["--webgl"]
+    if len(sys.argv) != (3 if webgl else 2):
+        sys.exit("Usage: python3 verify.py [--webgl] host.log")
     try:
-        verify(Path(sys.argv[1]).read_text(errors="replace"))
+        verify(Path(sys.argv[-1]).read_text(errors="replace"), webgl)
     except ValueError as error:
         sys.exit(str(error))
-    print("Separate producer, 600 swaps, latches and stereo submissions, 3 marker pairs verified.")
+    action = "WebGL requests" if webgl else "EGL swaps"
+    print(f"Separate producer, 600 {action}, latches and stereo submissions, 3 marker pairs verified.")

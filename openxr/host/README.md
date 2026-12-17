@@ -83,3 +83,50 @@ The fixture draws a diagnostic scene. Chromium's GPU command buffer,
 WebGL mailbox synchronization, the browser's frame acknowledgments and
 its context-loss handling still require a full browser test. A passing
 host run does not demonstrate an immersive WebXR session in Chromium.
+
+## Optional on-device WebGL producer
+
+Build the [WebView variant](webgl/) with the same Activity fixture, SDK
+and loader. The APK has a separate package name. It loads a single local
+HTML asset in a private Android process. No INTERNET permission, file
+access, content URLs, JavaScript interface or external navigation is
+needed. The launch Activity accepts no URL.
+
+```sh
+HOST_LOADER="$PWD/openxr/host/build/m119/libopenxr_loader.so" openxr/host/build.sh webgl
+adb install -r openxr/host/build/webglcheck.apk
+adb shell am start -W -n org.gorevival.webglcheck/org.chromium.components.webxr.XrHostActivity
+# After the app closes on its own, preserve the startup messages too.
+adb logcat -d -v threadtime -s PacificTest PacificXR AndroidRuntime chromium > "$work/webgl.log"
+python3 openxr/host/verify.py --webgl "$work/webgl.log"
+adb uninstall org.gorevival.webglcheck
+```
+
+The [WebView service](webgl/GpuProducer.java) creates a hardware-accelerated
+Presentation on a private 2048×1024 VirtualDisplay. The XR process supplies
+its SurfaceTexture as the display output. Each request sends both eyes'
+OpenXR tangent bounds, rotation, position and a common sequence number.
+The service imports the existing test shaders into the [local
+page](webgl/assets/probe.html). JavaScript receives poses through
+evaluateJavascript and issues real WebGL draws in a page animation frame.
+The local callback fixture exposes only the two test views. It leaves
+`navigator.xr` untouched and does not implement the WebXR standard.
+
+Android chooses virtual-display timestamps. The page stamps each eye in
+a small peripheral patch using three four-bit color channels. The consumer
+checks both patches by GL readback and skips blank and out-of-order
+images. It waits up to eight seconds for startup, then up to two seconds
+per request. Each accepted image uses the corresponding requested pose.
+The 600-frame run includes many synchronization points and may take
+considerably longer than the EGL test. It cannot demonstrate low latency,
+a working Chromium M119 GPU mailbox, or an immersive session in a browser.
+
+On the Go's Android 7.1.1 WebView (Chromium 61.0.3163.98), the page
+obtained WebGL 2.0 in a hardware-accelerated 2048×1024 view. The first
+virtual-display buffer was blank and the sequence check discarded it.
+All 600 JavaScript requests produced matching stereo frames and 600 VrApi
+submissions. Frames 1, 300 and 600 had the same marker colors as the EGL
+test. Log timestamps between the first and last stereo checks spanned
+30.376 s, about 19.7 accepted frames per second. That includes the page
+callback, virtual display and diagnostic readbacks. It is unsuitable for
+estimating the performance of the direct Chromium mailbox path.

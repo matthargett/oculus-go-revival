@@ -22,6 +22,7 @@ import static android.opengl.GLES30.*;
 // A private process with its own EGL namespace. A Surface and per-frame
 // view parameters cross Binder. Neither process knows the other's GL names.
 public final class GpuProducer extends Service {
+    static final boolean WEBGL = false;
     static final int OPEN = 1, FRAME = 2;
     private static final String TAG = "PacificTest";
     private final Messenger messages = new Messenger(new Handler(this::consume));

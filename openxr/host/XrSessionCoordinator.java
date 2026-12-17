@@ -23,6 +23,7 @@ final class XrSessionCoordinator implements ServiceConnection {
         if (current.worker != null) {
             // Release VrApi receivers before Android tears down the Activity.
             stopSession();
+            current.worker.interrupt(); // wake any pending producer wait
             try {
                 current.worker.join(750);
                 if (current.worker.isAlive()) {
