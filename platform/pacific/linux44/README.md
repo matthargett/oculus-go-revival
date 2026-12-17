@@ -24,7 +24,7 @@ python3 prepare.py go.tgz marlin.tgz "$SRC"
 sh make.sh pacific_defconfig
 sh make.sh dtbs
 python3 check.py "$OUT" --dtbs-only
-sh make.sh Image.gz-dtb
+sh make.sh Image.gz-dtb modules
 python3 check.py "$OUT"
 ```
 
@@ -45,7 +45,7 @@ that key, personal boot images, or device logs.
   touchscreen, fingerprint reader and HTC battery policy.
 * Import the two Pacific board descriptions, panels and exact battery profiles.
   Use 4.4 common SoC definitions. Keep the two VDD restriction limits, the
-  2 MiB reusable pool at ION ID 30 and the Go's original ramoops layout.
+  declared 2 MiB reusable pool at ION ID 30 and the Go's original ramoops layout.
   The donor previously skipped the memory-region parser after allocating
   platform data. Preserve RAM on restart and disable panic-to-download.
 * A running EVT Go had an APQ8096pro, UFS at 624000, a BOE dual DSI panel,
@@ -112,3 +112,12 @@ running 3.18 EVT unit the four CMA areas contained 1,024, 5,120, 39,936
 and 8,192 pages. None matched a 512-page private area. The 4 MiB alignment
 check and default-area fallback in the source could explain this. Retain
 the declared layout until allocation tracing confirms the actual backing.
+
+## Boot and graphics checks
+
+See the [one-shot RAM diagnostic](PROBE.md) for the offline v0 packager,
+tests, restart behavior and limitations. The driver build and the
+diagnostic use different DTBs. The latter cannot be used as Android
+boot images. Review [display and restart checks](DISPLAY.md) before
+attempting panel integration. The donor still produces a QDSP6 Kconfig
+dependency warning. Do not assume functional audio from this build.

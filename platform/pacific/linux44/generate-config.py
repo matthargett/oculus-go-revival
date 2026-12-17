@@ -16,7 +16,7 @@ choices.update(dict.fromkeys("""
 QCOM_DLOAD_MODE LOCALVERSION_AUTO BUILD_ARM64_DT_OVERLAY KERNEL_LZ4 INPUT_TOUCHSCREEN NANOHUB
 NANOHUB_SPI MISCFIFO_SAMPLE TYPEC_FUSB302 TYPEC_TCPM TYPEC FPR_FPC NFC_PN551 PROC_CMDLINE_APPEND_ANDROID_FORCE_NORMAL_BOOT
 """.split(), 'n'))
-choices.update(LOCALVERSION='"-pacific"',
+choices.update(QCA_CLD_WLAN='m', LOCALVERSION='"-pacific"',
     BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES='"qcom/oculus-pacific-v1.0 qcom/oculus-pacific-v1.1"')
 lines = []
 seen = set()
