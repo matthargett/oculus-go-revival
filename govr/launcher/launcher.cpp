@@ -264,6 +264,7 @@ struct Launcher {
         double time = vrapi_GetPredictedDisplayTime(vr, ++frame);
         auto pose = vrapi_GetPredictedTracking2(vr, time);
         auto head = ovrMatrix4f_CreateFromQuaternion(&pose.HeadPose.Pose.Orientation);
+        const bool firstPose = center;
         if (center) {
             Ray aim = Ray::forward(head);
             auto p = pose.HeadPose.Pose.Position;
@@ -275,6 +276,13 @@ struct Launcher {
         auto inverse = ovrMatrix4f_Transpose(&model);
         look = Ray::forward(inverse * head);
         double now = NowSeconds();
+        // A resting gaze on the seam between cards must not randomize the
+        // initial gamepad selection. Preserve the last card on a PS return.
+        if (firstPose && !dwell) {
+            source = Control::Keys;
+            headAnchor = look;
+            unlockAt = now + .25;
+        }
         if (source != Control::Gaze && now > unlockAt && look.moved(headAnchor, .11f))
             source = Control::Gaze;
         if (source == Control::Gaze)
