@@ -30,7 +30,11 @@ static void update(struct attitude *s, enum model model, uint32_t ticks, struct 
     }
     s->held = held;
     s->ticks = ticks;
-    if (dt > 0.05f) dt = 0;
+    if (dt > 0.05f) {
+        // A sensor discontinuity breaks evidence of sustained rest.
+        s->stationary = s->rest_energy = 0;
+        dt = 0;
+    }
 
     float *q = s->q;
     float x = q[0], y = q[1], z = q[2], w = q[3];
@@ -43,18 +47,24 @@ static void update(struct attitude *s, enum model model, uint32_t ticks, struct 
             s->bias[i] += (omega[i] - s->bias[i]) * dt / s->calibration_time;
     }
     for (int i = 0; i < 3; ++i) omega[i] -= s->bias[i];
-    // Slow adaptation after initial calibration. A residual bias as small
-    // as one raw count moves the ray several degrees per minute. Gate
-    // adaptation on sustained stillness, keeping ordinary aiming responsive.
-    if (gravity && dt > 0 && s->calibration_time >= 0.6f &&
-        norm2(omega) < 0.000025f) {  // about 0.29 deg/s
-        s->stationary += dt;
-        if (s->stationary > 0.75f) {
-            float blend = dt / (1.5f + dt);
-            for (int i = 0; i < 3; ++i) s->bias[i] += blend * omega[i];
+    // A single noisy sample can keep resetting the stillness timer
+    // when the residual bias is only a few gyro counts. Use 120 ms of
+    // smoothed energy for calibration only. Aiming always uses raw rates.
+    if (gravity && dt > 0 && s->calibration_time >= 0.6f) {
+        float speed2 = norm2(omega);
+        s->rest_energy += (speed2 - s->rest_energy) * dt / (0.12f + dt);
+        // Require about 0.33 deg/s RMS and veto excursions above 0.57 deg/s.
+        if (s->rest_energy < 0.000033f && speed2 < 0.0001f) {
+            s->stationary += dt;
+            if (s->stationary > 0.75f) {
+                float blend = dt / (1.5f + dt);
+                for (int i = 0; i < 3; ++i) s->bias[i] += blend * omega[i];
+            }
+        } else {
+            s->stationary = 0;
         }
     } else if (dt > 0 || !gravity) {
-        s->stationary = 0;
+        s->stationary = s->rest_energy = 0;
     }
     if (gravity) {
         for (int i = 0; i < 3; ++i) a[i] /= m;
