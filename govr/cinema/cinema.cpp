@@ -8,6 +8,9 @@
 #include "cadence.h"
 #include "point.h"
 #include "VrApi_Input.h"
+#ifdef CINEMA_THEATER
+#include "theater/theater.h"
+#endif
 
 namespace {
 const char* const labels[] = {"Mono", "Half SBS", "Full SBS", "Half top/bottom",
@@ -39,13 +42,19 @@ struct Cinema {
     ovrTextureSwapChain* video = nullptr;
     std::vector<std::string> names;
     ScreenParams screen;
-    jmethodID prepare, movieSize, attach, control, release, status;
+    jmethodID prepare, movieSize, attach, control, release, status, preparingDts, sonyPad;
     int selected = 0, width = 0, height = 0;
     bool resumed = false, center = true, loading = false;
     float yaw = 0;
     uint32_t previous = 0;
     Target target = Target::None;
-    bool tracked = false;
+    bool tracked = false, sony = false;
+#ifdef CINEMA_THEATER
+    bool room = true;
+#endif
+    int padDevice = -1;
+    Target padTarget = Target::None;
+    double padUntil = 0;
     long long frame = 0, reportRate = 0;
     int rate = 60;
     void applyRate() {
@@ -76,7 +85,7 @@ struct Cinema {
             text += row(Target::Film) + std::string("Next   •   ") + names[selected];
             text += row(Target::Play) + std::string("Play");
             text += row(Target::Format) + std::string("Format   •   ") + labels[format.choice];
-            panel.SetText(text + "\nAim and pull trigger");
+            panel.SetText(text + "\nAim and press A / Trigger");
             return;
         }
         for (int i = std::max(0, selected-1); i <= std::min((int)names.size()-1, selected+1); ++i)
@@ -95,6 +104,8 @@ struct Cinema {
         control = e->GetMethodID(cls, "controlMovie", "(I)V");
         release = e->GetMethodID(cls, "releaseMovie", "()V");
         status = e->GetMethodID(cls, "movieStatus", "()I");
+        preparingDts = e->GetMethodID(cls, "preparingDts", "()Z");
+        sonyPad = e->GetMethodID(cls, "sonyPad", "(I)Z");
         e->DeleteLocalRef(cls);
     }
 
@@ -149,7 +160,10 @@ struct Cinema {
         if (!vr) return;
         loading = java.Env->CallBooleanMethod(java.ActivityObject, prepare, selected);
         if (error() || !loading) { stop(); menu("Cannot open film"); return; }
-        panel.SetText("Opening film…");
+        const bool converting = java.Env->CallBooleanMethod(java.ActivityObject, preparingDts);
+        if (error()) { stop(); menu("Cannot open film"); return; }
+        panel.SetText(converting ? "Preparing DTS audio…\nCopying video and mixing to stereo\nBack or Vol − to cancel"
+                                 : "Opening film…");
     }
 
     void checkReady() {
@@ -159,8 +173,13 @@ struct Cinema {
         if (!dims) return;
         loading = false;
         if (e->GetArrayLength(dims) != 4) {
+            jint reason = 0;
+            if (e->GetArrayLength(dims) == 1) e->GetIntArrayRegion(dims, 0, 1, &reason);
             e->DeleteLocalRef(dims);
-            stop(); menu("Unsupported movie"); return;
+            stop();
+            menu(reason == 2 ? "DTS cache needs space" :
+                 reason == 1 ? "Cannot prepare DTS audio" : "Unsupported movie");
+            return;
         }
         jint size[4];
         e->GetIntArrayRegion(dims, 0, 4, size);
@@ -184,6 +203,11 @@ struct Cinema {
             return;
         int action = 0;
         switch (code) {
+#ifdef CINEMA_THEATER
+            case AKEYCODE_T: case AKEYCODE_BUTTON_Y:
+                room = !room;
+                return;
+#endif
             case AKEYCODE_BACK: case AKEYCODE_BUTTON_B: case AKEYCODE_ESCAPE:
                 if (video || loading) { stop(); menu(); } else ANativeActivity_finish(app->activity);
                 return;
@@ -216,6 +240,20 @@ struct Cinema {
         if (error()) { stop(); menu("Playback failed"); }
     }
 
+    void pad(AInputEvent* event) {
+        const int id = AInputEvent_getDeviceId(event);
+        if (id != padDevice) {
+            sony = java.Env->CallBooleanMethod(java.ActivityObject, sonyPad, id);
+            if (error()) sony = false;
+            padDevice = id;
+        }
+        if (!sony || video || loading) return;
+        auto axis = [&](int a) { return AMotionEvent_getAxisValue(event, a, 0); };
+        padTarget = pointSony(axis(AMOTION_EVENT_AXIS_RX), axis(AMOTION_EVENT_AXIS_RY),
+                              axis(AMOTION_EVENT_AXIS_RUDDER), axis(AMOTION_EVENT_AXIS_WHEEL));
+        padUntil = padTarget == Target::None ? 0 : NowSeconds()+1;
+    }
+
     void remote() {
         uint32_t down = 0;
         bool aiming = false;
@@ -237,6 +275,10 @@ struct Cinema {
             auto r = ovrMatrix4f_CreateFromQuaternion(&hand.HeadPose.Pose.Orientation);
             auto m = ovrMatrix4f_Multiply(&inv, &r);
             next = pointAtMenu(-m.M[0][2], -m.M[1][2], -m.M[2][2]);
+            aiming = true;
+        }
+        if (!aiming && !video && !loading && NowSeconds() < padUntil) {
+            next = padTarget;
             aiming = true;
         }
         if (aiming != tracked || target != next) {
@@ -275,6 +317,9 @@ struct Cinema {
 
     void leave() {
         if (vr) {
+            if (loading) stop();
+            padUntil = 0;
+            padDevice = -1;
             if (video) {
                 java.Env->CallVoidMethod(java.ActivityObject, control, 1);
                 error();
@@ -313,6 +358,11 @@ struct Cinema {
         const ovrLayerHeader2* layers[] = {&black.Header, nullptr, nullptr};
         int count = 1;
         const Layout layout = format.current();
+#ifdef CINEMA_THEATER
+        // Keep the film and HUD on their original compositor layers. The
+        // room replaces only the black background of a flat movie or menu.
+        if (room && (!video || layout < Sphere)) theater::project(black, pose, yaw, time);
+#endif
         if (video && layout >= Sphere) {
             sphere = BuildEquirectLayer(video, yaw, layout == Sphere ? 1 : layout == SphereTb ? 2 : 4);
             layers[count++] = &sphere.Header;
@@ -337,21 +387,28 @@ int32_t input(android_app* a, AInputEvent* event) {
     if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_KEY) {
         const auto code = AKeyEvent_getKeyCode(event);
         if (code == AKEYCODE_VOLUME_UP || code == AKEYCODE_VOLUME_DOWN) {
-            if (c.video || c.loading || c.names.empty()) return 0;
+            if (c.video || c.names.empty()) return 0;
             if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_UP &&
                 !(AKeyEvent_getFlags(event) & AKEY_EVENT_FLAG_CANCELED)) {
                 const auto held = AKeyEvent_getEventTime(event) - AKeyEvent_getDownTime(event);
-                if (code == AKEYCODE_VOLUME_UP) c.key(AKEYCODE_ENTER);
+                if (c.loading && code == AKEYCODE_VOLUME_DOWN) c.key(AKEYCODE_BACK);
+                else if (code == AKEYCODE_VOLUME_UP) c.key(AKEYCODE_ENTER);
                 else c.key(held >= 450000000 ? AKEYCODE_DPAD_RIGHT : AKEYCODE_DPAD_DOWN);
             }
             return 1;
         }
-        if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN && !AKeyEvent_getRepeatCount(event))
-            c.key(code);
+        if (AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_DOWN && !AKeyEvent_getRepeatCount(event)) {
+            if (code == AKEYCODE_BUTTON_A && !c.video && !c.loading &&
+                AInputEvent_getDeviceId(event) == c.padDevice && NowSeconds() < c.padUntil) {
+                c.key(c.padTarget == Target::Film ? AKEYCODE_DPAD_DOWN :
+                      c.padTarget == Target::Format ? AKEYCODE_M : AKEYCODE_BUTTON_A);
+            } else c.key(code);
+        }
         return 1;
     }
     if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_MOTION &&
         (AInputEvent_getSource(event) & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK) {
+        c.pad(event);
         int x = (int)AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HAT_X, 0);
         int y = (int)AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HAT_Y, 0);
         if (x && x != c.previousX) c.key(x < 0 ? AKEYCODE_DPAD_LEFT : AKEYCODE_DPAD_RIGHT);
@@ -371,11 +428,16 @@ void android_main(android_app* app) {
     c.java.ActivityObject = app->activity->clazz;
     auto init = vrapi_DefaultInitParms(&c.java);
     bool initialized = vrapi_Initialize(&init) == VRAPI_INITIALIZE_SUCCESS;
+    // Leave Android gamepad keys and motion on the NativeActivity queue.
+    if (initialized) vrapi_SetPropertyInt(&c.java, VRAPI_EAT_NATIVE_GAMEPAD_EVENTS, 0);
     if (!initialized || !c.egl.Create()) {
         LOGE("Cinema initialization failed");
         ANativeActivity_finish(app->activity);
     } else {
         c.init();
+#ifdef CINEMA_THEATER
+        theater::init(c.egl.display);
+#endif
         app->userData = &c;
         app->onInputEvent = input;
         app->onAppCmd = [](android_app* a, int32_t cmd) {
@@ -403,6 +465,9 @@ void android_main(android_app* app) {
     if (c.panel.chain) vrapi_DestroyTextureSwapChain(c.panel.chain);
     if (c.panel.buffer) c.java.Env->DeleteGlobalRef(c.panel.buffer);
     if (c.panel.activityClass) c.java.Env->DeleteGlobalRef(c.panel.activityClass);
+#ifdef CINEMA_THEATER
+    if (app->userData) theater::shutdown();
+#endif
     c.egl.Destroy();
     if (initialized) vrapi_Shutdown();
     c.java.Vm->DetachCurrentThread();
