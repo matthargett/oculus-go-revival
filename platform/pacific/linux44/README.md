@@ -70,12 +70,13 @@ select the experimental 90 Hz definition. The test target is 60/72 Hz.
 ```sh
 sh test-pacific-panel.sh "$SRC"
 sh test-pacific-io.sh "$SRC"
+sh test-pacific-rgb.sh "$SRC"
 ```
 
 These host tests exercise real C functions with stub GPIO and DSI calls.
 Verify both rails and backlight pulses on hardware before enabling the panel.
-The optional per-channel color selection in Oculus's 3.18 MDP layer
-buffer is still missing from the donor compositor path.
+The Pacific path also handles the 3.18 per-channel RGB selector in
+the existing buffer word. Test real compositing and scanout separately.
 
 ## Power and peripherals
 

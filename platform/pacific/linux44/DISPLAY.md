@@ -27,7 +27,17 @@ Run `sh test-pacific-panel.sh KERNEL` for the pulse arithmetic and `sh test-paci
 
 Run `python3 audit-pacific-uapi.py GO_318 KERNEL NDK_TOOLCHAIN/bin/clang`. For the original 3.18 and Marlin 4.4 trees all 107 graphics ioctl encodings examined matched on both Android API 24 arm64 and armv7 targets. These comprise 46 MSMFB, 49 KGSL and 12 ION encodings. Of 163 named structs examined, `mdp_destination_scaler_data` grew from 24 to 40 bytes. Neither board DT advertised `qcom,mdss-has-dest-scaler`. Two reserved-array offsets moved. Matching ioctl numbers are insufficient to confirm runtime behavior.
 
-An open Oculus-specific difference is the optional `mdp_layer_buffer.color_type` byte at the start of the reserved word. Original code in `mdss_mdp_layer.c`, `mdss_mdp_pipe.c` and `mdss_mdp_ctl.c` filters single-channel source unpacking and blends without replacing the background channels. The donor treats that word as reserved. Establish whether the Go userland sets this byte before assuming display compatibility.
+The Pacific driver recognizes the 3.18 `mdp_layer_buffer.color_type`
+at byte 76 of the existing buffer. On this little-endian board it accepts
+only 1, 2 or 3 in the reserved 32-bit word. This requires the upper bytes
+to be zero. Non-Pacific panels, YUV, shorter unpack formats and other
+values retain ordinary blending. The driver clears the selection on
+overlay reuse and reprograms the pipe when the channel changes.
+
+Run `sh test-pacific-rgb.sh KERNEL` for unpack patterns, constant alpha,
+input rejection and validation cache transitions. This does not change
+the shared UAPI or grow the pipe structure. The compositor's actual
+use of this feature remains unverified.
 
 ## Isolated boot diagnostics
 
