@@ -45,6 +45,12 @@ insert("""case XR_REFERENCE_SPACE_TYPE_STAGE:
             if (!pacificTravel()) { *out = sp->offset; return true; }
             [[fallthrough]];
         case XR_REFERENCE_SPACE_TYPE_LOCAL: {""")
+# Keep each action's localized name to enforce uniqueness.
+insert('char name[XR_MAX_ACTION_NAME_SIZE];', '''char name[XR_MAX_ACTION_NAME_SIZE];
+    char localized[XR_MAX_LOCALIZED_ACTION_NAME_SIZE];''')
+insert('copyStr(a->name, sizeof(a->name), ci->actionName);',
+       '''copyStr(a->name, sizeof(a->name), ci->actionName);
+    copyStr(a->localized, sizeof(a->localized), ci->localizedActionName);''')
 # Preserve signed enum values for callers with newer headers. Named
 # values still use the pinned header's reflection tables.
 insert('#include <stdlib.h>', '#include <stdlib.h>\n#include <stdio.h>')

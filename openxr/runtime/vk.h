@@ -30,6 +30,7 @@ bool select(bool vulkan);
 void reset();
 bool extensions(bool device, char (&names)[4096]);
 bool start(const XrGraphicsBindingVulkanKHR &b, EGLDisplay &display, EGLContext &context);
+bool bindContext();
 void stop();
 bool supportsMutable();
 bool setup(Chain &chain, ovrTextureSwapChain *textures, uint32_t w, uint32_t h, bool mutableFormat);
