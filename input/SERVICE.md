@@ -52,6 +52,24 @@ mode or another app that writes to the same controller at the same time.
   registration, and focus checks sample WindowManager rather than
   atomically routing input. Keep this off for ordinary gamepad use.
 
+## Latency and pointer diagnostics
+
+The service feeds every valid full report to the orientation filter. It
+publishes the latest changed analog axes every 6 ms, or immediately on
+any button or D-pad change. Touch motion and window checks run in a
+separate process. If its queue fills, the service removes that mouse
+until the controller reconnects so a dropped release cannot leave a click
+held. The gamepad continues to work.
+
+After two seconds, another ten seconds and then once a minute, the log
+summarizes valid HID reports and virtual gamepad frames. Try turning the
+controller during one interval. `pose=absent` means the pad is sending
+compact reports. For `pose=full`, `gyro_peak_dps` estimates the highest
+angular speed on a single axis and `quat_span` gives the largest change
+in any published quaternion component. A high gyro peak with near-zero
+span suggests that rotation is failing to reach the virtual axes. The
+summary cannot confirm that a particular app consumes those axes.
+
 ## Optional Magisk boot service
 
 Only use this after a successful foreground test. Install on a development

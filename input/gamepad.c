@@ -43,6 +43,19 @@ static void update(struct attitude *s, enum model model, uint32_t ticks, struct 
             s->bias[i] += (omega[i] - s->bias[i]) * dt / s->calibration_time;
     }
     for (int i = 0; i < 3; ++i) omega[i] -= s->bias[i];
+    // Slow adaptation after initial calibration. A residual bias as small
+    // as one raw count moves the ray several degrees per minute. Gate
+    // adaptation on sustained stillness, keeping ordinary aiming responsive.
+    if (gravity && dt > 0 && s->calibration_time >= 0.6f &&
+        norm2(omega) < 0.000025f) {  // about 0.29 deg/s
+        s->stationary += dt;
+        if (s->stationary > 0.75f) {
+            float blend = dt / (1.5f + dt);
+            for (int i = 0; i < 3; ++i) s->bias[i] += blend * omega[i];
+        }
+    } else if (dt > 0 || !gravity) {
+        s->stationary = 0;
+    }
     if (gravity) {
         for (int i = 0; i < 3; ++i) a[i] /= m;
         // Transform initial up into today's controller frame via inverse(q).

@@ -15,7 +15,7 @@ enum pad_axis {
 // Zero-initialize before first report. Quaternion maps controller axes to
 // the user's neutral space (+X right, +Y up, -Z forward).
 struct attitude {
-    float q[4], bias[3], up[3], calibration_time;
+    float q[4], bias[3], up[3], calibration_time, stationary;
     uint32_t ticks;
     bool initialized, held;
 };
