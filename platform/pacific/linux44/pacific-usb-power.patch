@@ -1,0 +1,185 @@
+--- a/arch/arm/boot/dts/qcom/oculus-pacific.dtsi
++++ b/arch/arm/boot/dts/qcom/oculus-pacific.dtsi
+@@ -236,6 +236,11 @@
+ 		qcom,master-en = <1>;	/* Enable GPIO */
+ 		status = "okay";
+ 	};
++};
++
++/* The CDP include already routes extcon to pmi8994_charger. */
++&usb3 {
++	/delete-property/ qcom,check-for-float;
+ };
+
+ &qusb_phy0 {
+--- a/drivers/power/supply/qcom/qpnp-smbcharger.c
++++ b/drivers/power/supply/qcom/qpnp-smbcharger.c
+@@ -1844,6 +1844,10 @@
+ 	int i;
+ 	u8 dc_cur_val;
+
++	/* A ceiling, never an initial vote that can raise the input limit. */
++	if (IS_ENABLED(CONFIG_PACIFIC_BOARD))
++		current_ma = min(current_ma, 2000);
++
+ 	i = find_smaller_in_array(chip->tables.dc_ilim_ma_table,
+ 			current_ma, chip->tables.dc_ilim_ma_len);
+
+@@ -2062,6 +2066,9 @@
+ {
+ 	int rc = 0;
+ 	enum power_supply_type type;
++
++	if (IS_ENABLED(CONFIG_PACIFIC_BOARD))
++		current_ma = min(current_ma, 2000);
+
+ 	/*
+ 	 * if the battery is not present, do not allow the usb ICL to lower in
+@@ -2200,7 +2207,9 @@
+ 			}
+ 			chip->usb_max_current_ma = 900;
+ 		}
++#ifdef CONFIG_HTC_BATT
+ 		g_is_charger_ability_detected = true;
++#endif
+ 		break;
+ 	case POWER_SUPPLY_TYPE_USB_CDP:
+ #ifdef CONFIG_HTC_BATT
+@@ -2215,7 +2224,9 @@
+ 			if (rc < 0)
+ 				pr_err("Couldn't set override rc = %d\n", rc);
+ 		}
++#ifdef CONFIG_HTC_BATT
+ 		g_is_charger_ability_detected = true;
++#endif
+ 		/* fall through */
+ 	default:
+ 		rc = smbchg_set_high_usb_chg_current(chip, current_ma);
+@@ -2874,8 +2885,10 @@
+ 	int previous_aicl_ma, total_current_ma, aicl_ma;
+ 	bool in_progress;
+
++#ifdef CONFIG_HTC_BATT
+ 	if (!g_is_aicl_enabled)
+ 		goto skip_aicl_checked;
++#endif
+
+ 	/* do a check to see if the aicl is stable */
+ 	previous_aicl_ma = smbchg_get_aicl_level_ma(chip);
+@@ -2891,7 +2904,9 @@
+ 		goto recheck;
+ 	}
+
++#ifdef CONFIG_HTC_BATT
+ skip_aicl_checked:
++#endif
+ 	mutex_lock(&chip->parallel.lock);
+ 	in_progress = (chip->parallel.current_max_ma != 0);
+ 	if (smbchg_is_parallel_usb_ok(chip, &total_current_ma)) {
+@@ -6663,6 +6678,10 @@
+ {
+ 	int rc = 0;
+ 	int target_icl_vote_ma;
++
++	if (IS_ENABLED(CONFIG_PACIFIC_BOARD) &&
++	    val != POWER_SUPPLY_DP_DM_ICL_DOWN && val != POWER_SUPPLY_DP_DM_ICL_UP)
++		return -EOPNOTSUPP;
+
+ 	switch (val) {
+ 	case POWER_SUPPLY_DP_DM_PREPARE:
+@@ -6802,7 +6821,8 @@
+ 	if (chip->usb_supply_type == POWER_SUPPLY_TYPE_USB) {
+ 		if (current_ma == -ETIMEDOUT) {
+ 			/* float charger */
+-			current_ma = CURRENT_1500_MA;
++			current_ma = IS_ENABLED(CONFIG_PACIFIC_BOARD) ?
++				CURRENT_500_MA : CURRENT_1500_MA;
+ 			pr_smb(PR_MISC,
+ 				"Update usb_type to FLOAT current=%dmA\n",
+ 								current_ma);
+@@ -6816,7 +6836,7 @@
+ 			current_ma = chip->typec_current_ma;
+ 		}
+ 		pr_smb(PR_MISC, "from USB current_ma = %d\n", current_ma);
+-		vote(chip->usb_icl_votable, PSY_ICL_VOTER, true, current_ma);
++		return vote(chip->usb_icl_votable, PSY_ICL_VOTER, true, current_ma);
+ 	}
+
+ 	return 0;
+@@ -6873,7 +6893,7 @@
+ 		break;
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+ 	case POWER_SUPPLY_PROP_SDP_CURRENT_MAX:
+-		smbchg_set_sdp_current(chip, val->intval);
++		return smbchg_set_sdp_current(chip, val->intval);
+ 	default:
+ 		return -EINVAL;
+ 	}
+@@ -7047,6 +7067,8 @@
+ 			update_typec_otg_status(chip, val->intval, false);
+ 		break;
+ 	case POWER_SUPPLY_PROP_ALLOW_HVDCP3:
++		if (IS_ENABLED(CONFIG_PACIFIC_BOARD) && val->intval)
++			return -EOPNOTSUPP;
+ 		if (chip->allow_hvdcp3_detection != val->intval) {
+ 			chip->allow_hvdcp3_detection = !!val->intval;
+ 			power_supply_changed(chip->batt_psy);
+@@ -8395,6 +8417,8 @@
+ #define DC_AICL_CFG2 0xF4
+ #define DC_USB_AICL_THRESHOLD_5V BIT(0)
+ #endif /* CONFIG_HTC_BATT */
++#define PACIFIC_OTG_ICFG		0xf3
++#define PACIFIC_OTG_600_MA		0x01
+ static int smbchg_hw_init(struct smbchg_chip *chip)
+ {
+ 	int rc, i;
+@@ -8436,6 +8460,19 @@
+ 					rc);
+ 			return rc;
+ 		}
++	}
++
++	if (IS_ENABLED(CONFIG_PACIFIC_BOARD)) {
++		u32 limit_ma;
++
++		if (!chip->otg_base || of_property_read_u32(chip->dev->of_node,
++				"qcom,otg-current-limit", &limit_ma) || limit_ma != 600)
++			return -EINVAL;
++		rc = smbchg_sec_masked_write(chip,
++				chip->otg_base + PACIFIC_OTG_ICFG,
++				SMB_MASK(1, 0), PACIFIC_OTG_600_MA);
++		if (rc)
++			return rc;
+ 	}
+
+ 	if (chip->aicl_rerun_period_s > 0) {
+@@ -9660,11 +9697,19 @@
+ 	}
+
+ 	pmic_rev_id = get_revid_data(revid_dev_node);
++	of_node_put(revid_dev_node);
+ 	if (IS_ERR(pmic_rev_id)) {
+-		rc = PTR_ERR(revid_dev_node);
++		rc = PTR_ERR(pmic_rev_id);
+ 		if (rc != -EPROBE_DEFER)
+ 			pr_err("Unable to get pmic_revid rc=%d\n", rc);
+ 		return rc;
++	}
++
++	if (IS_ENABLED(CONFIG_PACIFIC_BOARD)) {
++		/* The pmi8994_charger DTS label is shared with PMI8996. */
++		if (pmic_rev_id->pmic_subtype != PMI8996)
++			return -ENODEV;
++		chip->hvdcp_not_supported = true;
+ 	}
+
+ 	switch (pmic_rev_id->pmic_subtype) {
+@@ -10801,7 +10846,7 @@
+ 			goto out;
+ 		}
+ 	}
+-	chip->allow_hvdcp3_detection = true;
++	chip->allow_hvdcp3_detection = !IS_ENABLED(CONFIG_PACIFIC_BOARD);
+
+ 	if (chip->cfg_chg_led_support &&
+ 			chip->schg_version == QPNP_SCHG_LITE) {
