@@ -8,6 +8,9 @@
 #include "cadence.h"
 #include "point.h"
 #include "VrApi_Input.h"
+#ifdef CINEMA_THEATER
+#include "theater/theater.h"
+#endif
 
 namespace {
 const char* const labels[] = {"Mono", "Half SBS", "Full SBS", "Half top/bottom",
@@ -46,6 +49,9 @@ struct Cinema {
     uint32_t previous = 0;
     Target target = Target::None;
     bool tracked = false, sony = false;
+#ifdef CINEMA_THEATER
+    bool room = true;
+#endif
     int padDevice = -1;
     Target padTarget = Target::None;
     double padUntil = 0;
@@ -197,6 +203,11 @@ struct Cinema {
             return;
         int action = 0;
         switch (code) {
+#ifdef CINEMA_THEATER
+            case AKEYCODE_T: case AKEYCODE_BUTTON_Y:
+                room = !room;
+                return;
+#endif
             case AKEYCODE_BACK: case AKEYCODE_BUTTON_B: case AKEYCODE_ESCAPE:
                 if (video || loading) { stop(); menu(); } else ANativeActivity_finish(app->activity);
                 return;
@@ -347,6 +358,11 @@ struct Cinema {
         const ovrLayerHeader2* layers[] = {&black.Header, nullptr, nullptr};
         int count = 1;
         const Layout layout = format.current();
+#ifdef CINEMA_THEATER
+        // Keep the film and HUD on their original compositor layers. The
+        // room replaces only the black background of a flat movie or menu.
+        if (room && (!video || layout < Sphere)) theater::project(black, pose, yaw, time);
+#endif
         if (video && layout >= Sphere) {
             sphere = BuildEquirectLayer(video, yaw, layout == Sphere ? 1 : layout == SphereTb ? 2 : 4);
             layers[count++] = &sphere.Header;
@@ -419,6 +435,9 @@ void android_main(android_app* app) {
         ANativeActivity_finish(app->activity);
     } else {
         c.init();
+#ifdef CINEMA_THEATER
+        theater::init(c.egl.display);
+#endif
         app->userData = &c;
         app->onInputEvent = input;
         app->onAppCmd = [](android_app* a, int32_t cmd) {
@@ -446,6 +465,9 @@ void android_main(android_app* app) {
     if (c.panel.chain) vrapi_DestroyTextureSwapChain(c.panel.chain);
     if (c.panel.buffer) c.java.Env->DeleteGlobalRef(c.panel.buffer);
     if (c.panel.activityClass) c.java.Env->DeleteGlobalRef(c.panel.activityClass);
+#ifdef CINEMA_THEATER
+    if (app->userData) theater::shutdown();
+#endif
     c.egl.Destroy();
     if (initialized) vrapi_Shutdown();
     c.java.Vm->DetachCurrentThread();
