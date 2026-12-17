@@ -100,12 +100,98 @@ void orb(vec3 o,vec3 d,vec3 pos,float rad,inout vec4 hit,inout float id) {
     }
 }
 
-float contact(vec3 p, vec3 c, float radius) {
-    vec3 v = c-p;
-    vec3 s = v-sun*max(0.,dot(v,sun));
-    return min(.80,radius*radius*.75/dot(v,v))
-         + .42*(1.-smoothstep(radius*.8,radius*1.7,length(s)));
+const mat2 tilt=mat2(.94,.342,-.342,.94);
+// Two distant disks. Keep these directions in tracking space for both eyes.
+const vec3 blue = vec3(.6772,.6791,-.2831);
+const vec3 amber = vec3(1.75,.60,.185);
+const vec3 ice = vec3(.14,.64,1.83);
+
+// Project a tilted box onto the plane perpendicular to the light. Its six
+// silhouette edges are the supports normal to cross(light, local axis).
+float boxShadow(vec3 v, vec3 l, mat2 spinXZ, float b) {
+    vec2 x = spinXZ*v.xz;
+    vec2 y = spinXZ*l.xz;
+    vec3 p = vec3(tilt*vec2(x.x,v.y),x.y);
+    vec3 d = vec3(tilt*vec2(y.x,l.y),y.y);
+    vec3 dist = abs(cross(p,d))-b*(abs(d.yzx)+abs(d.zxy));
+    vec3 edge = dist*inversesqrt(max(vec3(.0001),1.-d*d));
+    float z = dot(v,l);
+    float pen = .012+.095*max(0.,z-b);
+    return smoothstep(.0,b,z)*(1.-smoothstep(-pen,pen,max(edge.x,max(edge.y,edge.z))));
 }
+
+// Clip the ray to the four faces. Expanded and contracted half-spaces
+// approximate the area of the light visible across the penumbra.
+float pyramidShadow(vec3 v, vec3 l, mat2 spinXZ, float size) {
+    vec2 x = spinXZ*v.xz;
+    vec2 y = spinXZ*l.xz;
+    vec3 nx = vec3(0.,.82158,-.82158);
+    vec3 nz = vec3(.94868,-.47434,-.47434);
+    vec3 den = nx*y.x+nz*y.y+vec3(.31623*l.y);
+    vec3 num = nx*x.x+nz*x.y+vec3(size+.31623*v.y);
+    vec3 t = num*sign(den)/max(abs(den),vec3(.0001));
+    vec3 lo = mix(t,vec3(-40.),greaterThanEqual(den,vec3(0.)));
+    vec3 hi = mix(t,vec3(40.),lessThan(den,vec3(0.)));
+    float nearHit = max(max(0.,(v.y-size)/l.y),max(lo.x,max(lo.y,lo.z)));
+    float farHit = min(hi.x,min(hi.y,hi.z));
+    float pen = .026+.20*nearHit;
+    return smoothstep(-pen,pen,farHit-nearHit);
+}
+
+// Integral of a directional shadow volume along a finite camera ray.
+// Project out the light axis, solve the cylinder chord and clip it to
+// [camera, surface] and the caster's rear half-space. Round proxies keep
+// the fog evaluation inexpensive. Surface shadows use the actual solids.
+float chord(vec3 v, vec3 rd, vec3 l, float endT, float radius) {
+    float k = dot(rd,l);
+    float z = dot(v,l);
+    vec3 perpendicular = rd-l*k;
+    float a = max(.0001,1.-k*k);
+    float mid = dot(v,perpendicular)/a;
+    vec3 closest = v-z*l-mid*perpendicular;
+    float halfT = sqrt(max(0.,(radius*radius-dot(closest,closest))/a));
+    float cap = z/(k<0. ? min(-.0001,k) : max(.0001,k));
+    float lo = max(0.,mid-halfT);
+    float hi = min(endT,mid+halfT);
+    if (k<0.) lo=max(lo,cap);
+    else hi=min(hi,cap);
+    return max(0.,hi-lo);
+}
+float ballShadow(vec3 v, vec3 l, float radius) {
+    float t=dot(v,l);
+    float pen=.018+.077*max(t,0.);
+    return step(0.,t)*(1.-smoothstep(radius-pen,radius+pen,length(v-l*t)));
+}
+
+// Return diffuse, specular and in-scattered light separately so the
+// material model can tint them differently. Two calls with constant
+// directions avoid dynamic indexing and an expensive loop on A530.
+vec3 beam(vec3 l, vec3 ro, vec3 rd, vec3 r, float endT,
+          vec3 surface, vec3 normal, float material,
+          vec3 c0, vec3 c1, vec3 c2, vec3 c3, vec3 o0, vec3 o1, vec3 o2,
+          mat2 a, mat2 b) {
+    float occ = 0.;
+    if (surface.z > -7. && surface.z < 1. && abs(surface.x)<5.) {
+        float s0=boxShadow(c0-surface,l,a,.405);
+        float s1=pyramidShadow(c1-surface,l,b,.278);
+        float s2=boxShadow(c2-surface,l,b,.25);
+        float s3=pyramidShadow(c3-surface,l,a,.22);
+        // The two pyramids are convex. A front-lit face cannot
+        // shadow itself, even when the ray grazes an edge.
+        if (material==2. && surface.x>0.) s1=0.;
+        if (material==2. && surface.x<0.) s3=0.;
+        occ=max(max(s0,s1),max(s2,s3));
+        occ=max(occ,max(ballShadow(o0-surface,l,.145),
+                  max(ballShadow(o1-surface,l,.101),ballShadow(o2-surface,l,.173))));
+    }
+    float spec = max(0.,dot(r,l));
+    float lost=chord(c0-ro,rd,l,endT,.49)+chord(c1-ro,rd,l,endT,.43)
+              +chord(c2-ro,rd,l,endT,.31)+chord(c3-ro,rd,l,endT,.34);
+    float phase=.54+1.8*pow(max(0.,dot(rd,l)),4.);
+    return vec3(max(0.,dot(normal,l))*(1.-occ),pow(spec,70.)*1.9,
+                phase*max(0.,endT-1.7*lost));
+}
+
 vec4 shade(vec2 uv, int view) {
     vec2 q = 2.0*uv-1.0;
     q *= opts.y+(1.-opts.y)*abs(q);
@@ -126,56 +212,66 @@ vec4 shade(vec2 uv, int view) {
     if (overlaps(ro,rd,c2,.44)) cube(ro,rd,c2,b,.25,hit,id);
     if (overlaps(ro,rd,c3,.71)) prismHit(ro,rd,c3,a,.22,hit,id);
 
-    orb(ro,rd,vec3(.47*anim.x,.64+.19*anim.y,-2.95+.30*anim.y),.145,hit,id);
-    orb(ro,rd,vec3(-1.31+.21*anim.z,.35+.23*anim.w,-2.76),.101,hit,id);
-    orb(ro,rd,vec3(1.37-.19*anim.x,.83+.15*anim.y,-3.18),.173,hit,id);
-    vec3 n = hit.xyz, p = ro + rd*hit.w;
+    vec3 o0=vec3(.47*anim.x,.64+.19*anim.y,-2.95+.30*anim.y);
+    vec3 o1=vec3(-1.31+.21*anim.z,.35+.23*anim.w,-2.76);
+    vec3 o2=vec3(1.37-.19*anim.x,.83+.15*anim.y,-3.18);
+    orb(ro,rd,o0,.145,hit,id);
+    orb(ro,rd,o1,.101,hit,id);
+    orb(ro,rd,o2,.173,hit,id);
+    vec3 n = hit.xyz, p = ro+rd*hit.w;
     vec3 r = reflect(rd,n);
-    float light = max(0.,dot(n,sun));
     float rim = pow(max(0.,1.+dot(rd,n)),4.);
-    // Evaluate the pavilion lighting once, even on a GPU that flattens
-    // material branches. On distant floor rays blend into the horizon.
     vec3 env = room((id==0. && hit.w>10.) ? rd : r);
-    vec3 col;
-    if (id==0. && hit.w>=24.) {
-        col = env;
-    } else if (id==0.) {
-        float fade = 1.0-smoothstep(7.,24.,hit.w);
-        float shade = contact(p,c0,.52)+contact(p,c1,.54)+contact(p,c2,.34)+contact(p,c3,.44);
-        col = tile(p,fade)*max(.12,1.-shade);
-        col += .15*jade/(.3+dot(p-c1,p-c1))+.11*gold/(.3+dot(p-c0,p-c0));
-        col *= vec3(.51,.63,.84)+.76*gold/(1.+.23*dot(p.xz-c0.xz,p.xz-c0.xz));
-        col = mix(env,col+.29*rim*env,fade);
-    } else if (id==1.) {
-        vec3 refl = env;
-        if (r.y<-.01) refl = tile(p+r*((ground-p.y)/r.y), smoothstep(.05,.22,-r.y));
-        vec4 other = vec4(0,0,0,40);
+
+    // Reuse the lighting evaluation for the reflected receiver. A ray
+    // that misses the sculpture continues into the pavilion.
+    vec3 surface = p;
+    vec3 normal = n;
+    float material = id;
+    if (id==1.) {
+        float floorT = r.y<-.01 ? (ground-p.y)/r.y : 40.;
+        vec4 other = vec4(0.,1.,0.,min(floorT,24.));
         float mat = 0.;
         if (overlaps(p,r,c1,.89)) prismHit(p,r,c1,b,.278,other,mat);
-        if (mat>0.) refl = jade*(.26+.9*max(0.,dot(other.xyz,sun)));
-        float bevel = max(0.,1.-abs(n.y));
-        col = mix(vec3(1.,.47,.12),vec3(1.,.92,.72),.23+rim*.62)
-            * (.032+refl*1.54+.13*light+.065*bevel);
-        col += .27*gold*max(0.,p.y+.62);
+        if (overlaps(p,r,c3,.71)) prismHit(p,r,c3,a,.22,other,mat);
+        surface = p+r*other.w;
+        normal = other.xyz;
+        material = mat;
+    }
+    float endT = min(hit.w,5.5);
+    vec3 key = beam(sun,ro,rd,r,endT,surface,normal,material,c0,c1,c2,c3,o0,o1,o2,a,b);
+    vec3 fill = beam(blue,ro,rd,r,endT,surface,normal,material,c0,c1,c2,c3,o0,o1,o2,a,b);
+    vec3 radiance = vec3(.10,.128,.175)+amber*key.x+ice*fill.x;
+    vec3 specular = amber*key.y+ice*fill.y;
+    vec3 scatter = amber*key.z+ice*fill.z;
+    vec3 col;
+    if (id==0. && hit.w>=24.) {
+        col=env;
+    } else if (id==0.) {
+        float fade=1.-smoothstep(7.,24.,hit.w);
+        float occlusion=1.-.17/(.24+dot(p-c0,p-c0))-.155/(.23+dot(p-c1,p-c1));
+        col=tile(p,fade)*radiance*max(.26,occlusion);
+        col=mix(env,col+.29*rim*env,fade);
+    } else if (id==1.) {
+        vec3 refl=env;
+        if (r.y<-.01) refl=mix(env,tile(surface,1.)*radiance,smoothstep(.05,.22,-r.y));
+        if (material==2.) refl=jade*radiance;
+        float bevel=max(0.,1.-abs(n.y));
+        col=mix(vec3(1.,.62,.28),vec3(1.,.95,.84),.29+rim*.61)
+            *(.034+refl*1.5+.065*bevel);
+        col+=.18*gold*max(0.,p.y+.62);
     } else if (id==2.) {
         vec3 center=p.x>0.?c1:c3;
         float size=p.x>0.?.278:.22;
         float h=(p.y-center.y)/size;
-        // A narrow gold inlay around sea-green porcelain. A pair of
-        // local area lights produces a moving, glossy highlight.
-        vec3 point = vec3(-.35,.15,-1.4)-p;
-        float fill = max(0.,dot(n,normalize(point)))/(1.+dot(point,point));
-        float ridge = min(abs(h+.64),abs(h+.46)*2.);
-        vec3 glaze = mix(vec3(.005,.038,.08),vec3(.05,1.25,1.03),smoothstep(-1.,2.85,h));
-        col = glaze*(.39+.89*light+fill*2.1);
-        col += vec3(.085,.35,.53)*max(0.,n.x)*.7;
-        col += .08*env+vec3(.39*rim);
-        col += gold*1.3*(1.-smoothstep(.02,.07,ridge));
-        col += vec3(1.,.92,.72)*.82*pow(max(0.,dot(r,normalize(point))),34.);
+        float ridge=min(abs(h+.64),abs(h+.46)*2.);
+        vec3 glaze=mix(vec3(.008,.041,.09),vec3(.08,1.42,1.14),smoothstep(-1.,2.85,h));
+        col=glaze*(radiance+.20)+.105*env+vec3(.39*rim);
+        col+=gold*1.3*(1.-smoothstep(.02,.07,ridge));
     } else {
-        col = vec3(.08,.21,.33)*(.15+.68*light)+env*.44+gold*rim;
-        col += gold*1.85*(1.-smoothstep(.02,.115,abs(n.y)));
+        col=vec3(.08,.21,.33)*radiance+env*.44+gold*rim;
+        col+=gold*1.85*(1.-smoothstep(.02,.115,abs(n.y)));
     }
-    col += vec3(1.,.86,.64)*1.8*pow(max(0.,dot(r,sun)),80.);
+    col=(col+specular)*exp(-.038*endT)+.020*scatter;
     return vec4(sqrt(col/(1.+col)),min(1.,hit.w*.1));
 }

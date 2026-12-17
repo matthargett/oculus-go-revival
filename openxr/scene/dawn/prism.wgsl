@@ -121,11 +121,96 @@ fn orb(o:vec3f,d:vec3f,pos:vec3f,rad:f32,hit:Hit) -> Hit {
     }
     return hit;
 }
-fn contact(p:vec3f,c:vec3f,radius:f32) -> f32 {
-    let v=c-p;
-    let s=v-sun*max(0.,dot(v,sun));
-    return min(.80,radius*radius*.75/dot(v,v))+.42*(1.-smoothstep(radius*.8,radius*1.7,length(s)));
+// Two distant disks. Keep these directions in tracking space for both eyes.
+const blue:vec3f = vec3f(.6772,.6791,-.2831);
+const amber:vec3f = vec3f(1.75,.60,.185);
+const ice:vec3f = vec3f(.14,.64,1.83);
+
+// Project a tilted box onto the plane perpendicular to the light. Its six
+// silhouette edges are the supports normal to cross(light, local axis).
+fn boxShadow(v:vec3f, l:vec3f, spinXZ:mat2x2f, b:f32) -> f32 {
+    let x:vec2f=spinXZ*v.xz;
+    let y:vec2f=spinXZ*l.xz;
+    let p:vec3f=vec3f(tilt*vec2f(x.x,v.y),x.y);
+    let d:vec3f=vec3f(tilt*vec2f(y.x,l.y),y.y);
+    let dist:vec3f=abs(cross(p,d))-b*(abs(d.yzx)+abs(d.zxy));
+    let edge:vec3f=dist*inverseSqrt(max(vec3f(.0001),1.-d*d));
+    let z:f32=dot(v,l);
+    let pen:f32=.012+.095*max(0.,z-b);
+    return smoothstep(.0,b,z)*(1.-smoothstep(-pen,pen,max(edge.x,max(edge.y,edge.z))));
 }
+
+// Clip the ray to the four faces. Expanded and contracted half-spaces
+// approximate the area of the light visible across the penumbra.
+fn pyramidShadow(v:vec3f, l:vec3f, spinXZ:mat2x2f, size:f32) -> f32 {
+    let x:vec2f=spinXZ*v.xz;
+    let y:vec2f=spinXZ*l.xz;
+    let nx:vec3f=vec3f(0.,.82158,-.82158);
+    let nz:vec3f=vec3f(.94868,-.47434,-.47434);
+    let den:vec3f=nx*y.x+nz*y.y+vec3f(.31623*l.y);
+    let num:vec3f=nx*x.x+nz*x.y+vec3f(size+.31623*v.y);
+    let t:vec3f=num*sign(den)/max(abs(den),vec3f(.0001));
+    var lo:vec3f=select(t,vec3f(-40.),den>=vec3f(0.));
+    var hi:vec3f=select(t,vec3f(40.),den<vec3f(0.));
+    let nearHit:f32=max(max(0.,(v.y-size)/l.y),max(lo.x,max(lo.y,lo.z)));
+    let farHit:f32=min(hi.x,min(hi.y,hi.z));
+    let pen:f32=.026+.20*nearHit;
+    return smoothstep(-pen,pen,farHit-nearHit);
+}
+
+// Integral of a directional shadow volume along a finite camera ray.
+// Project out the light axis, solve the cylinder chord and clip it to
+// [camera, surface] and the caster's rear half-space. Round proxies keep
+// the fog evaluation inexpensive. Surface shadows use the actual solids.
+fn chord(v:vec3f, rd:vec3f, l:vec3f, endT:f32, radius:f32) -> f32 {
+    let k:f32=dot(rd,l);
+    let z:f32=dot(v,l);
+    let perpendicular:vec3f=rd-l*k;
+    let a:f32=max(.0001,1.-k*k);
+    let mid:f32=dot(v,perpendicular)/a;
+    let closest:vec3f=v-z*l-mid*perpendicular;
+    let halfT:f32=sqrt(max(0.,(radius*radius-dot(closest,closest))/a));
+    let cap:f32=z/select(max(.0001,k),min(-.0001,k),k<0.);
+    var lo:f32=max(0.,mid-halfT);
+    var hi:f32=min(endT,mid+halfT);
+    if (k<0.) { lo=max(lo,cap); } else { hi=min(hi,cap); }
+    return max(0.,hi-lo);
+}
+fn ballShadow(v:vec3f, l:vec3f, radius:f32) -> f32 {
+    let t:f32=dot(v,l);
+    let pen:f32=.018+.077*max(t,0.);
+    return step(0.,t)*(1.-smoothstep(radius-pen,radius+pen,length(v-l*t)));
+}
+
+// Return diffuse, specular and in-scattered light separately so the
+// material model can tint them differently. Two calls with constant
+// directions avoid dynamic indexing and an expensive loop on A530.
+fn beam(l:vec3f, ro:vec3f, rd:vec3f, r:vec3f, endT:f32,
+          surface:vec3f, normal:vec3f, material:f32,
+          c0:vec3f, c1:vec3f, c2:vec3f, c3:vec3f, o0:vec3f, o1:vec3f, o2:vec3f,
+          a:mat2x2f, b:mat2x2f) -> vec3f {
+    var occ:f32=0.;
+    if (surface.z > -7. && surface.z < 1. && abs(surface.x)<5.) {
+        let s0:f32=boxShadow(c0-surface,l,a,.405);
+        var s1:f32=pyramidShadow(c1-surface,l,b,.278);
+        let s2:f32=boxShadow(c2-surface,l,b,.25);
+        var s3:f32=pyramidShadow(c3-surface,l,a,.22);
+        // The two pyramids are convex. A front-lit face cannot
+        // shadow itself, even when the ray grazes an edge.
+        if (material==2. && surface.x>0.) { s1=0.; }
+        if (material==2. && surface.x<0.) { s3=0.; }
+        occ=max(max(s0,s1),max(s2,s3));
+        occ=max(occ,max(ballShadow(o0-surface,l,.145),
+                  max(ballShadow(o1-surface,l,.101),ballShadow(o2-surface,l,.173))));
+    }
+    let spec:f32=max(0.,dot(r,l));
+    let lost:f32=chord(c0-ro,rd,l,endT,.49)+chord(c1-ro,rd,l,endT,.43)
+              +chord(c2-ro,rd,l,endT,.31)+chord(c3-ro,rd,l,endT,.34);
+    let phase:f32=.54+1.8*pow(max(0.,dot(rd,l)),4.);
+    return vec3f(max(0.,dot(normal,l))*(1.-occ),pow(spec,70.)*1.9,
+                phase*max(0.,endT-1.7*lost));
+}
+
 @fragment fn shade(v:Vertex) -> @location(0) vec4f {
     var q=2.*v.uv-1.;
     q*=u.opts.y+(1.-u.opts.y)*abs(q);
@@ -145,69 +230,105 @@ fn contact(p:vec3f,c:vec3f,radius:f32) -> f32 {
     if (overlaps(ro,rd,c1,.89)) { hit=prismHit(ro,rd,c1,b,.278,hit); }
     if (overlaps(ro,rd,c2,.44)) { hit=cube(ro,rd,c2,b,.25,hit); }
     if (overlaps(ro,rd,c3,.71)) { hit=prismHit(ro,rd,c3,a,.22,hit); }
-    hit = orb(ro,rd,vec3f(.47*u.anim.x,.64 + .19*u.anim.y,-2.95 + .30*u.anim.y),.145,hit);
-    hit = orb(ro,rd,vec3f(-1.31 + .21*u.anim.z,.35 + .23*u.anim.w,-2.76),.101,hit);
-    hit = orb(ro,rd,vec3f(1.37 - .19*u.anim.x,.83 + .15*u.anim.y,-3.18),.173,hit);
-    let n=hit.n;
-    let p=ro+rd*hit.t;
-    let r=reflect(rd,n);
-    let light=max(0.,dot(n,sun));
-    let rim=pow(max(0.,1.+dot(rd,n)),4.);
-    let env = room(select(r,rd,hit.id==0u && hit.t>10.));
-    var col:vec3f;
-    if(hit.id==0u && hit.t>=24.) {
-        col = env;
-    } else if(hit.id==0u) {
-        let fade=1.-smoothstep(7.,24.,hit.t);
-        let ao=contact(p,c0,.52)+contact(p,c1,.54)+contact(p,c2,.34)+contact(p,c3,.44);
-        col=tile(p,fade)*max(.12,1.-ao);
-        col+=.15*jade/(.3+dot(p-c1,p-c1))+.11*gold/(.3+dot(p-c0,p-c0));
-        col *= vec3f(.51,.63,.84) + .76*gold/(1. + .23*dot(p.xz - c0.xz,p.xz - c0.xz));
-        col = mix(env,col + .29*rim*env,fade);
-    } else if(hit.id==1u) {
-        var refl=env;
-        if(r.y < -.01) { refl=tile(p+r*((ground-p.y)/r.y),smoothstep(.05,.22,-r.y)); }
-        var other = Hit(vec3f(0),40.,0u);
+    let o0:vec3f=vec3f(.47*u.anim.x,.64+.19*u.anim.y,-2.95+.30*u.anim.y);
+    let o1:vec3f=vec3f(-1.31+.21*u.anim.z,.35+.23*u.anim.w,-2.76);
+    let o2:vec3f=vec3f(1.37-.19*u.anim.x,.83+.15*u.anim.y,-3.18);
+    hit=orb(ro,rd,o0,.145,hit);
+    hit=orb(ro,rd,o1,.101,hit);
+    hit=orb(ro,rd,o2,.173,hit);
+    let id:f32=f32(hit.id);
+    let n:vec3f=hit.n;
+    let p:vec3f=ro+rd*hit.t;
+    let r:vec3f=reflect(rd,n);
+    let rim:f32=pow(max(0.,1.+dot(rd,n)),4.);
+    let env:vec3f=room(select(r,rd,id==0. && hit.t>10.));
+
+    // Reuse the lighting evaluation for the reflected receiver. A ray
+    // that misses the sculpture continues into the pavilion.
+    var surface:vec3f=p;
+    var normal:vec3f=n;
+    var material:f32=id;
+    if (id==1.) {
+        let floorT:f32=select(40.,(ground-p.y)/r.y,r.y < -.01);
+        var other=Hit(vec3f(0.,1.,0.),min(floorT,24.),0u);
         if (overlaps(p,r,c1,.89)) { other=prismHit(p,r,c1,b,.278,other); }
-        if(other.id!=0u) { refl=jade*(.26+.9*max(0.,dot(other.n,sun))); }
-        let bevel = max(0.,1. - abs(n.y));
-        col = mix(vec3f(1.,.47,.12),vec3f(1.,.92,.72),.23 + rim*.62)
-            * (.032 + refl*1.54 + .13*light + .065*bevel);
-        col += .27*gold*max(0.,p.y + .62);
-    } else if (hit.id==2u) {
-        let center = select(c3,c1,p.x>0.);
-        let size = select(.22,.278,p.x>0.);
-        let h = (p.y - center.y)/size;
-        let point = vec3f(-.35,.15,-1.4) - p;
-        let fill = max(0.,dot(n,normalize(point)))/(1. + dot(point,point));
-        let ridge = min(abs(h + .64),abs(h + .46)*2.);
-        let glaze = mix(vec3f(.005,.038,.08),vec3f(.05,1.25,1.03),smoothstep(-1.,2.85,h));
-        col = glaze*(.39 + .89*light + fill*2.1);
-        col += vec3f(.085,.35,.53)*max(0.,n.x)*.7;
-        col += .08*env + vec3f(.39*rim);
-        col += gold*1.3*(1. - smoothstep(.02,.07,ridge));
-        col += vec3f(1.,.92,.72)*.82*pow(max(0.,dot(r,normalize(point))),34.);
-    } else {
-        col = vec3f(.08,.21,.33)*(.15 + .68*light) + env*.44 + gold*rim;
-        col += gold*1.85*(1. - smoothstep(.02,.115,abs(n.y)));
+        if (overlaps(p,r,c3,.71)) { other=prismHit(p,r,c3,a,.22,other); }
+        surface = p+r*other.t;
+        normal = other.n;
+        material=f32(other.id);
     }
-    col+=vec3f(1.,.86,.64)*1.8*pow(max(0.,dot(r,sun)),80.);
+    let endT:f32=min(hit.t,5.5);
+    let key:vec3f=beam(sun,ro,rd,r,endT,surface,normal,material,c0,c1,c2,c3,o0,o1,o2,a,b);
+    let fill:vec3f=beam(blue,ro,rd,r,endT,surface,normal,material,c0,c1,c2,c3,o0,o1,o2,a,b);
+    let radiance:vec3f=vec3f(.10,.128,.175)+amber*key.x+ice*fill.x;
+    let specular:vec3f=amber*key.y+ice*fill.y;
+    let scatter:vec3f=amber*key.z+ice*fill.z;
+    var col:vec3f;
+    if (id==0. && hit.t>=24.) {
+        col=env;
+    } else if (id==0.) {
+        let fade:f32=1.-smoothstep(7.,24.,hit.t);
+        let occlusion:f32=1.-.17/(.24+dot(p-c0,p-c0))-.155/(.23+dot(p-c1,p-c1));
+        col=tile(p,fade)*radiance*max(.26,occlusion);
+        col=mix(env,col+.29*rim*env,fade);
+    } else if (id==1.) {
+        var refl:vec3f=env;
+        if (r.y < -.01) { refl=mix(env,tile(surface,1.)*radiance,smoothstep(.05,.22,-r.y)); }
+        if (material==2.) { refl=jade*radiance; }
+        let bevel:f32=max(0.,1.-abs(n.y));
+        col=mix(vec3f(1.,.62,.28),vec3f(1.,.95,.84),.29+rim*.61)
+            *(.034+refl*1.5+.065*bevel);
+        col+=.18*gold*max(0.,p.y+.62);
+    } else if (id==2.) {
+        let center:vec3f=select(c3,c1,p.x>0.);
+        let size:f32=select(.22,.278,p.x>0.);
+        let h:f32=(p.y-center.y)/size;
+        let ridge:f32=min(abs(h+.64),abs(h+.46)*2.);
+        let glaze:vec3f=mix(vec3f(.008,.041,.09),vec3f(.08,1.42,1.14),smoothstep(-1.,2.85,h));
+        col=glaze*(radiance+.20)+.105*env+vec3f(.39*rim);
+        col+=gold*1.3*(1.-smoothstep(.02,.07,ridge));
+    } else {
+        col=vec3f(.08,.21,.33)*radiance+env*.44+gold*rim;
+        col+=gold*1.85*(1.-smoothstep(.02,.115,abs(n.y)));
+    }
+    col=(col+specular)*exp(-.038*endT)+.020*scatter;
     return vec4f(sqrt(col/(1.+col)),min(1.,hit.t*.1));
 }
+
+// Opposite horizon samples approximate a single diffuse bounce. On a
+// locally flat surface their signed slopes cancel. At a concavity the
+// nearer horizon contributes radiance and hides some of the ambient sky.
+// Alpha encodes radial range in units of 10 m. RGB is display-compressed.
+fn horizon(at:vec2f, off:vec2f, radius:f32, depth:f32) -> vec4f {
+    let a:vec4f=textureSampleLevel(scene,linearFilter,at+off,i32(u.opts.w),0.);
+    let b:vec4f=textureSampleLevel(scene,linearFilter,at-off,i32(u.opts.w),0.);
+    let rise:vec2f=depth-vec2f(a.a,b.a);
+    let sine:vec2f=rise*inverseSqrt(rise*rise+vec2f(radius*radius));
+    let range:vec2f=1.-smoothstep(vec2f(.035),vec2f(.155),abs(rise));
+    let bend:f32=max(0.,dot(sine,range)-.08);
+    let w:vec2f=range*max(sine,vec2f(0.))*(bend*.5);
+    return vec4f(a.rgb*a.rgb*w.x+b.rgb*b.rgb*w.y,w.x+w.y);
+}
+
 @fragment fn resolve(v:Vertex) -> @location(0) vec4f {
-    let d=2.*v.uv-1.;
-    let a=u.opts.y;
-    let at=.5+d/(a+sqrt(a*a+4.*(1.-a)*abs(d)));
-    let p=textureSample(scene,linearFilter,at,v.eye);
-    var diffuse=vec3f(0);
-    var shadow=0.;
-    for(var i=1;i<=3;i+=2) {
-        let offset=vec2f(-.005,.008)*f32(i*i);
-        let q=textureSample(scene,linearFilter,at+offset,v.eye);
-        let dz=p.a-q.a;
-        let occ=smoothstep(.006,.04,dz)*(1.-smoothstep(.05,.18,dz));
-        diffuse+=occ*q.rgb*q.rgb;
-        shadow+=occ;
-    }
-    return vec4f(p.rgb*(1.-shadow*.134)+diffuse*.048,1.);
+    let uv=v.uv;
+    let d:vec2f=2.*uv-1.;
+    let a:f32=u.opts.y;
+    let derivative:vec2f=sqrt(a*a+4.*(1.-a)*abs(d));
+    let at:vec2f=.5+d/(a+derivative);
+    let p:vec4f=textureSample(scene,linearFilter,at,i32(u.opts.w));
+    // Skip the six scene reads for sky and distant tiles. Fade the
+    // effect out before the cut to avoid a visible ring on the floor.
+    if (p.a>=.68) { return vec4f(p.rgb,1.); }
+    // Invert the local density derivative so equally distant samples
+    // cover a consistent angle across the foveated image.
+    let stepUV:vec2f=1./derivative;
+    let z:f32=max(.08,p.a);
+    var bounce:vec4f=horizon(at,stepUV*vec2f(.017,.003),.035*z,p.a)
+               +horizon(at,stepUV*vec2f(-.013,.028),.062*z,p.a)
+               +horizon(at,stepUV*vec2f(.034,.047),.116*z,p.a);
+    bounce*=1.-smoothstep(.49,.68,p.a);
+    let albedo:vec3f=p.rgb*p.rgb;
+    let lit:vec3f=albedo*(1.-.105*bounce.a)+(.034+.36*albedo)*bounce.rgb;
+    return vec4f(sqrt(lit),1.);
 }
