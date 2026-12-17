@@ -26,6 +26,7 @@ SERIES = [
     "pacific-charge-stage.patch",
     "pacific-rails.patch",
     "pacific-usb.patch",
+    "pacific-charge-fault.patch",
 ]
 
 

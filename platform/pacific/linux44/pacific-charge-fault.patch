@@ -1,0 +1,20 @@
+--- a/drivers/power/supply/qcom/qpnp-smbcharger.c
++++ b/drivers/power/supply/qcom/qpnp-smbcharger.c
+@@ -3753,14 +3753,15 @@
+ /* A dedicated suspend voter preserves thermal, battery and userspace votes. */
+ static int pacific_inhibit(struct smbchg_chip *chip)
+ {
+-	int rc;
++	int rc, write_rc;
+
+ 	WRITE_ONCE(chip->pacific_blocked, true);
+ 	rc = vote(chip->battchg_suspend_votable, PACIFIC_VOTER, true, 0);
+ 	if (rc)
+ 		dev_err_ratelimited(chip->dev, "charge suspend vote failed %d\n", rc);
+ 	/* vote() records even a failed vote and may skip a repeated request. */
+-	return smbchg_charging_en(chip, false);
++	write_rc = smbchg_charging_en(chip, false);
++	return write_rc ? write_rc : rc;
+ }
+
+ static int pacific_stage_apply(struct smbchg_chip *chip)
