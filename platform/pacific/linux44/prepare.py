@@ -17,6 +17,7 @@ SERIES = [
     "pacific-dts.patch",
     "pacific-thermal.patch",
     "ramoops-memory-region.patch",
+    "ramoops-dt-size.patch",
 ]
 
 

@@ -1,0 +1,36 @@
+diff --git a/fs/pstore/ram.c b/fs/pstore/ram.c
+--- a/fs/pstore/ram.c
++++ b/fs/pstore/ram.c
+@@ -574,14 +574,27 @@
+ static int ramoops_parse_dt_size(struct platform_device *pdev,
+ 		const char *propname, unsigned long *val)
+ {
++	struct device_node *np = pdev->dev.of_node;
+ 	u64 val64;
+-	int ret;
+-
+-	ret = of_property_read_u64(pdev->dev.of_node, propname, &val64);
+-	if (ret == -EINVAL) {
++	u32 val32;
++	int len, ret;
++
++	if (!of_find_property(np, propname, &len)) {
+ 		*val = 0;
+ 		return 0;
+-	} else if (ret != 0) {
++	}
++
++	/* Accept both one-cell and two-cell size properties. */
++	if (len == sizeof(val32)) {
++		ret = of_property_read_u32(np, propname, &val32);
++		if (!ret)
++			val64 = val32;
++	} else if (len == sizeof(val64)) {
++		ret = of_property_read_u64(np, propname, &val64);
++	} else {
++		return -EOVERFLOW;
++	}
++	if (ret) {
+ 		dev_err(&pdev->dev, "failed to parse property %s: %d\n",
+ 				propname, ret);
+ 		return ret;
