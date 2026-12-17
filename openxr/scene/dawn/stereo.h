@@ -1,0 +1,93 @@
+#pragma once
+#include <GLES3/gl31.h>
+#include <GLES2/gl2ext.h>
+#include <string>
+#include <EGL/eglext.h>
+#include <vector>
+#include "start.h"
+
+// Private Dawn GL proc adapter, exclusively for the Prism GLES device.
+// WebGPU does not expose multiview. Translate exactly the scene vertex input
+// and the draw attachment for Prism's two-layer intermediate texture.
+// Never install globally. A missing translation is a hard failure.
+namespace prism::stereo {
+struct Multiview {
+    PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC attach{};
+    GLuint texture{};
+    bool compiling=false, translated=false, drawing=false, attached=false;
+};
+static Multiview mv;
+static void GL_APIENTRY storage(GLenum target,GLsizei levels,GLenum format,GLsizei w,GLsizei h,GLsizei layers) {
+    glTexStorage3D(target,levels,format,w,h,layers);
+    if(target==GL_TEXTURE_2D_ARRAY && layers==2 && w==inner && h==inner && format==GL_RGBA8 && levels==1) {
+        GLint texture=0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY,&texture);
+        mv.texture=GLuint(texture);
+        DAWNLOG("multiview storage=%u inner=%d",mv.texture,inner);
+    }
+}
+static void GL_APIENTRY framebuffer(GLenum target,GLenum attachment,GLuint texture,GLint mip,GLint layer){
+    if (mv.drawing && texture && texture==mv.texture && attachment==GL_COLOR_ATTACHMENT0 &&
+        mip==0 && layer==0 && (target==GL_DRAW_FRAMEBUFFER || target==GL_FRAMEBUFFER)) {
+        mv.attach(target,attachment,texture,0,0,2);
+        if(!mv.attached) {
+            auto status=glCheckFramebufferStatus(target);
+            GLint n=0;
+            glGetFramebufferAttachmentParameteriv(target,attachment,GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_NUM_VIEWS_OVR,&n);
+            DAWNLOG("GL_OVR_multiview2 status=%#x numViews=%d",status,n);
+            mv.attached=status==GL_FRAMEBUFFER_COMPLETE && n==2;
+        }
+        return;
+    }
+    glFramebufferTextureLayer(target,attachment,texture,mip,layer);
+}
+static void GL_APIENTRY source(GLuint shader,GLsizei n,const GLchar *const *strings,const GLint *lengths) {
+    if (mv.compiling) {
+        GLint type=0;
+        glGetShaderiv(shader,GL_SHADER_TYPE,&type);
+        if (type==GL_VERTEX_SHADER) {
+            std::string text;
+            for(int i=0;i<n;++i) {
+                if(lengths && lengths[i]>=0) text.append(strings[i],lengths[i]);
+                else text+=strings[i];
+            }
+            const std::string token="gl_InstanceID";
+            size_t pos=text.find(token), line=text.find('\n');
+            if (pos!=std::string::npos && line!=std::string::npos && text.starts_with("#version") &&
+                text.find(token,pos+token.size())==std::string::npos) {
+                text.replace(pos,token.size(),"(int(gl_ViewID_OVR))");
+                text.insert(line+1,"#extension GL_OVR_multiview2 : require\nlayout(num_views=2) in;\n");
+                const GLchar *modified=text.c_str();
+                glShaderSource(shader,1,&modified,nullptr);
+                mv.translated=true;
+                return;
+            }
+            DAWNLOG("Unexpected scene vertex source: %.1500s",text.c_str());
+        }
+    }
+    glShaderSource(shader,n,strings,lengths);
+}
+// VrApi shares the application's context with its non-notifying TimeWarp
+// context. Keep robust buffer access, matching only the reset policy.
+static EGLContext EGLAPIENTRY create(EGLDisplay d,EGLConfig cfg,EGLContext share,const EGLint *a){
+    std::vector<EGLint> attrs;
+    if (a) for(;*a!=EGL_NONE;a+=2) {
+        if(*a==EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT ||
+           *a==EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_KHR) {
+            DAWNLOG("VrApi EGL reset notification using default, robust access retained");
+            continue;
+        }
+        attrs.push_back(a[0]); attrs.push_back(a[1]);
+    }
+    attrs.push_back(EGL_NONE);
+    return eglCreateContext(d,cfg,share,attrs.data());
+}
+static __eglMustCastToProperFunctionPointerType resolve(const char *name){
+    using Proc=__eglMustCastToProperFunctionPointerType;
+    if(!strcmp(name,"eglCreateContext")) return reinterpret_cast<Proc>(create);
+    if(!strcmp(name,"glShaderSource")) return reinterpret_cast<Proc>(source);
+    if(!strcmp(name,"glTexStorage3D")) return reinterpret_cast<Proc>(storage);
+    if(!strcmp(name,"glFramebufferTextureLayer")) return reinterpret_cast<Proc>(framebuffer);
+    return eglGetProcAddress(name);
+}
+}
