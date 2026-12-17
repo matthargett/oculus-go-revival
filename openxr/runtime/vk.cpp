@@ -200,6 +200,9 @@ bool start(const XrGraphicsBindingVulkanKHR &b, EGLDisplay &d, EGLContext &c) {
              props.externalSemaphoreFeatures);
         d = display;
         c = context;
+        // A session can be destroyed by another thread before rendering.
+        // Release the private context until the first graphics operation.
+        if (!eglMakeCurrent(display, nullptr, nullptr, nullptr)) return false;
     } else {
         ovrSystemCreateInfoVulkan v{instance, physical, device};
         ovrResult r = vrapi_CreateSystemVulkan(&v);
@@ -210,6 +213,13 @@ bool start(const XrGraphicsBindingVulkanKHR &b, EGLDisplay &d, EGLContext &c) {
     return true;
 }
 
+bool bindContext() {
+    if (path != Path::Shared) return true;
+    auto current = eglGetCurrentContext();
+    return current == context ||
+        (!current && eglMakeCurrent(display, surface, surface, context));
+}
+
 void stop() {
     if (created) vrapi_DestroySystemVulkan();
     created = false;
@@ -218,7 +228,8 @@ void stop() {
     queue = nullptr;
     device = nullptr;
     if (display) {
-        eglMakeCurrent(display, nullptr, nullptr, nullptr);
+        if (context && eglGetCurrentContext() == context)
+            eglMakeCurrent(display, nullptr, nullptr, nullptr);
         if (surface) eglDestroySurface(display, surface);
         if (context) eglDestroyContext(display, context);
         eglTerminate(display);

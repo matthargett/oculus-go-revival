@@ -273,6 +273,12 @@ bool pacificSyncSurface() {
     }
     leave();
     if (!w) return false;
+#ifdef PACIFIC_VULKAN
+    if (!go_vk::bindContext()) {
+        ANativeWindow_release(w);
+        return false;
+    }
+#endif
     window = w;
     ovrModeParmsVulkan vkMode{};
     auto &mode = vkMode.ModeParms;
@@ -472,6 +478,7 @@ XrResult gfxCreateSwapchain(HxSessionGfx *g, const XrSwapchainCreateInfo *ci,
     if (go_vk::path == go_vk::Path::Shared &&
         (ci->width != go_vk::sharedExtent || ci->height != go_vk::sharedExtent))
         return XR_ERROR_FEATURE_UNSUPPORTED;
+    if (!go_vk::bindContext()) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     const bool mutableFormat = (ci->usageFlags & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT) != 0;
     XrSwapchainUsageFlags allowed =
         XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
