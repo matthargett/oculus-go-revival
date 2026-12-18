@@ -31,13 +31,27 @@ regulator name, state and user count as UID 2000 inside the software-only
 inconclusive. These fields describe the regulator driver and do not
 measure actual rail voltage or identify the consumers that took votes.
 
-For a future reviewed RAM image only, include `pacific-pa-sense.o` as a
+In a reviewed isolated RAM image, include `pacific-pa-sense.o` as a
 built-in object at final kernel link. Keep the existing disabled card and
 the normal image verification and temporary boot protections. The object
 installs no device or command interface. Its delayed work samples the two
 named groups roughly 1, 4 and 22 seconds after late initialization. An
 earlier reboot can omit the later samples. Look for `pacific-pa:` in the
-saved console. This object has only been compiled and audited offline.
+saved console. On boot 156 the verified kernel included this
+object and ran a static init for 24 seconds. Both board variants kept
+LPASS, the card, storage, display, USB and charging disabled. The EVT
+unit logged three results before rebooting at 26.33 seconds.
+
+| Kernel time | GPIO59 output / input | GPIO60 output / input |
+| ---: | ---: | ---: |
+| 3.321 s | −22 / 1 | −22 / 1 |
+| 6.330 s | −22 / 1 | −22 / 1 |
+| 24.400 s | −22 / 1 | −22 / 1 |
+
+These readings show both output enables clear. The input value of 1
+describes pin direction alone. This test does not measure a high level.
+The existing mdss_mdp_clk stuck-on warning appeared before PID 1 ran.
+Both boot hashes matched their initial values on return to Android.
 
 The `output59` and `output60` fields use this driver's `PIN_CONFIG_OUTPUT`
 query. It checks the output-enable bit and reads the input sense bit.

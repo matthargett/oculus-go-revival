@@ -589,6 +589,14 @@ and matched the expected map byte for byte. Both disconnected PCMs
 remained unopened. The registration released the Q6 state on teardown.
 This tests the Linux setter. It sends no channel map or audio to the DSP.
 
+The [passive amplifier check](../platform/pacific/linux44/avcs/passive/README.md)
+in boot 156 found both enable pins configured as inputs at 3.32, 6.33
+and 24.40 seconds. That gives no measured logic level and cannot confirm
+speaker isolation. The sound card and LPASS were disabled for that
+isolated image. A pre-existing stuck MDSS clock warning occurred before
+the first sample. The probe returned to the original Android installation
+at the end of its timer.
+
 #### Normal Android media and display policy
 
 Boot 152 kept the same compositor fixes and omitted the IMU. All seven
