@@ -35,6 +35,23 @@ class FrameworkStage(unittest.TestCase):
             self.assertTrue(include(path, False))
             self.assertFalse(include(path, True))
 
+    def test_module_index(self):
+        from stage_framework import MODULE_APK, MODULE_DIR, MODULE_PARENT, MODULE_SHA, check_metadata
+        records = {MODULE_PARENT: ["5"], MODULE_DIR: ["5"],
+                   MODULE_APK: ["0", 420, 0, 0, {}, 8615, MODULE_SHA]}
+        for path in records:
+            self.assertTrue(include(path, False, services=True, metadata=True))
+            self.assertFalse(include(path, False, services=True))
+            self.assertFalse(include(path, True, services=True, metadata=True))
+        self.assertFalse(include(MODULE_APK + ".bak", False, services=True, metadata=True))
+        check_metadata(records)
+        records[MODULE_APK][6] = "0" * 64
+        with self.assertRaises(ValueError):
+            check_metadata(records)
+        del records[MODULE_APK]
+        with self.assertRaises(ValueError):
+            check_metadata(records)
+
     def test_service_paths(self):
         self.assertEqual(len(SERVICE_PATHS), 19)
         for path in SERVICE_PATHS:

@@ -12,7 +12,7 @@ import subprocess
 import zipfile
 
 from stage_framework import (BPF_OBJECTS, EPOCH, MIB, SERVICE_BINS,
-                             check_service_header, check_services, include)
+                             check_service_header, check_services, check_metadata, include)
 
 
 def require(ok, why):
@@ -92,19 +92,24 @@ def main():
     cli.add_argument("image", type=Path)
     cli.add_argument("--unsquashfs", default="unsquashfs")
     cli.add_argument("--services", action="store_true", help="require the full service tools and BPF objects")
+    cli.add_argument("--metadata", action="store_true", help="add the signed Lineage module index for Activity Manager")
     args = cli.parse_args()
+    if args.metadata and not args.services:
+        cli.error("--metadata requires --services")
     records = json.loads(args.image.with_suffix(".json").read_text())
     probe = args.image.name == "probe.sqfs"
     if args.services:
         require(not probe, "the probe is the same with or without services")
         check_services(records)
+        if args.metadata:
+            check_metadata(records)
     with args.image.open("rb") as f:
         data = f.read(96)
     magic, count, stamp, block, _, comp, _, _, _, major, minor = struct.unpack_from("<5I6H", data)
     require((magic, count, stamp, block, comp, major, minor) ==
             (0x73717368, len(records)+1, EPOCH, 131072, 1, 4, 0), "unexpected SquashFS superblock")
     for p in records:
-        require(include(p, probe, args.services) or (not probe and p == "vendor/build.prop"), "unexpected path " + p)
+        require(include(p, probe, args.services, args.metadata) or (not probe and p == "vendor/build.prop"), "unexpected path " + p)
     require("system/bin/bootstrap/linker64" in records and
             "system/apex/com.android.runtime.apex" in records, "missing runtime")
     if not probe:
