@@ -1,5 +1,10 @@
 # Prism frame pacing report
 
+For a 60 Hz test of different eye sizes, use the
+[resolution sweep](SWEEP.md). It separates a full shading pass from a
+foveated resolve, logs both extents and checks for late frames. The
+profile below measures CPU counters with a fixed 1024² output.
+
 Run the generator with Python 3.9 or newer. It uses the standard library
 and writes one offline HTML file. Open that file in a recent browser with
 JavaScript enabled. It needs no server or network access.
