@@ -172,7 +172,14 @@ static void run_app_checks(void) {
     bind_root("/dev/cgroup_info");
     check(!mount(NULL,ROOT "/dev/cgroup_info",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
     bind_root("/sys/fs/cgroup");
+#if TEST_ACTIVITIES
+    // Zygote must be able to create and populate per-UID process groups.
+    struct statfs cgv2;
+    check(!statfs(ROOT "/sys/fs/cgroup",&cgv2) && (unsigned long)cgv2.f_type==0x63677270UL);
+    check(!mount(NULL,ROOT "/sys/fs/cgroup",NULL,MS_REMOUNT|MS_BIND|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
+#else
     check(!mount(NULL,ROOT "/sys/fs/cgroup",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
+#endif
 #endif
 #if ALLOCATOR
     check(!mount(NULL,ROOT "/sys",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
@@ -229,11 +236,16 @@ static void run_app_checks(void) {
     setenv("ANDROID_ROOT","/system",1);
     setenv("ANDROID_DATA","/data",1);
     setenv("TMPDIR","/data/local/tmp",1);
-    for (int n=1;n<=8;n++) {
+#if TEST_ACTIVITIES
+    const int requests=18,wait_ticks=800;
+#else
+    const int requests=8,wait_ticks=450;
+#endif
+    for (int n=1;n<=requests;n++) {
         char req[100],out[100];
         snprintf(req,sizeof(req),"/data/local/tmp/launch-%d",n);
         snprintf(out,sizeof(out),"/data/local/tmp/log-%d",n);
-        for (int tick=0;tick<450 && access(req,F_OK);tick++) usleep(200000);
+        for (int tick=0;tick<wait_ticks && access(req,F_OK);tick++) usleep(200000);
         if (access(req,F_OK)) return;
         int fd=open(out,O_WRONLY|O_CLOEXEC|O_NOFOLLOW|O_CREAT|O_EXCL,0600);
         if(fd<0) _exit(3);

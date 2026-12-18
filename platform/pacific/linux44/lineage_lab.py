@@ -95,6 +95,10 @@ class Lineage:
                         add(name, data, 0o755)
                     elif name == "system/etc/init/hw/init.rc":
                         rc = (HERE/'lineage.rc').read_bytes()
+                        if self.args.activities:
+                            original = b"mount tmpfs tmpfs /data mode=0755,size=768m"
+                            require(rc.count(original) == 1, "unexpected tmpfs options")
+                            rc = rc.replace(original, original + b",android_xattrs=1")
                         if self.args.kgsl:
                             rc += (HERE/'lineage-gpu.rc').read_bytes()
                         if self.args.framework in ("full","services"):
@@ -122,6 +126,14 @@ class Lineage:
                             data = re.sub(rb"(?m)^(ro\.[a-z]+\.product\.cpu\.abilist32)=.*$", rb"\1=", data)
                             # The guest has no system_other partition or cppreopts service.
                             data = data.replace(b"ro.cp_system_other_odex=1", b"ro.cp_system_other_odex=0")
+                            if self.args.activities:
+                                # The RAM-only target has no phone partitions.
+                                phone = b"ro.frp.pst=/dev/block/platform/soc/624000.ufshc/by-name/frp\n"
+                                require(data.count(phone)==1, "unexpected phone storage declaration")
+                                data = data.replace(phone,b"")
+                                wfd = b"persist.debug.wfd.enable=1\n"
+                                require(data.count(wfd)==1,"unexpected WFD setting")
+                                data = data.replace(wfd,b"persist.debug.wfd.enable=0\n")
                             if self.args.framework == "services":
                                 data = data.rstrip(b"\n") + b"\ndalvik.vm.dex2oat64.enabled=true\n"
                             data = data.replace(b"ro.zygote=zygote64_32", b"ro.zygote=zygote64")
@@ -134,6 +146,9 @@ class Lineage:
                     "services": (502464512, "e12b5fb4ad8f462a4ba7bc341c61f9af660de9170391d8eaa28ff9b823670e7f", 32),
                     "full": (501686272, "004d1c467f04a2a77b31b7e3003bb1dad2095132e455738669fcb0d698e15054", 32)
                 }[self.args.framework]
+                if self.args.activities:
+                    size, digest = (502468608,
+                                    "7303bcbfc2a52eb4b1aeec48806233b5190698c481784afa37820318540c3912")
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
                                 f"-DTEST_SERVICES={int(self.args.framework=='services')}",
@@ -141,6 +156,7 @@ class Lineage:
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
+                                f"-DTEST_ACTIVITIES={int(self.args.activities)}",
                                 f"-DTEST_SOFTWARE_AUDIO={int(self.args.software_audio)}",
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
                                 HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
@@ -210,7 +226,7 @@ class Lineage:
             add("adb_keys", public_key(self.args.pubkey), 0o644)
             subprocess.run([cc, "-Os", "-ffreestanding", "-fno-stack-protector",
                             "-nostdlib", "-static", "-Wl,-e,_start", "-Wl,--build-id=none",
-                            "-Werror", "-Wall", "-Wextra", f"-DLINEAGE_SECONDS={self.args.hold}",
+                            "-Werror", "-Wall", "-Wextra", f"-DRETURN_MARKER={int(self.args.activities)}", f"-DLINEAGE_SECONDS={self.args.hold}",
                             HERE/"init-probe.c", "-o", root/"guard"], check=True)
             add("guard", (root/"guard").read_bytes(), 0o755)
             (root/"spec").write_text("\n".join(spec)+"\n")
@@ -223,7 +239,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for field in ("out", "cc", "backup", "donor", "pubkey", "dest"):
         cli.add_argument(field, type=Path)
-    cli.add_argument("--hold", type=int, default=40, choices=range(20, 181, 2))
+    cli.add_argument("--hold", type=int, default=40, choices=range(20, 301, 2))
     cli.add_argument("--framework", choices=["probe", "full", "services"])
     cli.add_argument("--kgsl", type=Path)
     cli.add_argument("--egl", type=Path)
@@ -234,7 +250,10 @@ if __name__ == "__main__":
     cli.add_argument("--suspend-service",type=Path)
     cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
+    cli.add_argument("--activities", action="store_true", help="use the offline metadata volume and disable phone-only settings")
     args = cli.parse_args()
+    require(args.hold <= 180 or args.activities, "longer deadlines are reserved for the activity test")
+    require(not args.activities or args.software_audio, "activity profile needs software audio")
     require(not args.software_audio or args.ram_vold, "software audio requires --ram-vold")
     require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
     require(not args.health or args.composer, "health test requires composer")

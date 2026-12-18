@@ -115,7 +115,13 @@ __attribute__((noreturn)) void _start(void)
         // properties, logd, service manager or USB. No storage is active.
         long child = call(__NR_clone, 17, 0, 0, 0);
         if (!child) {
-            for (int i = 0; i < LINEAGE_SECONDS/2; i++) pause_two_seconds();
+            for (int i = 0; i < LINEAGE_SECONDS/2; i++) {
+                pause_two_seconds();
+#if RETURN_MARKER
+                // Authenticated ADB can shorten this RAM test, never extend it.
+                if (!call(__NR_faccessat, -100, (long)"/data/local/tmp/end-pacific-run", 0, 0)) break;
+#endif
+            }
             log_line(fd, "<4>pacific-lineage: return to Android\n");
         } else if (child > 0) {
             static char *const args[] = {"/init", 0};
