@@ -6,11 +6,11 @@
 namespace prism {
 namespace {
 struct Render {
-    wgpu::RenderPipeline trace,warp;
+    wgpu::RenderPipeline trace,bounce,warp;
     wgpu::Buffer constants[2];
-    wgpu::BindGroup bindScene, bindWarp[2];
-    wgpu::Texture array;
-    wgpu::TextureView left,right;
+    wgpu::BindGroup bindScene, bindBounce, bindWarp[2];
+    wgpu::Texture array, lit;
+    wgpu::TextureView left,right,litLeft,litRight;
     wgpu::TextureView out[2][count];
 };
 static Render r;
@@ -33,7 +33,7 @@ bool wrap(const wgpu::Device& dev, GLuint texture, wgpu::TextureView& view) {
                               reinterpret_cast<EGLClientBuffer>(uintptr_t(texture)),attribs);
     if(!shared){ERR("EGL image creation on %u failed %#x",texture,eglGetError());return false;}
     WGPUTextureDescriptor d=WGPU_TEXTURE_DESCRIPTOR_INIT;
-    d.size={width,width,1}; d.format=WGPUTextureFormat_RGBA8Unorm;
+    d.size={uint32_t(width),uint32_t(height),1}; d.format=WGPUTextureFormat_RGBA8Unorm;
     d.usage=WGPUTextureUsage_RenderAttachment;
     dawn::native::opengl::ExternalImageDescriptorEGLImage desc;
     desc.image=shared;
@@ -93,20 +93,28 @@ bool images(XrSwapchain eyes[2]){
     if(state->errors) return false;
     stereo::mv.compiling=true;
     r.trace=makePipeline(dev,shader,"vs","shade");
+    r.bounce=makePipeline(dev,shader,"vs","bounceAt");
     stereo::mv.compiling=false;
     r.warp=makePipeline(dev,shader,"warp","resolve");
     LOG("Dawn stereo vertex translated=%d",stereo::mv.translated);
     if(!stereo::mv.translated || state->errors) return false;
     wgpu::TextureDescriptor td{.usage=wgpu::TextureUsage::RenderAttachment|wgpu::TextureUsage::TextureBinding,
-        .size={uint32_t(inner),uint32_t(inner),2},.format=wgpu::TextureFormat::RGBA8Unorm};
+        .size={uint32_t(inner),uint32_t(innerHeight),2},.format=wgpu::TextureFormat::RGBA8Unorm};
     r.array=dev.CreateTexture(&td);
     wgpu::TextureViewDescriptor layer{.dimension=wgpu::TextureViewDimension::e2D,.arrayLayerCount=1,
                                      .usage=wgpu::TextureUsage::RenderAttachment};
     r.left=r.array.CreateView(&layer);
     layer.baseArrayLayer=1;
     r.right=r.array.CreateView(&layer);
+    r.lit=dev.CreateTexture(&td);
+    r.litRight=r.lit.CreateView(&layer);
+    layer.baseArrayLayer=0;
+    r.litLeft=r.lit.CreateView(&layer);
     auto full=r.array.CreateView();
-    wgpu::SamplerDescriptor sampling{.magFilter=wgpu::FilterMode::Linear,.minFilter=wgpu::FilterMode::Linear};
+    auto lit=r.lit.CreateView();
+    wgpu::SamplerDescriptor sampling{.addressModeU=wgpu::AddressMode::ClampToEdge,
+        .addressModeV=wgpu::AddressMode::ClampToEdge,
+        .magFilter=wgpu::FilterMode::Linear,.minFilter=wgpu::FilterMode::Linear};
     auto sampler=dev.CreateSampler(&sampling);
     for(int eye=0;eye<2;++eye){
         wgpu::BufferDescriptor data{.usage=wgpu::BufferUsage::Uniform|wgpu::BufferUsage::CopyDst,.size=sizeof(Frame)};
@@ -115,6 +123,11 @@ bool images(XrSwapchain eyes[2]){
                                          {.binding=1,.textureView=full},{.binding=2,.sampler=sampler}};
         wgpu::BindGroupDescriptor scene{.layout=r.trace.GetBindGroupLayout(0),.entryCount=1,.entries=entries};
         if(!eye) r.bindScene=dev.CreateBindGroup(&scene);
+        if(!eye) {
+            wgpu::BindGroupDescriptor bounce{.layout=r.bounce.GetBindGroupLayout(0),.entryCount=3,.entries=entries};
+            r.bindBounce=dev.CreateBindGroup(&bounce);
+        }
+        entries[1].textureView=lit;
         wgpu::BindGroupDescriptor warp{.layout=r.warp.GetBindGroupLayout(0),.entryCount=3,.entries=entries};
         r.bindWarp[eye]=dev.CreateBindGroup(&warp);
         XrSwapchainImageOpenGLESKHR set[count]{};
@@ -128,9 +141,10 @@ bool images(XrSwapchain eyes[2]){
     // Mark both layers initialized in Dawn before the scoped multiview pass.
     auto enc=dev.CreateCommandEncoder();
     pass(enc,r.left); pass(enc,r.right);
+    pass(enc,r.litLeft); pass(enc,r.litRight);
     auto cb=enc.Finish();
     wgpu::Queue(state->queue).Submit(1,&cb);
-    LOG("Dawn ready, stereo array=%u, imported six EGLImages",stereo::mv.texture);
+    LOG("Dawn ready, stereo array=%u, imported six EGLImages",stereo::mv.texture[0]);
     return !state->errors;
 }
 bool draw(const Frame &frame,const uint32_t indices[2]){
@@ -143,6 +157,7 @@ bool draw(const Frame &frame,const uint32_t indices[2]){
     }
     auto enc=dev.CreateCommandEncoder();
     pass(enc,r.left,r.trace,r.bindScene);
+    pass(enc,r.litLeft,r.bounce,r.bindBounce);
     for(int i=0;i<2;++i) pass(enc,r.out[i][indices[i]],r.warp,r.bindWarp[i]);
     auto cb=enc.Finish();
     stereo::mv.drawing=true;
@@ -150,8 +165,8 @@ bool draw(const Frame &frame,const uint32_t indices[2]){
     stereo::mv.drawing=false;
     wgpuInstanceProcessEvents(state->instance);
     auto error=glGetError();
-    if(error || state->errors || !stereo::mv.attached) {
-        ERR("Dawn submission failure GL=%#x validation=%d views=%d",error,state->errors.load(),stereo::mv.attached);
+    if(error || state->errors || stereo::mv.attached!=3) {
+        ERR("Dawn submission failure GL=%#x validation=%d views=%u",error,state->errors.load(),stereo::mv.attached);
         return false;
     }
     return true;

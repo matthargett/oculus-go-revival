@@ -7,35 +7,38 @@
 #include "start.h"
 
 // Private Dawn GL proc adapter, exclusively for the Prism GLES device.
-// WebGPU does not expose multiview. Translate exactly the scene vertex input
-// and the draw attachment for Prism's two-layer intermediate texture.
+// WebGPU does not expose multiview. Translate exactly the shared stereo vertex input
+// and the draw attachments of Prism's two-layer scene and GI textures.
 // Never install globally. A missing translation is a hard failure.
 namespace prism::stereo {
 struct Multiview {
     PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC attach{};
-    GLuint texture{};
-    bool compiling=false, translated=false, drawing=false, attached=false;
+    GLuint texture[2]{};
+    bool compiling=false, translated=false, drawing=false;
+    unsigned attached=0;
 };
 static Multiview mv;
 static void GL_APIENTRY storage(GLenum target,GLsizei levels,GLenum format,GLsizei w,GLsizei h,GLsizei layers) {
     glTexStorage3D(target,levels,format,w,h,layers);
-    if(target==GL_TEXTURE_2D_ARRAY && layers==2 && w==inner && h==inner && format==GL_RGBA8 && levels==1) {
+    if(target==GL_TEXTURE_2D_ARRAY && layers==2 && w==inner && h==innerHeight && format==GL_RGBA8 && levels==1) {
         GLint texture=0;
         glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY,&texture);
-        mv.texture=GLuint(texture);
-        DAWNLOG("multiview storage=%u inner=%d",mv.texture,inner);
+        if (!mv.texture[0]) mv.texture[0]=GLuint(texture);
+        else if (!mv.texture[1]) mv.texture[1]=GLuint(texture);
+        DAWNLOG("multiview storage=%u inner=%d",unsigned(texture),inner);
     }
 }
 static void GL_APIENTRY framebuffer(GLenum target,GLenum attachment,GLuint texture,GLint mip,GLint layer){
-    if (mv.drawing && texture && texture==mv.texture && attachment==GL_COLOR_ATTACHMENT0 &&
+    unsigned bit = texture==mv.texture[0] ? 1 : texture==mv.texture[1] ? 2 : 0;
+    if (mv.drawing && texture && bit && attachment==GL_COLOR_ATTACHMENT0 &&
         mip==0 && layer==0 && (target==GL_DRAW_FRAMEBUFFER || target==GL_FRAMEBUFFER)) {
         mv.attach(target,attachment,texture,0,0,2);
-        if(!mv.attached) {
+        if(!(mv.attached&bit)) {
             auto status=glCheckFramebufferStatus(target);
             GLint n=0;
             glGetFramebufferAttachmentParameteriv(target,attachment,GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_NUM_VIEWS_OVR,&n);
             DAWNLOG("GL_OVR_multiview2 status=%#x numViews=%d",status,n);
-            mv.attached=status==GL_FRAMEBUFFER_COMPLETE && n==2;
+            if(status==GL_FRAMEBUFFER_COMPLETE && n==2) mv.attached|=bit;
         }
         return;
     }
