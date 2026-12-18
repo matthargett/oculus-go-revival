@@ -72,3 +72,13 @@ device and error handling tests.
 Use `--imu --no-display` to sample all three EVT sensors. See
 [IMU-RAM.md](IMU-RAM.md) for register values and checks. The worker
 reads all three sensors together and restores the volatile settings.
+
+## Bluetooth
+
+Use `--no-display --bt "$ROME" --bt-host "$LOCAL" --fast` for a controller
+check. ROME holds the original Go firmware. LOCAL holds the Go's own
+six-byte address in HCI order. Keep both and the image private. This
+loads volatile settings, validates the radio, powers the Linux H4 adapter
+and detaches. It does no inquiry. See [BT-RAM.md](BT-RAM.md) for the
+observed transport quirks and host fixtures. Test HCI teardown with
+`sh test-pacific-hci.sh "$TREE"`.

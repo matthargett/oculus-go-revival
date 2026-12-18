@@ -1,0 +1,57 @@
+--- a/drivers/bluetooth/hci_ldisc.c
++++ b/drivers/bluetooth/hci_ldisc.c
+@@ -204,7 +204,9 @@
+ 		BT_ERR("Can't register HCI device");
+ 		hci_free_dev(hu->hdev);
+ 		hu->hdev = NULL;
++		clear_bit(HCI_UART_PROTO_READY, &hu->flags);
+ 		hu->proto->close(hu);
++		return;
+ 	}
+ 
+ 	set_bit(HCI_UART_REGISTERED, &hu->flags);
+@@ -489,7 +491,6 @@
+ 	INIT_WORK(&hu->init_ready, hci_uart_init_work);
+ 	INIT_WORK(&hu->write_work, hci_uart_write_work);
+ 
+-	spin_lock_init(&hu->rx_lock);
+ 	mutex_init(&hu->proto_lock);
+ 
+ 	/* Flush any pending characters in the driver and line discipline. */
+@@ -522,21 +523,17 @@
+ 	if (!hu)
+ 		return;
+ 
++	/* Registration can be deferred. Settle it before reading hdev,
++	 * unregister once while the transport is live, and keep our
++	 * reference until all UART callbacks are drained.
++	 */
++	cancel_work_sync(&hu->init_ready);
+ 	hdev = hu->hdev;
+-	if (hdev) {
+-		hci_uart_close(hdev);
+-		if (test_bit(HCI_UART_REGISTERED, &hu->flags))
+-			hci_unregister_dev(hdev);
+-	}
++	if (hdev && test_and_clear_bit(HCI_UART_REGISTERED, &hu->flags))
++		hci_unregister_dev(hdev);
+ 
+ 	cancel_work_sync(&hu->write_work);
+-
+ 	if (test_and_clear_bit(HCI_UART_PROTO_READY, &hu->flags)) {
+-		if (hdev) {
+-			if (test_bit(HCI_UART_REGISTERED, &hu->flags))
+-				hci_unregister_dev(hdev);
+-			hci_free_dev(hdev);
+-		}
+ 		hci_uart_proto_lock(hu);
+ 		hu->proto->close(hu);
+ 		hu->proto = NULL;
+@@ -664,6 +661,7 @@
+ 	if (hci_register_dev(hdev) < 0) {
+ 		BT_ERR("Can't register HCI device");
+ 		hci_free_dev(hdev);
++		hu->hdev = NULL;
+ 		return -ENODEV;
+ 	}
+ 

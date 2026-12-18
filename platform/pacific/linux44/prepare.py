@@ -31,6 +31,7 @@ SERIES = [
     "pacific-split-probe.patch",
     "pacific-dsi-link-ready.patch",
     "pacific-fixed-lvs.patch",
+    "pacific-hci-uart.patch",
 ]
 
 

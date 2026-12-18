@@ -42,6 +42,10 @@ void report(const char *fmt, ...)
 #include "probe-imu.h"
 #endif
 
+#ifdef LAB_BT
+#include "probe-bt.h"
+#endif
+
 static void bounded(void (*fn)(void), int seconds)
 {
     pid_t task=fork();
@@ -75,6 +79,9 @@ int main(void)
 #endif
 #ifdef LAB_IMU
     bounded(probe_imu,6);
+#endif
+#ifdef LAB_BT
+    bounded(probe_bt,25);
 #endif
     return 0;
 }
