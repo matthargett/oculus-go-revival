@@ -25,6 +25,10 @@ USB = {
 }
 GPU = {"/soc/qcom,kgsl-3d0@b00000": "qcom,kgsl-3d0",
        "/soc/qcom,kgsl-hyp": "qcom,pil-tz-generic"}
+# Only the two validated EVT chip selects. The alternate LSM6DSL and
+# LIS2MDL stay isolated, including when a reader was explicitly requested.
+BMI055 = {"/soc/spi@7579000/bmi055-accel@1", "/soc/spi@7579000/bmi055-gyro@2"}
+IMU_SHA256 = "1befdfba1f315d0bfb94fcf685720f7e7b01219100b56fd1340797171c9e42f3"
 FIRMWARE = ("a530_pm4.fw", "a530_pfp.fw", "a530v3_gpmu.fw2", "a530v3_seq.fw2",
             "a530_zap.mdt", "a530_zap.b00", "a530_zap.b01", "a530_zap.b02")
 PROGRAMS = {"sh", "linker64", "init", "adbd", "servicemanager", "toolbox", "toybox"}
@@ -63,8 +67,22 @@ class Lineage:
 
     def __init__(self, args):
         self.args = args
+        require(not args.imu_calibrate or args.imu_reader,
+                "--imu-calibrate requires --imu-reader")
+        self.reader = None
+        if args.imu_reader:
+            require(args.zygote, "--imu-reader requires --zygote")
+            path = args.imu_reader
+            require(path.is_file() and path.stat().st_size == 15720,
+                    "expected the ARM64 Pacific IMU reader")
+            # Retain the exact bytes checked here until the ramdisk is built.
+            self.reader = path.read_bytes()
+            require(hashlib.sha256(self.reader).hexdigest() == IMU_SHA256,
+                    "unexpected Pacific IMU reader digest")
 
     def retain(self, path, matches):
+        if self.reader and path in BMI055:
+            return matches == {"oculus,minisensor"}
         return ((path in USB and matches == {USB[path]}) or
                 (self.args.kgsl and path in GPU and matches == {GPU[path]}))
 
@@ -148,8 +166,11 @@ class Lineage:
                             data = data.replace(b"ro.zygote=zygote64_32", b"ro.zygote=zygote64")
                         add(name, data, 0o644)
             if self.args.framework:
-                require("CONFIG_SQUASHFS=y" in (out/".config").read_text().splitlines(),
-                        "missing SquashFS")
+                config = set((out/".config").read_text().splitlines())
+                require("CONFIG_SQUASHFS=y" in config, "missing SquashFS")
+                if self.reader:
+                    require({"CONFIG_MISCFIFO=y", "CONFIG_OCULUS_MINISENSOR_SPI=y"} <= config,
+                            "BMI055 reader requires the Pacific minisensor and FIFO drivers")
                 size, digest, count = {
                     "probe": (5324800, "222586987bf25425537780edb15de53a4866b46c7ddef8fdcbf2ac605d2106b5", 1),
                     "services": (502464512, "e12b5fb4ad8f462a4ba7bc341c61f9af660de9170391d8eaa28ff9b823670e7f", 32),
@@ -165,6 +186,8 @@ class Lineage:
                                 f"-DTEST_HEALTH={int(self.args.health)}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
+                                f"-DTEST_IMU_READER={int(bool(self.reader))}",
+                                f"-DTEST_IMU_CALIBRATE={int(self.args.imu_calibrate)}",
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
                                 f"-DTEST_ACTIVITIES={int(self.args.activities)}",
                                 f"-DTEST_SOFTWARE_KEYMINT={int(bool(self.args.software_keymint))}",
@@ -207,6 +230,8 @@ class Lineage:
                     if self.args.framework == "services":
                         ld=b"dir.framework = /apex/com.android.tethering/bin\ndir.framework = /apex/com.android.os.statsd/bin\n"+ld
                     ld=b"dir.framework = /linkerconfig\n"+ld
+                if self.reader:
+                    add("framework-ld/pacific-imu", self.reader, 0o755)
                 if self.args.ram_vold:
                     ram_vold = self.args.ram_vold.read_bytes()
                     require(hashlib.sha256(ram_vold).hexdigest() ==
@@ -286,6 +311,10 @@ if __name__ == "__main__":
     cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
     cli.add_argument("--zygote", action="store_true")
     cli.add_argument("--suspend-service",type=Path)
+    cli.add_argument("--imu-reader", type=Path, metavar="READER",
+                     help="stage the verified Pacific BMI055 reader for a three-second rate check")
+    cli.add_argument("--imu-calibrate", action="store_true",
+                     help="keep the reader running for supervised calibration and Prism orientation")
     cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")

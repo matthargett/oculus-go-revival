@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Only trusted recovery and signed framework files can reach this code.
+#if TEST_IMU_READER
+#include "framework-imu.h"
+#endif
 static void vendor_root(void) {
 #if TEST_HEALTH
     const int bytes=11669504;
@@ -42,6 +45,9 @@ static void vendor_root(void) {
         close(out);
         check(!mount(from,to,NULL,MS_BIND,0));
     }
+#if TEST_IMU_READER
+    mount_imu_pair();
+#endif
     check(!mkdir(ROOT "/dev/__properties__",0755));
     bind_root("/dev/__properties__");
     check(!symlink("/proc/self/fd/0",ROOT "/dev/stdin"));
@@ -67,6 +73,10 @@ static void start_hal(const char *bin,int uid) {
 #if TEST_RAM_VOLD
         if (!strcmp(bin,"/linkerconfig/ram-vold")) n=0;
 #endif
+#if TEST_IMU_READER
+        const int motion=!strcmp(bin,IMU_READER);
+        if (motion) n=0;
+#endif
         if (setgroups(n,groups) || setgid(uid) || setuid(uid) ||
             prctl(PR_SET_NO_NEW_PRIVS,1UL,0UL,0UL,0UL)) _exit(6);
         // artd needs the four signed, SDK-filtered classpaths prepared
@@ -76,6 +86,12 @@ static void start_hal(const char *bin,int uid) {
         setenv("ANDROID_DATA","/data",1);
         setenv("ASEC_MOUNTPOINT","/mnt/asec",1);
         for (int i=3;i<1024;i++) close(i);
+#if TEST_IMU_READER
+        if (motion) {
+            execl(bin,bin,TEST_IMU_CALIBRATE ? "--calibrate" : "--observe",(char*)NULL);
+            _exit(127);
+        }
+#endif
         if (vendor_manager) execl(bin,bin,"/dev/vndbinder",(char*)NULL);
         else execl(bin,bin,(char*)NULL);
         _exit(127);
