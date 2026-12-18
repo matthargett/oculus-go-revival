@@ -144,6 +144,9 @@ static binder_status_t transact(AIBinder *binder,transaction_code_t op,const APa
         listener=next;
         break;
     }
+    // Equivalent to cp_commitChanges() with isCheckpointing=false.
+    // No checkpoint can be started here. Never call the boot control HAL.
+    case V_commitChanges:
     case V_monitor:
     case V_initUser0:
         return reply(out,capacity()>0 && ready(3) ? 0 : ENODEV);

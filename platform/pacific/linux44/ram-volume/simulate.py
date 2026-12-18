@@ -113,9 +113,10 @@ int main(void) {
     wrong=0;fs_type=2;
     assert(DO(monitor)==ENODEV && DO(getStorageSize)==ENODEV);
     assert(DO(setUserKeyProtection,0)==EOPNOTSUPP);
+    assert(DO(commitChanges)==ENODEV);
     fs_type=1;
     assert(DO(mount)==EOPNOTSUPP && DO(partition)==EOPNOTSUPP && DO(bindMount)==EOPNOTSUPP);
-    assert(DO(restoreCheckpoint)==EOPNOTSUPP && DO(commitChanges)==EOPNOTSUPP);
+    assert(DO(restoreCheckpoint)==EOPNOTSUPP && DO(commitChanges)==0);
     assert(DO(destroyUserStorage)==EOPNOTSUPP && DO(markBootAttempt)==EOPNOTSUPP);
     uid=2000;
     for (int i=1;i<=76;i++) assert(call(i,(AParcel){0})==STATUS_PERMISSION_DENIED);
