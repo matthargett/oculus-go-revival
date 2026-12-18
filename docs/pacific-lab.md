@@ -390,8 +390,8 @@ KGSL reported chip 05030004, 1 MiB GMEM, a 48-bit GPU address space
 and PM4/PFP 5ff066/5ff08a. A fixed command in a normal allocation
 retired as timestamp 1 and wrote 0x53005300 to its own page. The
 command bytes and guards were intact. GPMU still reports unknown
-header ID 6 and the bus monitor reports a transition warning. Shader
-rendering and the Android Vulkan driver on 4.4 remain untested.
+header ID 6 and the bus monitor reports a transition warning. The
+subsequent native tests below exercise the driver and shaders.
 
 The 4.4 regulator path needed the fixed PM8994 LVS2 description for
 SPI. The final 1.5-second run returned no bad samples. Times below are
@@ -403,6 +403,73 @@ below differs in duration, workload and reader arrangement.
 | BMI055 gyro | 1,502 | 999.2 | 94.7 | 143.2 | 159.1 | 222.1 |
 | BMI055 accelerometer | 1,494 | 1,004.2 | 91.4 | 128.2 | 154.1 | 178.2 |
 | LIS2MDL | 150 | 10,022.2 | 445.3 | 466.1 | 481.5 | 486.5 |
+
+#### Native graphics on 4.4
+
+The [Bionic worker](../platform/pacific/linux44/NATIVE.md) ran as UID
+2000. The Pixel 1 Vulkan 1.1.87 driver returned zero mismatches across
+819,200 pixels in the 640² two-layer pattern. The left and right FNV-1a
+hashes were `f6e1ddc5` and `c7ceddc5`. Stock GLES passed the foveated
+stereo readback after staging the complete vendor EGL stack. The first
+attempt could not choose an EGL configuration.
+
+The [Prism workers](../openxr/scene/ram/) rendered the scene and bounce
+passes at 384² and resolved to 1024² per eye. Both eyes had 1,048,576
+opaque pixels each. Repeating the first pose after changing the animation
+restored every initial hash. The last column counts positions where the
+left and right eye pixels differed at each of the first two poses.
+
+| Path | Left / right at 0 s | Left / right at 1 s | Stereo differences |
+| --- | --- | --- | --- |
+| Native Vulkan multiview | 1247da5e / 1a672aba | 00ac7ee2 / d91a3ef5 | 324,968 / 416,206 |
+| Native GLES multiview | c4bef53c / cb67d7be | cfbe9eeb / dae6d597 | 324,933 / 416,140 |
+| Dawn GLES multiview | c4bef53c / cb67d7be | cfbe9eeb / dae6d597 | 324,933 / 416,140 |
+| Dawn Vulkan, two draws per pass | c4bef53c / cb67d7be | cfbe9eeb / dae6d597 | 324,933 / 416,140 |
+
+[Dawn GLES](../openxr/scene/dawn/ram/) imported six GL textures as
+EGLImages. Both framebuffer checks reported two views. Dawn Vulkan also
+passed 256 WGSL compute results. Native Vulkan produced different hashes.
+The tests establish repeatability within each backend. Cross-backend
+pixel error has yet to be quantified. These offscreen draws use synchronous
+readback and fixed poses. No Android activity, OpenXR session, compositor,
+warp, display timing, tracking or end-to-end latency was measured.
+
+#### Hardware decoding and audio
+
+The [Venus test](../platform/pacific/linux44/VENUS.md) exercised the real
+Go firmware through V4L2 and ION. First, 256×128 HEVC and AVC frames
+matched their reference hashes. At 1920×1080 each decoder then returned
+3,133,440 bytes, stride 1920, with UV starting after 1088 luma rows.
+Hashing only the 3,110,400 visible NV12 bytes matched FFmpeg for HEVC
+(`d71bbd840a4aadb1`) and AVC (`d3246b6c5c0e3725`). Each timestamp was
+1.234567 s. Queues flushed and closed cleanly. A nonblocking DQEVENT on
+this kernel returns ENOENT for an empty queue. DQBUF uses EAGAIN.
+
+The [audio DSP](../platform/pacific/linux44/ADSP.md) reached ONLINE,
+connected to the SSCTL service and remained online for 20 samples over
+two seconds with zero reported crashes. SLIMbus identified WCD9335 v2.0.
+The loader released to OFFLINE. The [audio audit](../platform/pacific/linux44/AUDIO.md)
+found a donor TFA codec dependency absent from the Go. WSA881x address
+and IPC transport errors need follow-up. The sound card remained disabled.
+The next tests are silent card registration, wired PCM and finally long
+MediaCodec playback with real audio and measured A/V drift. A single
+intra frame per codec cannot establish movie playback.
+
+#### Android userspace prerequisites
+
+[Three Binder devices](../platform/pacific/linux44/ANDROID-ABI.md)
+reported protocol 8 and accepted mappings. Ashmem, memfd and a private
+BPF array passed. The loop and device mapper controls existed. The
+memory pressure stall file was absent. The display-disabled RAM boots
+also logged a stuck MDSS clock warning. No full framework, bootable
+Android 14 image or certified Android XR runtime was exercised.
+
+Fifteen additional temporary boots covered successes and diagnostic
+failures. Both boot partitions matched the baseline SHA-256 before and
+after each attempt. Android 7.1.1 returned on slot B. The four Prism
+executables rebuilt byte for byte from the integration tree. Repacking
+the Binder, DSP, 1080p video, Vulkan Prism and Dawn GLES images gave
+identical kernels and file contents with different cpio timestamps.
 
 #### Bluetooth
 

@@ -106,3 +106,5 @@ does not establish a usable mode.
    extension on device tests. [Android XR's OpenXR documentation](https://developer.android.com/develop/xr/openxr)
    describes an app-facing target. An Android 14 build alone supplies no
    evidence of Android XR runtime or extension support.
+
+See the [Android 14 bring-up sequence](ANDROID14.md) for the next device tests.
