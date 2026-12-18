@@ -26,6 +26,7 @@ qcom,mdss-fb qcom,kgsl-3d0 oculus,minisensor oculus,lis2mdl
 qcom,cnss qcom,pil-tz-generic qcom,pil-q6v55-mss qcom,android-usb
 qcom,dwc-usb3-msm snps,dwc3 qcom,usb-bam-msm qcom,usb-ssphy-qmp-v2
 qcom,qusb2phy qcom,usb-audio-qmi-dev qcom,usb-dbm-1p5
+qcom,msm8996-asoc-snd-tasha
 """.split())
 REQUIRED = set("""
 qcom,ufshc qcom,sdhci-msm qcom,pci-msm qcom,qpnp-smbcharger qcom,qpnp-fg
@@ -40,7 +41,7 @@ qcom,mdss-dsi-ctrl qcom,mdss-fb
 """.split())
 
 
-def isolated(data, dtc, framebuffer=False):
+def isolated(data, dtc, framebuffer=False, lab=None):
     nodes = tree(data)
     require("oculus,enable-staged-charging" not in nodes["/"], "charger opt-in present")
     found, changes = set(), []
@@ -49,7 +50,7 @@ def isolated(data, dtc, framebuffer=False):
         matches = ISOLATE.intersection(compat)
         if matches:
             found.update(matches)
-            if framebuffer and matches <= DISPLAY:
+            if (lab and lab.retain(path, matches)) or (framebuffer and matches <= DISPLAY):
                 continue
             node["status"] = b"disabled\0"
             changes.append('&{' + path + '} { status = "disabled"; };\n')
@@ -111,7 +112,7 @@ def package(kernel, ramdisk, os_version):
     return padded(hdr + ident.digest()) + padded(kernel) + padded(ramdisk)
 
 
-def build(out, cc, backup, dest, framebuffer=False):
+def build(out, cc, backup, dest, framebuffer=False, lab=None):
     check(out, False)
     with backup.open("rb") as stream:
         stock = stream.read(PAGE)
@@ -131,10 +132,10 @@ def build(out, cc, backup, dest, framebuffer=False):
     # Leave the 2 MiB immediately preceding the observed initrd for LK's FDT.
     require(offset + size <= 0x2000000, "kernel BSS may overlap relocated tags")
     trees = [isolated((boot / f"dts/qcom/oculus-pacific-v1.{i}.dtb").read_bytes(),
-                      out / "scripts/dtc/dtc", framebuffer) for i in range(2)]
+                      out / "scripts/dtc/dtc", framebuffer, lab) for i in range(2)]
     kernel = (boot / "Image.gz").read_bytes() + b"".join(trees)
-    ramdisk = initrd(out, cc, framebuffer)
-    require(len(kernel) < 0xff8000 and len(ramdisk) < 65536, "payload outside probe limits")
+    ramdisk = initrd(out, cc, framebuffer) if lab is None else lab.ramdisk(out, cc)
+    require(len(kernel) < 0xff8000 and len(ramdisk) < (65536 if lab is None else 1024 * 1024), "payload outside probe limits")
     image = package(kernel, ramdisk, fields[10])
     with dest.open("xb") as stream:
         stream.write(image)

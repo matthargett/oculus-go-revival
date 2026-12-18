@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// One-shot ARM64 init. No libc, shell, firmware, storage, writable mounts or USB gadget.
+// One-shot ARM64 init. No shell, storage or USB gadget.
 #include <asm/unistd.h>
 #include <linux/reboot.h>
 #include <linux/utsname.h>
@@ -60,6 +60,42 @@ static void inspect(long log, const char *path)
 }
 #endif
 
+#ifdef LAB_SECONDS
+// Static Bionic needs /proc and valid standard descriptors during startup.
+// Supervise it from the same freestanding init used for isolated boots.
+static void launch(long fd)
+{
+    static char *const args[] = {"/lab", 0};
+    static char *const env[] = {0};
+    long status = 0;
+    const long tick[] = {0, 100000000};
+    if (fd < 0 || call(__NR_mount, (long)"proc", (long)"/proc", (long)"proc", 14) ||
+            call(__NR_mount, (long)"sysfs", (long)"/sys", (long)"sysfs", 14)) {
+        log_line(fd, "<3>pacific-lab: pseudo-filesystem setup failed\n");
+        return;
+    }
+    long pid = call(__NR_clone, 17, 0, 0, 0);
+    if (!pid) {
+        for (long i=0;i<3;i++)
+            if (fd != i) call(__NR_dup3, fd, i, 0, 0);
+        call(__NR_execve, (long)args[0], (long)args, (long)env, 0);
+        call(__NR_exit, 126, 0, 0, 0);
+        for (;;) {}
+    }
+    if (pid < 0) return;
+    for (int i=0;i<LAB_SECONDS*10;i++) {
+        if (call(__NR_wait4, pid, (long)&status, 1, 0) == pid) {
+            log_line(fd, status ? "<3>pacific-lab: child failure\n" :
+                                  "<4>pacific-lab: return to Android\n");
+            return;
+        }
+        call(__NR_nanosleep, (long)tick, 0, 0, 0);
+    }
+    log_line(fd, "<3>pacific-lab: supervisor timeout\n");
+    call(__NR_kill, pid, 9, 0, 0);
+}
+#endif
+
 __attribute__((noreturn)) void _start(void)
 {
 	static struct new_utsname info;
@@ -73,7 +109,9 @@ __attribute__((noreturn)) void _start(void)
 	log_line(fd, ok ? "<4>pacific-probe: PID1 4.4.302-pacific aarch64 OK\n"
 			: "<3>pacific-probe: unexpected kernel or PID\n");
 	pause_two_seconds();
-#if CHECK_FB
+#ifdef LAB_SECONDS
+	if (ok) launch(fd);
+#elif CHECK_FB
 	// Read sysfs only. No device node is opened and panel state is not set.
 	if (ok && !call(__NR_mount, (long)"sysfs", (long)"/sys",
 			  (long)"sysfs", 15)) { // read-only, nosuid, nodev, noexec

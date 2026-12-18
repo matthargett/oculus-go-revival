@@ -1,0 +1,22 @@
+--- a/drivers/video/fbdev/msm/mdss_dsi_panel.c
++++ b/drivers/video/fbdev/msm/mdss_dsi_panel.c
+@@ -243,6 +243,7 @@
+ 	struct mdss_panel_info *pinfo = &ctrl->panel_data.panel_info;
+ 	struct mdss_pacific_bl *bl = &pinfo->pacific_bl;
+ 	u32 start, width;
++	int tx;
+ 
+ 	if (!pacific_pulse(mdss_panel_get_vtotal(pinfo), level,
+ 			ctrl->bklt_max, bl->numer, bl->denom, &start, &width)) {
+@@ -253,7 +254,10 @@
+ 	pwm[1][1] = start >> 8;
+ 	pwm[2][1] = start & 0xff;
+ 	pwm[3][1] = width;
+-	mdss_dsi_cmdlist_put(ctrl, &req);
++	tx = mdss_dsi_cmdlist_put(ctrl, &req);
++	pr_info("pacific-pulse: link=%d rows=%u level=%u max=%u start=%u width=%u tx=%d\n",
++		ctrl->ndx, mdss_panel_get_vtotal(pinfo), level,
++		ctrl->bklt_max, start, width, tx);
+ 	bl->level = level;
+ }
+ #endif
