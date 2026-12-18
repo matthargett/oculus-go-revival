@@ -67,3 +67,18 @@ a published activity service alone is insufficient.
 The same boot series repeated the offscreen renderer verification.
 All three frames were byte-identical to the earlier results. Those
 command-mode tests remain independent of the managed Android lifecycle.
+
+## After boot
+
+The lazy ART daemon exits after the framework releases its last Binder
+reference. Recovery init cannot satisfy a later call for `aidl/artd` in
+the guest namespace. The package installation can then wait indefinitely
+for ART and prevent user data preparation. On the Go, the watchdog saw
+the foreground thread blocked in UserDataPreparer.prepareUserData.
+
+In the activity profile only, the existing ART identity supervises the
+fixed executable. After a clean exit it starts a fresh instance, allowing
+150 ms for services to settle. A signal, startup error or nonzero exit
+stops the loop. At most 20 instances can run, sequentially, during the
+temporary boot. Wait for phase 1000 and check the user's running state
+before launching an app.
