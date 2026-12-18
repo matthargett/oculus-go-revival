@@ -3,6 +3,13 @@
 [SurfaceView comparison](DIRECT.md) covers direct decoder output
 and per-frame timing on both streaming paths.
 
+Cinema shares Prism's landscape orientation to avoid a display rotation
+on every handoff. It requests a same-resolution 60 Hz mode for the
+30 fps movie when available. The selector also accepts 72 Hz for 24 fps.
+With only 72 Hz exposed, the 30 fps clip leaves the mode to Android.
+This avoids an unsupported vote. It cannot produce an even 2:2 cadence
+on that panel mode. Check the actual mode in the direct window log.
+
 The Android launcher opens the direct SurfaceView with a 3,072-frame
 buffer, low-latency AudioTrack request and adaptive growth. This size
 avoided the early underruns seen at 2,048 frames after switching from

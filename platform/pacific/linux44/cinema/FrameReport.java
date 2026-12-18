@@ -5,6 +5,10 @@ package org.gorevival.cinema14;
 // can be exercised on the host. Timestamps in this class are monotonic ns.
 final class FrameReport {
     static final int FPS=30, N=180;
+    // Prefer integer cadence only when this exact panel mode exists.
+    static boolean matches(int fps, float refresh) {
+        return (fps==24 || fps==30) && Math.abs(refresh-(fps==24 ? 72f : 60f))<0.1f;
+    }
     static final class Layout {
         final int width,height,x,y,rotation;
         Layout(int w,int h) {
