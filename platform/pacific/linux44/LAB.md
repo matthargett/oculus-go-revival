@@ -65,6 +65,12 @@ cc -std=c11 -Wall -Wextra -Werror -O2 test-pacific-optics.c -o /tmp/go-optics
 /tmp/go-optics "$MESH"
 ```
 
+In a 15-second hold per mode on the EVT, the wearer confirmed that
+both charts appeared upright and aligned. The 12 DSI signature
+pairs matched the combined run. The 90 measured intervals per mode
+were 16,679–16,686 µs and 13,901–13,907 µs respectively.
+This visual check does not measure optical latency.
+
 ## Optional BOE strobe trace
 
 The normal build omits per-command logging. For a separate diagnostic
