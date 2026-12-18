@@ -72,6 +72,7 @@ static void GL_APIENTRY source(GLuint shader,GLsizei n,const GLchar *const *stri
 }
 // VrApi shares the application's context with its non-notifying TimeWarp
 // context. Keep robust buffer access, matching only the reset policy.
+static bool usedRobustExt=false;
 static EGLContext EGLAPIENTRY create(EGLDisplay d,EGLConfig cfg,EGLContext share,const EGLint *a){
     std::vector<EGLint> attrs;
     if (a) for(;*a!=EGL_NONE;a+=2) {
@@ -83,7 +84,23 @@ static EGLContext EGLAPIENTRY create(EGLDisplay d,EGLConfig cfg,EGLContext share
         attrs.push_back(a[0]); attrs.push_back(a[1]);
     }
     attrs.push_back(EGL_NONE);
-    return eglCreateContext(d,cfg,share,attrs.data());
+    EGLContext context=eglCreateContext(d,cfg,share,attrs.data());
+    if(context!=EGL_NO_CONTEXT) return context;
+    // The Android EGL 1.5 wrapper accepts the core name (0x31b2), but
+    // the Sailfish Adreno 384 driver accepts only the EXT name (0x30bf).
+    // Retry just this attribute and keep the requested value.
+    size_t robust=attrs.size();
+    for(size_t i=0;i+1<attrs.size();i+=2) {
+        if(attrs[i]==EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT) return context;
+        if(attrs[i]==EGL_CONTEXT_OPENGL_ROBUST_ACCESS && attrs[i+1]==EGL_TRUE) robust=i;
+    }
+    if(robust==attrs.size() || eglGetError()!=EGL_BAD_ATTRIBUTE) return context;
+    const char *ext=eglQueryString(d,EGL_EXTENSIONS);
+    if(!ext || !strstr(ext,"EGL_EXT_create_context_robustness")) return context;
+    attrs[robust]=EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT;
+    context=eglCreateContext(d,cfg,share,attrs.data());
+    if(context!=EGL_NO_CONTEXT) usedRobustExt=true;
+    return context;
 }
 static __eglMustCastToProperFunctionPointerType resolve(const char *name){
     using Proc=__eglMustCastToProperFunctionPointerType;
