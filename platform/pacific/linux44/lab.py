@@ -17,6 +17,8 @@ class Lab:
         self.args = args
 
     def retain(self, path, matches):
+        if self.args.imu and matches <= {"oculus,minisensor", "oculus,lis2mdl"}:
+            return True
         return bool(self.args.kgsl and (
             (path == "/soc/qcom,kgsl-3d0@b00000" and matches == {"qcom,kgsl-3d0"}) or
             (path == "/soc/qcom,kgsl-hyp" and matches == {"qcom,pil-tz-generic"})))
@@ -42,6 +44,8 @@ file /lab lab 0755 0 0
             files = {}
             if not self.args.no_display:
                 cmd.append("-DLAB_DISPLAY")
+            if self.args.imu:
+                cmd += ["-DLAB_IMU", "-iquote", self.args.src / "include/uapi/linux/oculus"]
             if self.args.kgsl:
                 cmd.append("-DLAB_KGSL")
                 for name in ("a530_pm4.fw", "a530_pfp.fw", "a530v3_gpmu.fw2", "a530v3_seq.fw2",
@@ -83,6 +87,7 @@ if __name__ == "__main__":
                      help="extra seconds per refresh rate")
     cli.add_argument("--kgsl", type=Path, help="private directory of original A530 firmware")
     cli.add_argument("--no-display", action="store_true", help="leave panel drivers disabled")
+    cli.add_argument("--imu", action="store_true", help="sample the EVT IMU and magnetometer")
     args = cli.parse_args()
-    require(not args.no_display or args.kgsl, "no active test")
+    require(not args.no_display or args.kgsl or args.imu, "no active test")
     build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, not args.no_display, Lab(args))

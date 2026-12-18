@@ -66,3 +66,9 @@ ID and loaded microcode versions, context creation, a 4 KiB allocation,
 metadata, CPU mapping, write/read and cleanup. These operations do not
 demonstrate rendering. Use `sh test-pacific-kgsl.sh "$TREE"` for mock
 device and error handling tests.
+
+## IMU
+
+Use `--imu --no-display` to sample all three EVT sensors. See
+[IMU-RAM.md](IMU-RAM.md) for register values and checks. The worker
+reads all three sensors together and restores the volatile settings.
