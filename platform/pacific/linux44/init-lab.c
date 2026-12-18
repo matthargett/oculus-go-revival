@@ -44,6 +44,9 @@ void report(const char *fmt, ...)
 
 #ifdef LAB_VENUS
 #include "probe-venus.h"
+#ifdef LAB_VENUS_FRAME
+#include "probe-venus-frame.h"
+#endif
 #endif
 #ifdef LAB_IMU
 #include "probe-imu.h"
@@ -100,6 +103,9 @@ int main(void)
 #endif
 #ifdef LAB_VENUS
     bounded(probe_venus,20);
+#ifdef LAB_VENUS_FRAME
+    bounded(probe_venus_frame,25);
+#endif
 #endif
 #ifdef LAB_IMU
     bounded(probe_imu,6);

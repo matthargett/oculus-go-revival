@@ -49,6 +49,8 @@ file /lab lab 0755 0 0
             files = {}
             if self.args.venus:
                 cmd.append("-DLAB_VENUS")
+                if self.args.decode_frame:
+                    cmd.append("-DLAB_VENUS_FRAME")
                 for name in ("venus.mdt","venus.b00","venus.b01","venus.b02","venus.b03","venus.b04"):
                     files[name] = self.args.venus / name
             if self.args.native:
@@ -135,6 +137,7 @@ if __name__ == "__main__":
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, choices=range(0, 16), default=1,
                      help="extra seconds per refresh rate")
+    cli.add_argument("--decode-frame", action="store_true", help="verify HEVC and AVC NV12 frames")
     cli.add_argument("--venus", type=Path, help="private directory with Go Venus firmware")
     cli.add_argument("--native", type=Path, help="private standalone ARM64 bionic test directory")
     cli.add_argument("--mesh", type=Path, help="local Pacific v6 distortion-mesh.bin")
@@ -146,6 +149,7 @@ if __name__ == "__main__":
     cli.add_argument("--bt-host", type=Path, help="original Go adapter address, six private HCI bytes")
     cli.add_argument("--pair", type=Path, help="pinned DualSense address, six private HCI bytes")
     args = cli.parse_args()
+    require(not args.decode_frame or args.venus, "--decode-frame requires --venus")
     require(not args.venus or (args.no_display and not args.kgsl and not args.imu and not args.bt),
             "--venus requires --no-display with no other workers")
     require(not args.native or (args.no_display and args.kgsl and not args.imu and not args.bt),
