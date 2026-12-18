@@ -7,7 +7,7 @@ import re
 
 def result(log, backend):
     # A single Vulkan session may be native or Dawn. Verify package identity too.
-    api = 'GLES' if backend == 'gles' else 'Vulkan'
+    api = 'GLES' if backend in ('gles','dawn') else 'Vulkan'
     activity = 'org.gorevival.xr14.' + backend
     if not re.search(r'ActivityManager Start proc [0-9]+:' + re.escape(activity) + r'/', log):
         raise ValueError('no managed application process start for ' + activity)
