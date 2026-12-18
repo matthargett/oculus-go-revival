@@ -4,8 +4,9 @@ set -eu
 umask 077
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-"$JAVA_HOME/bin/javac" --release 8 -d "$work" MovieClock.java TestMovieClock.java
+"$JAVA_HOME/bin/javac" --release 8 -d "$work" MovieClock.java TestMovieClock.java FrameReport.java TestFrameReport.java
 "$JAVA_HOME/bin/java" -cp "$work" org.gorevival.cinema14.TestMovieClock
+"$JAVA_HOME/bin/java" -cp "$work" org.gorevival.cinema14.TestFrameReport
 python3 -B verify.py
 apksigner verify cinema.apk
 zipalign -c 4 cinema.apk

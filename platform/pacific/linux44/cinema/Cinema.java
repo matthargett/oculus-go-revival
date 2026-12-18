@@ -29,6 +29,8 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
     volatile int updates,rendered;
     volatile long videoUs=-1,renderNs;
     boolean launched;
+    int surfaceRotation=-1; // TextureView applies its own transform.
+    private FrameReport report;
 
     static void log(String fmt,Object... v) { Log.i(TAG,String.format(Locale.US,fmt,v)); }
     static void check(boolean yes,String why) { if (!yes) throw new IllegalStateException(why); }
@@ -46,6 +48,10 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
         lp.preferredRefreshRate=60f;
         getWindow().setAttributes(lp);
         immersive();
+        if (getIntent().getBooleanExtra("direct_surface",false)) {
+            setContentView(new DirectMovie(this));
+            return;
+        }
         screen=new TextureView(this);
         screen.setOpaque(false);
         screen.setSurfaceTextureListener(this);
@@ -78,14 +84,23 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
         fit(w,h);
         if (launched || stopped) return;
         launched=true;
-        final Surface surface=new Surface(st);
-        new Thread(new Runnable() {
+        launchMovie(new Surface(st),-1);
+    }
+    Thread launchMovie(final Surface surface,int rotation) {
+        final boolean direct=rotation>=0;
+        surfaceRotation=rotation;
+        if (direct) updates=-1; // No TextureView on this path.
+        Thread worker=new Thread(new Runnable() {
             public void run() {
                 try {
+                    if (stopped) return;
                     check(Os.uname().release.equals("4.4.302-pacific") &&
                             new File("/odm/lib/hw/audio.primary.default.so").isFile() &&
                             !new File("/dev/snd").exists(),"requires Pacific software sink");
-                    int frames=getIntent().getIntExtra("stream_frames",0);
+                    int frames=getIntent().getIntExtra("stream_frames",direct?3072:0);
+                    check(!direct || frames!=0,"direct surface requires streaming audio");
+                    if (direct || (frames!=0 && getIntent().getBooleanExtra("frame_samples",false)))
+                        report=new FrameReport(System.nanoTime());
                     if (frames==0) play(surface);
                     else stream(surface,frames,getIntent().getBooleanExtra("low_latency",true),
                             getIntent().getBooleanExtra("adaptive",true));
@@ -93,23 +108,27 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                     if (!stopped) Log.e(TAG,"FAIL",e);
                     else log("cancelled");
                 } finally {
-                    surface.release();
+                    if (!direct) surface.release(); // DirectMovie owns the holder.
                     main.post(new Runnable() { public void run() { finish(); } });
                 }
             }
-        },"Cinema").start();
+        },"Cinema");
+        worker.start();
+        return worker;
     }
 
     // Each decoder owns its own extraction cursor. No untrusted media path.
     final class Stream implements AutoCloseable {
         final MediaExtractor ex=new MediaExtractor();
         final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
+        final FrameReport video;
         MediaCodec codec;
         boolean endIn,endOut;
         Stream(String name,Surface surface) throws Exception {
             this(name,surface,main,null);
         }
         Stream(String name,Surface surface,Handler callback,MovieClock clock) throws Exception {
+            video=surface==null?null:report;
             try (AssetFileDescriptor fd=getAssets().openFd("cinema.mp4")) {
                 ex.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
                 String mime=surface==null?"audio/mp4a-latm":"video/hevc";
@@ -117,17 +136,21 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                     MediaFormat fmt=ex.getTrackFormat(i);
                     if (!mime.equals(fmt.getString(MediaFormat.KEY_MIME))) continue;
                     ex.selectTrack(i);
+                    if (surface!=null && surfaceRotation>=0)
+                        fmt.setInteger(MediaFormat.KEY_ROTATION,surfaceRotation);
                     log("open %s %s",name,fmt);
                     codec=MediaCodec.createByCodecName(name);
                     codec.configure(fmt,surface,null,0);
                     if (surface!=null) codec.setOnFrameRenderedListener(new MediaCodec.OnFrameRenderedListener() {
                         public void onFrameRendered(MediaCodec mc,long pts,long ns) {
+                            long delivered=video==null?0:System.nanoTime();
                             if (pts>=0 && pts<6100000) {
                                 videoUs=pts;
                                 renderNs=ns;
                                 if (clock!=null) clock.rendered(pts,ns);
                                 rendered++;
                             }
+                            if (video!=null && pts!=Long.MAX_VALUE) video.rendered(pts,ns,delivered);
                         }
                     },callback);
                     codec.start();
@@ -145,10 +168,15 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                     endIn=n<0;
                     codec.queueInputBuffer(i,0,Math.max(n,0),endIn?0:ex.getSampleTime(),
                         endIn?MediaCodec.BUFFER_FLAG_END_OF_STREAM:0);
-                    if (!endIn) ex.advance();
+                    if (!endIn) {
+                        if (video!=null) video.firstInput(System.nanoTime());
+                        ex.advance();
+                    }
                 }
             }
             int i=codec.dequeueOutputBuffer(info,4000);
+            if (video!=null && i>=0 && info.size>0 && (info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)
+                video.decoded(info.presentationTimeUs,System.nanoTime());
             if (i==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 MediaFormat fmt=codec.getOutputFormat();
                 log("format %s",fmt);
@@ -193,6 +221,8 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
     void stream(Surface surface,int frames,boolean low,boolean adaptive) throws Exception {
         check(frames==2048 || frames==3072 || frames==4104,"use 2048, 3072 or 4104 stream_frames");
         long open=System.nanoTime();
+        boolean direct=surfaceRotation>=0;
+        boolean streamReady=false;
         HandlerThread callbacks=new HandlerThread("CinemaPTS");
         callbacks.start();
         try (AudioFeed audio=new AudioFeed(this,frames,low,adaptive);
@@ -227,7 +257,13 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                 }
                 if (timestamp) fromTimestamp++;
                 if (target<now-33333000L) late++;
-                v.codec.releaseOutputBuffer(i,Math.max(now,Math.min(target,now+15000000L)));
+                long when=Math.max(now,Math.min(target,now+15000000L));
+                long submit=report==null?0:System.nanoTime();
+                v.codec.releaseOutputBuffer(i,when);
+                if (report!=null) {
+                    report.released(pts,submit,when,System.nanoTime());
+                    if (queued==0) log("movie first_submit %s",report.first());
+                }
                 queued++;
                 if (queued%30==0) {
                     log("stream queued=%d pts_us=%d rendered=%d video_us=%d texture=%d written=%d head=%d xruns=%d buffer=%d ts_n=%d av_us=%s",
@@ -238,20 +274,41 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
             long drain=System.nanoTime()+900000000L;
             while (!stopped && System.nanoTime()<drain) {
                 audio.healthy();
-                if (audio.drained.getCount()==0 && rendered>=175 && updates>=175) break;
+                boolean caughtUp=direct?report.count()==FrameReport.N:(rendered>=175 && updates>=175);
+                if (audio.drained.getCount()==0 && caughtUp) break;
                 Thread.sleep(10);
             }
             audio.healthy();
-            boolean played=queued==180 && rendered>=170 && updates>=160 &&
+            boolean played=queued==180 && (direct || (rendered>=170 && updates>=160)) &&
                 audio.head>=285000 && audio.written==audio.decoded && audio.drained.getCount()==0;
             log("stream stats %s",audio.clock.summary());
-            boolean ok=played && audio.clock.underruns()==0;
+            streamReady=played && audio.clock.underruns()==0;
             log("%s stream software requested=%d final=%d grows=%d decoded=%d rms=%.1f written=%d head=%d drained=%s underruns_before_drain=%d underruns_steady=%d queued=%d rendered=%d texture=%d late=%d ts_paced=%d first_head_ms=%.1f elapsed_ms=%.1f",
-                ok?"PASS":"INCOMPLETE",frames,audio.effective,audio.adaptCount,audio.decoded,audio.rms,
+                direct?"DIRECT":(streamReady?"PASS":"INCOMPLETE"),frames,audio.effective,audio.adaptCount,audio.decoded,audio.rms,
                 audio.written,audio.head,audio.drained.getCount()==0,audio.beforeDrain,audio.clock.underruns(),
                 queued,rendered,updates,late,fromTimestamp,
                 audio.firstHeadNs==0?-1:(audio.firstHeadNs-audio.playNs)/1e6,(System.nanoTime()-audio.playNs)/1e6);
-        } finally { callbacks.quitSafely(); }
+        } finally {
+            callbacks.quitSafely();
+            if (report!=null) {
+                // Count only notifications the codec actually delivered.
+                // A callback thread that fails to drain is inconclusive.
+                if (!stopped) callbacks.join(500);
+                log("movie first %s",report.first());
+                log("movie last %s",report.row(FrameReport.N-1));
+                log("movie path=%s callbacks_stopped=%s %s",direct?"direct":"texture",
+                    !callbacks.isAlive(),report.summary());
+                if (!stopped && getIntent().getBooleanExtra("frame_samples",false)) {
+                    for (int i=0;i<FrameReport.N && !stopped;i++)
+                        log("movie sample %s",report.row(i));
+                }
+            }
+        }
+        if (direct) {
+            boolean exact=!callbacks.isAlive() && report.complete();
+            log("%s direct audio_steady_and_queued=%s exact_callbacks=%s",
+                !stopped && streamReady && exact?"CODEC_COMPLETE":"INCOMPLETE",streamReady,exact);
+        }
     }
     void play(Surface surface) throws Exception {
         long start=System.nanoTime();
