@@ -32,6 +32,7 @@ SERIES = [
     "pacific-dsi-link-ready.patch",
     "pacific-fixed-lvs.patch",
     "pacific-hci-uart.patch",
+    "pacific-watchdog.patch",
 ]
 
 
