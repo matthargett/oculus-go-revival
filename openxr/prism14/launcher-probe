@@ -13,7 +13,7 @@ test -d /data/local/tmp/apptest
 test ! -e /dev/block/bootdevice
 test "$(cmd activity get-current-user)" = 0
 active() {
-    $t timeout -s KILL 3 dumpsys power | $t grep -q 'mWakefulness=Awake'
+    $t timeout -s KILL 3 dumpsys power | $t grep 'mWakefulness=Awake' >/dev/null
 }
 case "$op" in
     prepare)
@@ -47,7 +47,7 @@ component=$($t timeout -s KILL 4 cmd package resolve-activity --brief --user 0 "
 case "$component" in "$pkg/"*) ;; *) echo "No matching launcher component."; exit 5 ;; esac
 $t timeout -s KILL 15 cmd activity start -W --user 0 "$@" -n "$component"
 for attempt in 1 2 3 4 5 6; do
-    focus=$($t timeout -s KILL 3 dumpsys window | $t grep 'mCurrentFocus=' | $t head -1)
+    focus=$($t timeout -s KILL 3 dumpsys window displays | $t grep 'mCurrentFocus=' | $t head -1)
     case "$focus" in *" $pkg/"*) echo "$focus"; exit 0 ;; esac
     $t sleep 0.4
 done
