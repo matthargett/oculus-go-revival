@@ -70,6 +70,9 @@ class Lineage:
             def add(path, data, mode, uid=0, gid=0):
                 filename = 'entry%d' % len(spec)
                 (root/filename).write_bytes(data)
+                # gen_init_cpio -t covers synthetic entries. For regular files
+                # the tool uses the input mtime. Normalize only our new copy.
+                os.utime(root/filename, (0, 0))
                 spec.append(f"file /{path} {filename} {mode:04o} {uid} {gid}")
 
             for name, mode, uid, gid, data in entries(self.args.donor):
