@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 ORIGINAL = "21dfb7680b3e4dc0d9f7f52cc2f2d93d012481a93d72801fb574023cbf548eb3"
-PATCHED = "6d6b263c7da72f16d7a62b2262ed8d54ddab1ecee271c6863bf7aff8efaf137f"
+PATCHED = "e13fb0ab3f9fd2b6b0e055e7a12e7deffcc071e2f050c2083e8615fac0878960"
 
 
 def kernel_source(tree, scratch):
@@ -39,6 +39,7 @@ def fixture(source):
 #include <errno.h>
 #include <stdbool.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define ARRAY_SIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define XATTR_SECURITY_PREFIX "security."
@@ -47,6 +48,7 @@ def fixture(source):
 #define XATTR_TRUSTED_PREFIX_LEN (sizeof(XATTR_TRUSTED_PREFIX) - 1)
 #define IS_ENABLED(key) (enabled)
 struct super_block { void *s_fs_info; };
+struct inode { struct super_block *i_sb; unsigned i_mode; };
 struct shmem_mount { bool android_xattrs; };
 """ + validator + """
 static int parse(bool *android_xattrs, const char *value, bool remount, bool enabled)
@@ -61,7 +63,9 @@ bad_val:
 int main(void)
 {
     struct shmem_mount m = {0}, other = {0};
-    struct super_block sb = {&m}, os = {&other};
+    struct super_block opt = {&m}, plain = {&other};
+    struct inode sb = {&opt, 0040700}, os = {&plain, 0040700};
+    struct inode db = {&opt, 0100600}, off = {&plain, 0100600};
     const char *names[] = {"user.default", "user.serial", "user.inode_cache",
         "user.inode_code_cache", "user.cache_tombstone", "user.cache_group"};
     const char *bad[] = {"user.", "user.encoding", "user.serial2", "user.serial.extra",
@@ -80,6 +84,17 @@ int main(void)
         assert(shmem_xattr_validate(&sb, names[i], 64) == 0);
         assert(shmem_xattr_validate(&sb, names[i], 65) == -E2BIG);
     }
+    /* Directory, symlink and device modes cannot carry the database key. */
+    struct inode link = {&opt, 0120777}, device = {&opt, 0020600};
+    assert(shmem_xattr_validate(&link, "user.uuid", 36) == -EOPNOTSUPP);
+    assert(shmem_xattr_validate(&device, "user.uuid", 36) == -EOPNOTSUPP);
+    assert(shmem_xattr_validate(&db, "user.uuid", 0) == 0);
+    assert(shmem_xattr_validate(&db, "user.uuid", 36) == 0);
+    assert(shmem_xattr_validate(&db, "user.uuid", 37) == -E2BIG);
+    assert(shmem_xattr_validate(&sb, "user.uuid", 36) == -EOPNOTSUPP);
+    assert(shmem_xattr_validate(&off, "user.uuid", 36) == -EOPNOTSUPP);
+    assert(shmem_xattr_validate(&db, "user.uuid.extra", 36) == -EOPNOTSUPP);
+    assert(shmem_xattr_validate(&db, "user.extdbsessionid", 36) == -EOPNOTSUPP);
     for (int i = 0; i < ARRAY_SIZE(bad); ++i)
         assert(shmem_xattr_validate(&sb, bad[i], 0) == -EOPNOTSUPP);
     assert(!shmem_xattr_validate(&sb, "security.selinux", 150));
@@ -103,4 +118,4 @@ if __name__ == "__main__":
         subprocess.run([*cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
                         "-x", "c", "-", "-o", exe], input=code, text=True, check=True)
         subprocess.run([exe], check=True)
-    print("tmpfs marker checks passed for opt-in, remount, exact names, size and isolation")
+    print("tmpfs checks passed for opt-in, remount, exact names, UUID file type, size and isolation")
