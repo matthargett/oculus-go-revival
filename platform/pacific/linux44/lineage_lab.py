@@ -125,9 +125,19 @@ class Lineage:
                 }[self.args.framework]
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
+                                f"-DALLOCATOR={int(bool(self.args.allocator))}",
                                 HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
                 spec.append("dir /framework-ld 0755 0 0")
-                add("framework-ld/ld.config.txt", (HERE/"framework-ld.config.txt").read_bytes(), 0o444)
+                ld = (HERE/"framework-ld.config.txt").read_bytes()
+                if self.args.allocator:
+                    data = self.args.allocator.read_bytes()
+                    require(len(data)==11538432 and hashlib.sha256(data).hexdigest() ==
+                            "7dc1f7bc792bfb8b2eb6a483bbf57b1394299611aa218ae0136c89a1824d457c",
+                            "wrong display bundle")
+                    from framework_sphal import framework_sphal
+                    ld = framework_sphal(ld)
+                    ld = b"dir.vendor = /vendor/bin/hw\n" + ld + (HERE/"vendor-ld.config.txt").read_bytes()
+                add("framework-ld/ld.config.txt", ld, 0o444)
                 add("system/bin/fwlab", (root/"fwlab").read_bytes(), 0o755)
             if self.args.kgsl:
                 spec.extend(["dir /lib 0755 0 0", "dir /vendor/firmware 0755 0 0",
@@ -178,7 +188,9 @@ if __name__ == "__main__":
     cli.add_argument("--framework", choices=["probe", "full"])
     cli.add_argument("--kgsl", type=Path)
     cli.add_argument("--egl", type=Path)
+    cli.add_argument("--allocator", type=Path)
     args = cli.parse_args()
+    require(not args.allocator or (args.kgsl and args.framework=="full"), "allocator needs KGSL and full")
     require(not args.egl or args.kgsl, "EGL requires KGSL")
     os.umask(0o077)
     build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, False, Lineage(args))
