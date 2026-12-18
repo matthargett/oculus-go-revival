@@ -28,6 +28,7 @@ SERIES = [
     "pacific-usb.patch",
     "pacific-charge-fault.patch",
     "pacific-layer-color.patch",
+    "pacific-split-probe.patch",
 ]
 
 

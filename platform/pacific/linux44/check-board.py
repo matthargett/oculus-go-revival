@@ -91,6 +91,18 @@ def compare(stock, donor):
     ref = hardware(stock)
     got = hardware(donor)
     failures = []
+    if ref["/"]["model"] == b"Oculus Pacific EVT\0":
+        # Stock names MPP5 despite disabling it. The 3.18 GPIO lookup
+        # therefore skipped this output, leaving the GPIO11 DC/DC gate.
+        # Drop only this exact stale reference from the expected tree.
+        dsi = "/soc/qcom,mdss_dsi@0/qcom,mdss_dsi_ctrl0@994000"
+        pm = "/soc/qcom,spmi@400f000/qcom,pm8994@0"
+        mpp5 = ((pm + "/mpps", struct.pack(">II", 5, 0)),)
+        dc11 = ((pm + "/gpios", struct.pack(">II", 11, 0)),)
+        if (ref[dsi].pop("qcom,platform-enable-gpio", None) != mpp5 or
+                ref[pm + "/mpps/mpp@a400"]["status"] != b"disabled\0" or
+                ref[dsi].get("qcom,platform-dcdc-gpio") != dc11):
+            failures.append("unexpected stock EVT display controls")
     for path in sorted(ref.keys() | got.keys()):
         if path not in ref or path not in got:
             failures.append(f"node mismatch at {path}")
