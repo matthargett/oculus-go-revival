@@ -61,7 +61,7 @@ int AParcel_readInt32(const AParcel *p,int *n) {
 }
 int AParcel_readString(const AParcel *p, void *s, bool (*cb)(void*,int32_t,char**)) {
     int n; char *buf;
-    if(AParcel_readInt32(p,&n)||!cb(s,n,&buf))return STATUS_BAD_VALUE;
+    if(AParcel_readInt32(p,&n)||!cb(s,n,n==-1 ? NULL : &buf))return STATUS_BAD_VALUE;
     if(n>0){memset(buf,'a',n);buf[n-1]=0;}return 0;
 }
 int AParcel_readBool(const AParcel *p,bool *b) { int n=0;int r=AParcel_readInt32(p,&n);*b=n;return r; }
@@ -86,6 +86,13 @@ static int call(int op,AParcel p) {
 }
 #define DO(op,...) call(V_##op,(AParcel){.n=sizeof((int[]){__VA_ARGS__})/sizeof(int),.fields={__VA_ARGS__}})
 int main(void) {
+    struct text name={.bytes="other"};
+    char *slot=name.bytes;
+    assert(receive_text(&name,-1,NULL) && !name.bytes[0]);
+    assert(receive_text(&name,-1,&slot) && !slot);
+    assert(!receive_text(NULL,-1,NULL));
+    assert(!receive_text(&name,1,NULL));
+    assert(!receive_text(&name,257,&slot));
     ram=1;
     assert(DO(monitor)==0);
     assert(DO(setUserKeyProtection,0)==0);

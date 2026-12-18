@@ -69,7 +69,14 @@ static binder_status_t reply(AParcel *out, int err) {
 struct text { char bytes[256]; };
 static bool receive_text(void *ctx,int32_t len,char **buf) {
     struct text *s=ctx;
-    if (len==-1) { s->bytes[0]=0; *buf=NULL; return true; }
+    if (!s) return false;
+    if (len==-1) {
+        // AParcel passes no output slot for a null String (internal volume).
+        s->bytes[0]=0;
+        if (buf) *buf=NULL;
+        return true;
+    }
+    if (!buf) return false;
     if (len<1 || (size_t)len>sizeof(s->bytes)) return false;
     *buf=s->bytes;
     return true;
