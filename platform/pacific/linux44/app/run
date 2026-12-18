@@ -1,0 +1,38 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+export PATH=/system/bin
+export ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_ASSETS=/system/app ANDROID_STORAGE=/storage
+export ANDROID_ART_ROOT=/apex/com.android.art ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
+export ANDROID_I18N_ROOT=/apex/com.android.i18n ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
+export ANDROID_CONSCRYPT_ROOT=/apex/com.android.conscrypt
+D=/data/local/tmp/apptest
+export TMPDIR=/data/local/tmp HOME=/data/local/tmp CLASSPATH=$D/check.dex
+cd "$D"
+[ "$(/system/bin/toybox id -u)" = 2000 ] || exit 3
+[ "$#" -le 1 ] || exit 8
+case "${1:-}" in
+    "") set -- --lite-native ;;
+    --full) set -- ;;
+    --native|--assets-native|--lite-native) ;;
+    *) exit 8 ;;
+esac
+if [ "$#" -ne 0 ]; then
+    /system/bin/toybox sha256sum -c packages.sha256
+fi
+echo 'pacific-app deriving classpaths'
+/apex/com.android.sdkext/bin/derive_classpath /data/local/tmp/classpath
+while read -r word name value extra; do
+    [ "$word" = export ] && [ -z "$extra" ] || exit 4
+    case "$name" in
+        BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|STANDALONE_SYSTEMSERVER_JARS)
+            export "$name=$value" ;;
+        *) exit 5 ;;
+    esac
+done </data/local/tmp/classpath
+: "${BOOTCLASSPATH:?missing bootclasspath}" "${DEX2OATBOOTCLASSPATH:?missing dex2oat bootclasspath}"
+case ":$BOOTCLASSPATH:" in *:/system/framework/framework.jar:*) ;; *) exit 6 ;; esac
+echo "pacific-app classpath lengths ${#BOOTCLASSPATH} ${#DEX2OATBOOTCLASSPATH}"
+exec /system/bin/app_process64 -Xnoimage-dex2oat \
+    -Ximage:/data/local/tmp/boot.art -Djava.io.tmpdir=/data/local/tmp \
+    /system/bin PacificApp "$D/prism-pixel.apk" "$D/prism-gles.apk" "$D/prism-dawn.apk" "$@"
