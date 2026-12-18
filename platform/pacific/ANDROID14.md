@@ -17,7 +17,10 @@ compositor, calibrated head tracking and production frame pacing remain
 open. None of these packages persist after the temporary boot.
 
 The [movie test](linux44/cinema/DIRECT.md) now exercises the software
-primary in low-latency mode. The real [playback frontend](linux44/avcs/frontend/README.md)
+primary in low-latency mode. The [software mixer test](linux44/cinema/loop/README.md)
+identified 12 of 12 stereo sections twice without spacing changes in
+[boot 158](../../docs/pacific-lab.md#verifying-cinemas-decoded-soundtrack).
+Both readings cover only software delivery. The real [playback frontend](linux44/avcs/frontend/README.md)
 registered with no backend or stream. The [wired path](linux44/avcs/wired/README.md)
 still requires review before hardware playback. [Frame measurements](../../openxr/prism14/timing/README.md)
 put most of the GPU time in the scene pass at full eye resolution.

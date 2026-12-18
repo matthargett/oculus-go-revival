@@ -780,6 +780,46 @@ submix denied fast mode. The normal software primary granted it.
 SurfaceFlinger and audioserver had zero nice and realtime priority limits.
 No test routed sound to a physical device.
 
+#### Verifying Cinema's decoded soundtrack
+
+Boot 158 used the same temporary image and identical Prism packages.
+Cinema reserved at least 32,768 frames of decoded AAC ahead of the
+AudioTrack writer. Its fast output still defaulted to 3,072 frames.
+For normal mode the requested size now respects the reported minimum
+within capacity. No screenshots or live window dumps ran during the
+movies. These changes prevent attributing the improvement to any one
+of them. The five trials each lasted six seconds.
+
+| Start | Buffer / mode | Audio ready | Median estimated tail | Late releases | Intervals over 50 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Cold launcher | 3,072 fast | 1,292 ms | 118.55 ms | 0 | 1 |
+| Software mixer A | 4,104 normal | 1,839 ms | 141.08 ms | 2 | 4 |
+| Launcher after Dawn | 3,072 fast | 1,086 ms | 118.28 ms | 0 | 2 |
+| Software mixer B | 4,104 normal | 2,002 ms | 141.11 ms | 1 | 2 |
+| Warm explicit option | 2,048 fast | 1,640 ms | 97.07 ms | 0 | 1 |
+
+All five starts delivered 180 matching codec callbacks and drained
+288,768 stereo frames at 48 kHz with zero underruns before drain.
+There were no empty queue polls. The longest observed writer loop gap
+was 5.152 ms. Audio ready measures stream setup until the request to
+play. Late releases exceeded the audio clock by 33.333 ms. The intervals
+are between codec-reported render timestamps. They cannot verify the
+displayed cadence. Two invalid present-fence warnings remained.
+
+Both independent software mixer runs matched all 12 stereo patches
+with no spacing changes. The lowest correlation was 0.94237. The
+estimated interval from nominal playback to submix read had a median
+between 90.70 and 127.30 ms in A and between 89.21 and 119.97 ms in B.
+These are bounds derived from observed timestamps. The corresponding
+p95 ranges were 103.77 to 140.36 ms and 99.10 to 129.87 ms.
+
+Dawn again negotiated OpenXR, passed the eye check and closed after
+76 frames. The smaller fast buffer saved about 21 ms of estimated
+queue time on one warm trial. Keep the 3,072-frame default pending
+repeat trials with the smaller size under cold and handoff load. No
+software queue or loopback measurement establishes audible latency.
+No analog output or input was connected to the RAM guest.
+
 #### Updating the same stereo layer
 
 Once the permission service was available, the shell UID repeated the
