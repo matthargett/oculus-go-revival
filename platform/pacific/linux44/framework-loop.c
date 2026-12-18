@@ -27,7 +27,7 @@
 #define INPUT "/data/local/tmp/framework.sqfs"
 static int logfd;
 #define logmsg(...) dprintf(logfd, "<4>pacific-fw: " __VA_ARGS__)
-#define check(x) do { if (!(x)) {int e=errno;logmsg("failed line=%d errno=%d\n",__LINE__,e);exit(1);} } while (0)
+#define check(x) do { if (!(x)) {int e=errno;logmsg("failed %s line=%d errno=%d\n",__FILE_NAME__,__LINE__,e);exit(1);} } while (0)
 static void digest(int fd,size_t size,const char *expected) {
     void *library=dlopen("libcrypto.so",RTLD_NOW|RTLD_LOCAL);
     check(library);
@@ -159,6 +159,15 @@ static void run_app_checks(void) {
     bind_root("/sys");
     // libselinux in the system service manager reads the nested status mount.
     bind_root("/sys/fs/selinux");
+#if TEST_SERVICES
+    // Android recovery init already generated the cgroup map.
+    check(!access("/dev/cgroup_info/cgroup.rc",R_OK));
+    check(!mkdir(ROOT "/dev/cgroup_info",0755));
+    bind_root("/dev/cgroup_info");
+    check(!mount(NULL,ROOT "/dev/cgroup_info",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
+    bind_root("/sys/fs/cgroup");
+    check(!mount(NULL,ROOT "/sys/fs/cgroup",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
+#endif
 #if ALLOCATOR
     check(!mount(NULL,ROOT "/sys",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
 #endif
