@@ -5,12 +5,23 @@ Android 14 reads `user.serial` to verify that a directory belongs to the
 expected Android user. PackageManager treats `ENOTSUP` as a verification
 failure and tries to destroy the directory.
 
-The optional [tmpfs patch](pacific-tmpfs-xattrs.patch) allows six exact
+The optional [tmpfs patch](pacific-tmpfs-xattrs.patch) allows seven exact
 names on an explicitly opted-in tmpfs instance. Android can store
 `user.serial`, `user.default`, `user.inode_cache`, `user.inode_code_cache`,
 `user.cache_group` and `user.cache_tombstone`. Each value is limited to
-64 bytes. VFS permission checks, security hooks and existing tmpfs xattr
+64 bytes. The seventh key, `user.uuid`, is limited to 36 bytes and regular
+files. VFS permission checks, security hooks and existing tmpfs xattr
 storage remain in use. Other mounts keep their original behavior.
+
+## Why a regular file needs an attribute
+
+In the Android 14 guest, MediaProvider crashed creating the database
+schema. The failing call was `DatabaseHelper.resetAndGetUuid` at line
+2237. The staged MediaProvider module passes its SQLite database path,
+`user.uuid`, a random UUID encoded as a 36-byte string and flags 0 to
+`Os.setxattr`. The earlier six-marker kernel returned `ENOTSUP`. Allowing
+this key on regular files covers that call and subsequent UUID reads.
+Backup, row counter and session attributes remain out of scope.
 
 ## Build and check
 
@@ -29,14 +40,18 @@ temporary copy if needed. It compiles the new option branch and validator
 and checks their behavior with two simulated mounts. It does not mount a
 filesystem or run Android.
 
-Use this kernel only in a temporary guest. Append `,android_xattrs=1` to
-the option list of its **initial** `/data` tmpfs mount. Remounts cannot
+Use this kernel only in a temporary guest. The `--activities` guest builder
+adds `,android_xattrs=1` to the option list of its **initial** `/data`
+tmpfs mount. For a manual guest add the same option there. Remounts cannot
 change the setting. Leave other tmpfs instances alone. The default kernel
 does not recognize this option.
 
 Check `/proc/mounts` for the option on `/data`, then inspect PackageManager
 logs for user-directory verification and creation of app cache directories.
-The mount and all its attributes disappear on reboot.
+On a fresh guest, check that MediaProvider opens the database after user
+unlock and that the process survives. A successful PackageManager start
+alone does not exercise the database UUID path. The mount and all its
+attributes disappear on reboot.
 
 ## Pacific result
 
