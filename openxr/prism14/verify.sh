@@ -1,0 +1,49 @@
+#!/bin/bash
+# Host-only audit of the diagnostic builds. No device or network access.
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+source ./common.sh
+"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror test.cpp -o build/audit-test
+build/audit-test
+"$SHADER_TOOLS/spirv-val" --target-env vulkan1.1 build/present.vert.spv
+"$SHADER_TOOLS/spirv-val" --target-env vulkan1.1 build/present.frag.spv
+for apk in broker.apk pacificxr14-check.apk prism14-full-{vulkan,gles,dawn}.apk; do
+    "$BUILD_TOOLS/apksigner" verify "$apk"
+done
+python3 -B - <<'PY'
+import hashlib,os,pathlib,re,subprocess,tempfile,zipfile
+Path=pathlib.Path
+scene=Path(os.environ['REPO'])/'openxr/scene'
+base=Path('clients')
+for file in ['quality.h','prism.h','vulkan.cpp','gles.cpp','shaders.py','bounce.glsl','scene.glsl','resolve.glsl',
+             'dawn/start.h','dawn/stereo.h','dawn/renderer.cpp','dawn/prism.wgsl']:
+    assert (scene/file).read_bytes()==(base/Path(file).name).read_bytes(), file
+assert 'q.inner!=1280' in (base/'prism.cpp').read_text() and 'q.innerHeight!=1440' in (base/'prism.cpp').read_text()
+assert 'trackingProperties.orientationTracking = XR_FALSE;' in Path('build/runtime_go.cpp').read_text()
+assert 'XR_VIEW_STATE_ORIENTATION_TRACKED_BIT' not in Path('build/runtime_go.cpp').read_text()
+readelf=Path(os.environ['TOOL'])/'llvm-readelf'
+loader=Path(os.environ['KHR_LOADER']).read_bytes()
+assert hashlib.sha256(loader).hexdigest()=='49a3cb45735a23e596711ba3127e407cd34a0ce2ed09dbd4f1d1839006b96d0f'
+for target in ['runtime','gles','vulkan','dawn']:
+    path='pacificxr14-check.apk' if target=='runtime' else 'prism14-full-'+target+'.apk'
+    name='libpacificxr.so' if target=='runtime' else 'libprism.so'
+    expected=['libvulkan.so'] if target=='vulkan' else ['libEGL.so','libGLESv3.so']
+    if target=='runtime': expected.append('libvulkan.so')
+    else: expected.append('libopenxr_loader.so')
+    if target=='dawn': expected.append('libz.so')
+    prefix='lib/arm64-v8a/'
+    with zipfile.ZipFile(path) as apk, tempfile.TemporaryDirectory(dir='build') as td:
+        libs=[p for p in apk.namelist() if p.endswith('.so')]
+        expect={prefix+name}
+        if target!='runtime':
+            expect.add(prefix+'libopenxr_loader.so')
+            assert apk.read(prefix+'libopenxr_loader.so')==loader
+        assert set(libs)==expect and len(libs)==len(expect)
+        so=Path(apk.extract(prefix+name,td))
+        info=subprocess.check_output([readelf,'-h','-d','--dyn-syms',so],text=True)
+        assert 'AArch64' in info and ('xrNegotiateLoaderRuntimeInterface' if target=='runtime' else 'ANativeActivity_onCreate') in info
+        deps=set(re.findall(r'Shared library: \[(.*)\]',info))
+        assert set(expected)<=deps and deps<=set(expected+['liblog.so','libandroid.so','libdl.so','libm.so','libc.so']),deps
+        print(target,hashlib.sha256(so.read_bytes()).hexdigest(),' '.join(sorted(deps)))
+PY
