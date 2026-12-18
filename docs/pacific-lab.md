@@ -349,7 +349,7 @@ Audio pinctrl and flash LED probes still failed.
 ### Active RAM diagnostics on an EVT
 
 We checked both 64 MiB boot partitions by SHA-256 before and after
-each of 18 further temporary boots. All matched. The last run ended in
+each of 21 further temporary boots. All matched. The last run ended in
 Android 7.1.1 on slot B with Linux 3.18.31 and non-root ADB. The
 [active lab](../platform/pacific/linux44/LAB.md) runs one bounded worker
 at a time under an ARM64 init. The sensors stream together. The tests
@@ -376,8 +376,13 @@ and restored the original signatures. All twelve pairs of DSI signatures
 matched across the traced and untraced runs. The trace showed a 16-byte
 command transfer at each change and after switching off. The width
 register counts groups of four rows. This confirms command delivery
-to the display interface. Optical alignment, persistence and motion-to-photon latency
-still need a wearer and instrumentation.
+to the display interface.
+
+A separate through-lens test held each chart for 15 seconds. The wearer
+confirmed both the 60 Hz and 72 Hz patterns were upright and aligned.
+All 12 signature pairs matched the combined run. This confirms the test
+chart on one device. Measuring persistence and motion-to-photon latency
+still requires optical instrumentation.
 
 #### Adreno and sensor streams
 
@@ -406,11 +411,22 @@ the final 86-byte patch transfer yielded a single extra 0x80 byte.
 The parser tolerates that byte only on this specific handoff and still
 requires the expected acknowledgement. Linux H4 powered Classic and
 SSP. An early test faulted during double unregistration. The fixed
-driver powered down and detached cleanly in subsequent tests. Three
-inquiries in 30 seconds found no matching pad. The
-[DualSense test](../platform/pacific/linux44/HID-RAM.md) has host
-coverage for controls, sensor reports, touch, light and rumble.
-A live controller remains necessary.
+driver powered down and detached cleanly in subsequent tests.
+
+The [live DualSense test](../platform/pacific/linux44/HID-RAM.md)
+found the selected pad, completed temporary Simple Pairing and opened
+encrypted control and interrupt channels. The socket reset after 855 ms.
+The 833 ms of full input contained 661 valid reports, no corrupt reports,
+660 advancing sensor timestamps, 622 samples with motion and a maximum
+delivery gap of 3 ms. The wearer felt a brief rumble and did not see
+cyan. There was no recorded button, stick, trigger or touch activity
+before the reset. The following 30-second scan missed the controller.
+
+This reproduces a short connection without Android's Bluetooth service.
+The initial socket error cannot identify the side that ended the link.
+The updated test includes an event-only HCI observer, a limited host
+Device ID responder and a three-second delay before light and motor
+commands. Sustained interaction remains unverified.
 
 ### Earlier offline build
 
