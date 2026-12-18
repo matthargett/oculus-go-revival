@@ -135,6 +135,7 @@ class Lineage:
                 }[self.args.framework]
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
+                                f"-DTEST_STEREO={int(bool(self.args.stereo))}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
@@ -152,6 +153,12 @@ class Lineage:
                     if self.args.composer:
                         ld = b"dir.vendor = /vendor/bin\n" + ld
                     ld = b"dir.vendor = /vendor/bin/hw\n" + ld + (HERE/"vendor-ld.config.txt").read_bytes()
+                if self.args.stereo:
+                    dex = self.args.stereo.read_bytes()
+                    require(hashlib.sha256(dex).hexdigest() ==
+                            "4ae097268b8e0b3b67a9d4357f20e3a4dd065e3592df9fd92d5cc4c11ac495b7",
+                            "unexpected graphics probe dex")
+                    add("framework-ld/check.dex", dex, 0o444)
                 if self.args.zygote:
                     suspend = self.args.suspend_service.read_bytes()
                     require(hashlib.sha256(suspend).hexdigest() ==
@@ -212,10 +219,12 @@ if __name__ == "__main__":
     cli.add_argument("--egl", type=Path)
     cli.add_argument("--panel", action="store_true", help="enable a shell framebuffer test on the Go")
     cli.add_argument("--allocator", type=Path)
+    cli.add_argument("--stereo",type=Path)
     cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
     cli.add_argument("--zygote", action="store_true")
     cli.add_argument("--suspend-service",type=Path)
     args = cli.parse_args()
+    require(not args.stereo or args.composer, "stereo proof requires composer")
     require(not args.composer or args.zygote, "composer requires Zygote")
     require(not args.zygote or (args.allocator and args.suspend_service), "zygote requires allocator lab and signed suspend binary")
     require(not args.allocator or (args.kgsl and args.framework=="full"), "allocator needs KGSL and full")
