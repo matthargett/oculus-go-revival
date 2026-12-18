@@ -265,6 +265,9 @@ static void launch_zygote(void) {
     key_service("/system/bin/gatekeeperd","/data/misc/gatekeeper",1000);
 #endif
     start_hal("/system/bin/installd",0);
+#if TEST_IMU_READER
+    if (imu_ready) start_hal(IMU_READER,1000);
+#endif
     idmap_listener();
 #if TEST_COMPOSER
     start_hal("/vendor/bin/vndservicemanager",1000);

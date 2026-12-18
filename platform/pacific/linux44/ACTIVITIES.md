@@ -44,6 +44,42 @@ text mentioned CONFIG_CGROUP_CPUACCT, but the preceding libprocessgroup
 message reported EROFS on the UID directory. Check the mount before
 changing the kernel configuration.
 
+## Optional BMI055 reader
+
+The Zygote profile leaves motion disabled by default. Build the
+[Pacific reader](../../../openxr/prism14/MOTION.md#build-and-host-tests)
+in a private copy with NDK 30.0.16248370 and the patched kernel headers.
+Run the offline check from this directory. Set `OUT` to the kernel build
+directory and `PRISM` to the private copy of `openxr/prism14`.
+
+```sh
+READER="$PRISM/build/pacific-imu"
+python3 -B test-lineage-imu.py "$OUT" "$READER"
+```
+
+Append **one** option set to the existing `lineage_lab.py` command with
+`--zygote` and its prerequisites. Start with the rate check on a fresh RAM
+boot. Leave the standalone sensor probe off.
+
+| Additional options | Guest behavior |
+| --- | --- |
+| None | Omit the executable and isolate the sensors. |
+| `--imu-reader "$READER"` | Check chip IDs, log three one-second sample counts under `PacificIMU`, restore the registers and exit. No pose socket. |
+| `--imu-reader "$READER" --imu-calibrate` | Start a single long-lived reader for [supervised calibration](../../../openxr/prism14/MOTION.md#supervised-calibration). Use the `USE_IMU=1` runtime with the same three clients. |
+
+The builder checks the reader's size and SHA-256 before packaging it.
+Both modes retain only the BMI055 gyro and accelerometer on Pacific v1.1.
+The v1.0 device tree stays unchanged. If either device is absent or fails
+its sysfs identity check, the guest skips the reader. Both device nodes
+use mode 0600. The reader runs as UID/GID 1000 without supplementary
+groups. Apps receive no raw device access.
+
+Watch for `XR_IMU reader stopped result=0` after observation. A successful
+rate check does not establish headset axis mapping or live app tracking.
+In calibration mode, wait for a fresh calibrated pose before interpreting
+head motion. SIGTERM allows register restoration before the RAM guest
+stops. An abrupt restart can interrupt cleanup.
+
 ## Starting app windows
 
 A shell EGL probe used the same UID that owned KGSL and ION. Settings
