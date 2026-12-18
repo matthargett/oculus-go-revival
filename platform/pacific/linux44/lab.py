@@ -10,6 +10,7 @@ import tempfile
 
 from probe import build, require
 from optics import vertices
+import native_lab
 
 HERE = Path(__file__).resolve().parent
 
@@ -44,6 +45,9 @@ file /init init 0755 0 0
 file /lab lab 0755 0 0
 """
             files = {}
+            if self.args.native:
+                spec += native_lab.stage(self.args.native, root)
+                cmd.append("-DLAB_NATIVE")
             if not self.args.no_display:
                 cmd.append("-DLAB_DISPLAY")
             if self.args.mesh:
@@ -105,7 +109,7 @@ file /lab lab 0755 0 0
                 require(kind not in (2, 3), "init must be static")
             (root/"spec").write_text(spec)
             cpio = subprocess.check_output([out/"usr/gen_init_cpio", "-t", "0", "spec"], cwd=root)
-            require(len(cpio)<2*1024*1024 and elf in cpio and b"TRAILER!!!" in cpio,
+            require(len(cpio) < (native_lab.MAX_RAW if self.args.native else 2*1024*1024) and elf in cpio and b"TRAILER!!!" in cpio,
                     "bad or oversized cpio")
             return gzip.compress(cpio, mtime=0)
 
@@ -116,6 +120,7 @@ if __name__ == "__main__":
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, choices=range(0, 16), default=1,
                      help="extra seconds per refresh rate")
+    cli.add_argument("--native", type=Path, help="private standalone ARM64 bionic test directory")
     cli.add_argument("--mesh", type=Path, help="local Pacific v6 distortion-mesh.bin")
     cli.add_argument("--kgsl", type=Path, help="private directory of original A530 firmware")
     cli.add_argument("--no-display", action="store_true", help="leave panel drivers disabled")
@@ -125,6 +130,8 @@ if __name__ == "__main__":
     cli.add_argument("--bt-host", type=Path, help="original Go adapter address, six private HCI bytes")
     cli.add_argument("--pair", type=Path, help="pinned DualSense address, six private HCI bytes")
     args = cli.parse_args()
+    require(not args.native or (args.no_display and args.kgsl and not args.imu and not args.bt),
+            "--native requires --kgsl and --no-display only")
     require(not args.mesh or not args.no_display, "--mesh needs display")
     require(not args.pair or (args.bt and args.bt_host and args.fast and args.no_display
                               and not args.kgsl and not args.imu),

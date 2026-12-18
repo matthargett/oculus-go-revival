@@ -38,6 +38,10 @@ void report(const char *fmt, ...)
 #include "probe-kgsl.h"
 #endif
 
+#ifdef LAB_NATIVE
+#include "probe-native.h"
+#endif
+
 #ifdef LAB_IMU
 #include "probe-imu.h"
 #endif
@@ -87,6 +91,9 @@ int main(void)
 #endif
 #ifdef LAB_KGSL
     bounded(probe_kgsl,10);
+#endif
+#ifdef LAB_NATIVE
+    bounded(probe_native,55);
 #endif
 #ifdef LAB_IMU
     bounded(probe_imu,6);
