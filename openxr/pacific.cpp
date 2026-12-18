@@ -476,7 +476,8 @@ XrResult gfxCreateSwapchain(HxSessionGfx *g, const XrSwapchainCreateInfo *ci,
     if (ci->format != colorFormat()) return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
 #ifdef PACIFIC_VULKAN
     if (go_vk::path == go_vk::Path::Shared &&
-        (ci->width != go_vk::sharedExtent || ci->height != go_vk::sharedExtent))
+        (ci->width < 320 || ci->height < 320 || ci->width > go_vk::maxSharedExtent ||
+         ci->height > go_vk::maxSharedExtent || ((ci->width | ci->height) & 15)))
         return XR_ERROR_FEATURE_UNSUPPORTED;
     if (!go_vk::bindContext()) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     const bool mutableFormat = (ci->usageFlags & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT) != 0;

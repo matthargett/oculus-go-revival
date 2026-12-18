@@ -1,3 +1,4 @@
+#include "eye_extent.h"
 // Android 7 msm8996 gralloc0 to Android 10 msm8996 gralloc1.
 // Only the metadata changes. Both views borrow the same descriptor pair
 // from the allocation. Only the original handle may go back to gralloc0.
@@ -38,12 +39,13 @@ static int marlin_layout(MarlinLayout *out, const Desc *d, Handle h) {
     memcpy(&src, h, sizeof(src));
     int small = d->width == 64 && d->height == 64 && d->stride == 64;
     int large = d->width == 1001 && d->height == 733 && d->stride == 1280;
-    int xr = d->width == 1024 && d->height == 1024 && d->stride == 1280 &&
+    int xr = go_eye_extent(d->width, d->height) && go_eye_stride(d->width, d->stride) &&
         src.flags == 0x4100288;
     if (src.magic != 0x676d736d || src.fd < 0 || src.meta < 0 || src.offset || src.meta_offset ||
             src.format != 1 || d->format != 1 || d->usage != 0x300 || d->layers != 1 ||
             (!small && !large && !xr) || src.width != (int32_t)d->stride ||
-            src.height != (small ? 64 : xr ? 1024 : 736) || src.size != d->stride * (uint32_t)src.height * 4 ||
+            src.height != (small ? 64 : xr ? (int32_t)d->height : 736) ||
+            src.size != d->stride * (uint32_t)src.height * 4 ||
             !(src.flags & 0x08) || (src.flags & 0x0b004400)) {
         fprintf(stderr, "share.unsupported_gralloc magic=%x flags=%x format=%d %dx%d size=%u\n",
                 src.magic, src.flags, src.format, src.width, src.height, src.size);
