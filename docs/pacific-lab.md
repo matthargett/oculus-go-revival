@@ -478,6 +478,94 @@ a prefilled buffer. The 2.127 ms between log markers excludes Android
 mixing, hardware routing and transducers. No physical sink participated.
 See the [reproduction steps](../platform/pacific/linux44/avcs/asm/README.md).
 
+#### Reaching Android boot completion
+
+On the activity profile the software KeyMint provider registered under
+UID 1017. Keystore2 started, and the normal lock settings service completed
+first-user initialization. Keys and app storage were temporary. The Go's
+physical keystore and boot control were absent. The RAM-only volume
+follows Lineage's unencrypted and inactive-checkpoint branches. Rejecting
+the latter call caused a reboot with reason `Checkpoint commit failed`.
+
+The next image reached phase 1000, sys.boot_completed=1 and mBooted=true.
+This did not guarantee the user had unlocked. ART had exited normally
+after initial dex optimization. Framework clients subsequently waited
+on artd, and the foreground watchdog reported a wait on the user data
+preparation lock after 65 seconds. The activity profile now keeps a
+bounded supervisor for clean exits of the signed ART service.
+
+The remote submix test found all three synthetic markers with correlation
+1.0 and a constant 4,096-frame displacement. Write-to-read intervals were
+119.646, 152.524 and 153.675 ms. The actual buffer was 4,104 frames at
+48 kHz. Android reported performance mode 0 and one underrun. The host
+saw a timeout after the probe printed all three results. These measurements
+include the software capture path and do not demonstrate low-latency
+output or a speaker route.
+
+#### Getting past the launcher and into OpenXR
+
+The active boot tests use a temporary AOSP-derived user and the normal
+package manager. They never import the stock Android user's credentials
+or storage. The recovery transport has a separate service manager. All
+application commands run in the guest as the Android shell UID.
+
+| Check | Observation on the Go |
+| --- | --- |
+| User unlock | A null internal volume UUID arrived with no Binder output slot. Fixing that case let user 0 reach RUNNING_UNLOCKED and finish the boot broadcast. |
+| First NativeActivity | Android reported a successful launch while NativeActivity crashed in getObbDir. Setting EXTERNAL_STORAGE in Zygote fixed the unmounted-volume fallback without exposing media. |
+| Lineage HOME | Publishing the AppWidget feature started AppWidgetService. Boot 149 displayed QuickstepLauncher and registered 216 Binder services in one sample. |
+| XR discovery | The official installable broker found the service and library. It returned an empty cursor with no runtime selected. All three apps exited with XR_ERROR_RUNTIME_UNAVAILABLE. The [optional default](../openxr/prism14/DEFAULT-RUNTIME.md) handles an empty guest using the loader's standard fallback. |
+| MediaProvider | A separate exception came from storing user.uuid on a database file. The [opt-in mount](../platform/pacific/linux44/TMPFS-XATTR.md) accepts that file attribute up to 36 bytes. |
+
+Android composition and panel output are separate tests. Boot 148 logged
+562 atomic validation errors even though SurfaceFlinger could return
+layers. The [pipe-width fix](../platform/pacific/linux44/COMPOSER.md)
+eliminated those errors on boot 149. The next failure was a wait for
+a future display commit. Retire fences repeatedly showed 13/12, then
+14/13 after a ten-second timeout. KGSL reported a possible deadlock.
+
+A regular MediaPlayer Activity completed the 1,021 ms AAC asset. The
+[Cinema probe](../platform/pacific/linux44/cinema/README.md) also fed
+180 stereo HEVC frames and 288,768 decoded PCM frames on boot 149. Only
+six texture updates arrived while the display stalled. The independent
+[stereo loopback](../platform/pacific/linux44/latency/README.md) detected
+all 64 markers, yet the 960-frame window had 155 underruns. The speaker
+path remains separate. The [shared boost regulator](../platform/pacific/linux44/avcs/passive/README.md)
+had one software user in this guest. Both board revisions use that rail
+for the display backlight and audio.
+
+#### Three live OpenXR Activities
+
+On RAM boot 150 the normal Package Manager installed the Khronos
+installable broker, the optional system default in the Pacific runtime,
+and three ARM64 diagnostic clients. Activity Manager cold-started all
+three under user 0. They use the normal Khronos loader and the original
+Prism scenes. All three negotiated the runtime, acquired a window and
+reached FOCUSED. None used VrApi. The fixed seated projection used
+63.5 mm IPD and 1280×1440 per eye with software foveation off.
+
+| Client | Android cold start | XR frame 1 mismatched RGB positions | Later capture, differing L/R positions | MDSS completions/s |
+| --- | ---: | ---: | ---: | ---: |
+| GLES | 3,871 ms | 0 of 3,686,400 | 638,276 | 13.2 |
+| Vulkan | 2,286 ms | 0 of 3,686,400 | 699,516 | 12.6 |
+| Dawn with GLES | 2,730 ms | 0 of 3,686,400 | 650,622 | 12.3 |
+
+The first comparison uses released eye images and the corresponding
+window buffer. The [later captures](../openxr/prism14/CAPTURE.md) came
+from SurfaceFlinger during animation. All three were 2560×1440, with
+75 positive parallax matches and no reversed matches per capture.
+Duplicated and swapped eyes failed on all three. The [fence adjustment](../platform/pacific/linux44/PRESENT.md)
+eliminated ten-second waits in the retained log. Four invalid present
+fence warnings remained. Dawn logged 600 posts. The MDSS samples include
+startup, so they cannot establish sustained app rates. The configured
+panel rate was 72 Hz. No optical latency, calibrated tracking, lens
+distortion or asynchronous timewarp result follows from this test.
+
+The motion reader was reachable but stayed in calibration. The runtime
+reported tracked=0. A later movie install timed out under GPU load and
+the package remained frozen, despite a successful shell start status.
+An audio timing command in the same run hit its deadline without a result.
+
 #### Updating the same stereo layer
 
 Once the permission service was available, the shell UID repeated the

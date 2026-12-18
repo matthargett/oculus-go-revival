@@ -39,3 +39,23 @@ Check a temporary boot with multiple changing frames. Inspect the kernel
 console for `fb0_retire`, `waiter kgsl_sync_callback` and fence timeouts,
 and verify SurfaceFlinger present timestamps separately. A successful
 kernel build alone says nothing about visible cadence.
+
+## Pacific result
+
+The original console retained five MDSS wait failures from uptime 266.6
+to 306.8 seconds. The patched console covered 34.3 to 305.7 seconds with
+zero MDSS wait failures or timeouts.
+
+With the same 720 + 720 pipe split and this patch, all three Android 14
+Prism clients (GLES, Vulkan and Dawn over GLES) posted at least four
+frames each. Dawn reached 600 submissions. Each SurfaceFlinger
+capture contained two distinct, fully populated 1280 × 1440 views. The
+app log showed no further `Fence waitForever` stalls. Four scheduler
+warnings about an invalid present fence remained, three during startup
+and one near Vulkan's first frame.
+
+The guest reported 72 Hz. The three brief `measured_fps` samples were
+13.2, 12.6 and 12.3 MDSS completions per second, respectively. These
+counters cover the whole display and include startup. This run checks
+forward progress and composition. It cannot establish sustained refresh
+performance or through-lens latency.

@@ -10,8 +10,11 @@ hardware integration and report only implemented features.
 
 The [RAM guest tests](../../docs/pacific-lab.md#app-and-media-services-in-a-ram-guest)
 now combine the Android framework, system graphics, memory management
-and software media stack. Physical sound and calibrated head tracking
-remain separate hardware work.
+and software media stack. The guest unlocks a new user, starts Lineage
+HOME and runs all three [Prism Activities](../../openxr/prism14/CAPTURE.md)
+with the stock Android OpenXR loader. Physical sound, a lens-aware
+compositor, calibrated head tracking and production frame pacing remain
+open. None of these packages persist after the temporary boot.
 
 ## Boot and test in this order
 
@@ -56,7 +59,9 @@ remain separate hardware work.
    then measure acquisition and release fences under sustained load.
    Verify sensor timestamps, coordinate axes, bias, recenter and suspend.
    Compare time-to-photon with the stock path using the same optical rig.
-   The 4.4 MDSS clock warning still needs investigation.
+   The Go [pipe width](linux44/COMPOSER.md) and [present fence](linux44/PRESENT.md)
+   changes address two panel stalls. Check four remaining scheduler
+   warnings and quantify cadence over sustained workloads.
 4. **Video and audio.** Exercise the hardware decoder via MediaCodec into
    a Surface. Check long-GOP AVC and HEVC, color, stereo eye order, buffer
    ownership, timestamp continuity, seeking and dropped frames. Check
@@ -65,8 +70,9 @@ remain separate hardware work.
    Test jack detection and silence into a dummy load, then low-level
    left/right PCM, AudioTrack, underruns and A/V drift. Validate speaker
    calibration and protection before enabling the speakers.
-5. **XR.** Bring up a local OpenXR runtime with an Android broker and
-   loader. The [7.1 runtime](../../openxr/runtime/README.md) depends on
+5. **XR.** The [local OpenXR runtime](../../openxr/prism14/README.md) and
+   optional device default support managed GLES, Vulkan and Dawn-on-GLES
+   launches. The [7.1 runtime](../../openxr/runtime/README.md) depends on
    VrApi composition. For a replacement runtime, implement orientation
    tracking, the Go's lens mesh, predicted display times and late rotation.
    Start with VIEW and LOCAL spaces. Report position tracking only if
