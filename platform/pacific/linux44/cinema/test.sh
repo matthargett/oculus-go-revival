@@ -15,4 +15,5 @@ cmp "$work/clip" assets/cinema.mp4
 aapt dump permissions cinema.apk > "$work/permissions"
 ! grep -q uses-permission "$work/permissions" || exit 1
 aapt dump badging cinema.apk | grep -q "targetSdkVersion:'34'"
+aapt dump badging cinema.apk | grep -q "launchable-activity: name='org.gorevival.cinema14.Cinema'"
 echo "PASS verified APK, target SDK, permission list and movie payload"
