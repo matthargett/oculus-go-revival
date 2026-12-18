@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from probe import build, require
+from optics import vertices
 
 HERE = Path(__file__).resolve().parent
 
@@ -45,6 +46,10 @@ file /lab lab 0755 0 0
             files = {}
             if not self.args.no_display:
                 cmd.append("-DLAB_DISPLAY")
+            if self.args.mesh:
+                (root / "optics").write_bytes(vertices(self.args.mesh.read_bytes()))
+                spec += "file /optics optics 0400 0 0\n"
+                cmd.append("-DLAB_MESH")
             if self.args.imu:
                 cmd += ["-DLAB_IMU", "-iquote", self.args.src / "include/uapi/linux/oculus"]
             if self.args.kgsl:
@@ -111,6 +116,7 @@ if __name__ == "__main__":
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, choices=range(0, 16), default=1,
                      help="extra seconds per refresh rate")
+    cli.add_argument("--mesh", type=Path, help="local Pacific v6 distortion-mesh.bin")
     cli.add_argument("--kgsl", type=Path, help="private directory of original A530 firmware")
     cli.add_argument("--no-display", action="store_true", help="leave panel drivers disabled")
     cli.add_argument("--imu", action="store_true", help="sample the EVT IMU and magnetometer")
@@ -119,6 +125,7 @@ if __name__ == "__main__":
     cli.add_argument("--bt-host", type=Path, help="original Go adapter address, six private HCI bytes")
     cli.add_argument("--pair", type=Path, help="pinned DualSense address, six private HCI bytes")
     args = cli.parse_args()
+    require(not args.mesh or not args.no_display, "--mesh needs display")
     require(not args.pair or (args.bt and args.bt_host and args.fast and args.no_display
                               and not args.kgsl and not args.imu),
             "--pair needs --bt, --bt-host, --fast and --no-display with no other probes")

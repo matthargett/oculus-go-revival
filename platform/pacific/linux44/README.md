@@ -2,9 +2,12 @@
 
 This is an experimental source port for the Oculus Go. Keep it off boot
 partitions. The combined kernel payload lacks a ramdisk. It cannot replace
-a working Android image. An EVT reached ARM64 PID 1 and dual-link framebuffer registration
-in a [temporary RAM test](PROBE.md). Full Android, motion tracking,
-optical timing and charge control remain unverified.
+a working Android image. On a Go EVT, the [active RAM lab](LAB.md)
+verified calibrated framebuffer scanout at 60/72 Hz on both DSI links,
+Adreno command retirement and readback, three motion sensor streams
+and Linux H4 Bluetooth power and discovery. Full Android on 4.4,
+sensor fusion, live gamepad controls, optical timing and charge control
+remain unverified.
 
 ## Reproduce the source tree
 

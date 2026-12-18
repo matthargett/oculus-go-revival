@@ -4,7 +4,9 @@ Use only on an unlocked engineering headset with a physical recovery
 path. **Never flash this image.** A hang can require a forced power cycle.
 The program is a one-shot static ARM64 init. It cannot run Android apps,
 pair controllers or offer ADB. After the test the kernel requests a
-warm reboot directly into the existing system.
+warm reboot directly into the existing system. The separate
+[active lab](LAB.md) adds calibrated scanout, motion sensors, GPU and
+Bluetooth checks.
 
 ## Offline checks
 
@@ -37,7 +39,9 @@ successful transfer alone cannot establish kernel or userspace execution.
 ## Hardware isolation and evidence
 
 Both DTBs disable UFS, SD, PCIe, USB, charger, fuel gauge, motion sensors,
-GPU and firmware loaders. The packager checks that only the selected
+GPU, firmware loaders and the donor Tasha sound card. The donor
+machine driver tried to claim missing HTC amplifier GPIOs eight times
+per test. The sound card remains in the normal board build. The packager checks that only the selected
 status properties changed. Both PMIC power-on controllers, SPMI, PS_HOLD,
 IMEM and ramoops remain. The PMIC may still charge autonomously. The
 reset changes its restart reason. Normal Android activity after the

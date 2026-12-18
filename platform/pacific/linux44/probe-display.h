@@ -26,39 +26,16 @@ static int display_number(const char *path)
     if(fd>=0)close(fd);
     return val;
 }
-static uint32_t pixel(const struct fb_var_screeninfo *v,int r,int g,int b)
+#include "probe-optics.h"
+
+// Compose once per rate, before measuring cadence. Keep reads away
+// from the write-combined framebuffer and preserve any row padding.
+static uint32_t chart[2560*1440];
+static void paint(void *dst,int pitch,const struct fb_var_screeninfo *v,int change)
 {
-    return (v->transp.length==8?255u<<v->transp.offset:0u) |
-        ((uint32_t)r<<v->red.offset) | ((uint32_t)g<<v->green.offset) |
-        ((uint32_t)b<<v->blue.offset);
-}
-static void target(uint32_t *base,int pitch,const struct fb_var_screeninfo *v,int hz,int change)
-{
-    uint32_t sky=pixel(v,9,16,30),grid=pixel(v,28,48,62);
-    uint32_t ref=pixel(v,170,180,190),accent=hz==72?pixel(v,242,153,56):pixel(v,44,192,178);
-    for(int y=0;y<2560;y++){
-        int eye=y/1280, x=y%1280-640;
-        uint32_t *row=base+y*pitch;
-        for(int i=0;i<1440;i++){
-            int h=719-i;
-            int d=x*x+h*h;
-            int dx=x+(eye?9:-9);
-            int near=dx*dx+h*h;
-            uint32_t col=abs(x)%100<2 || abs(h)%100<2?grid:sky;
-            if((d>270*270 && d<275*275) || (d<40*40 && (abs(h)<3||abs(x)<3)))col=ref;
-            if((near>128*128 && near<140*140) || (abs(x)<100 && abs(h+200)<6))col=accent;
-            // Upright L / R above the reticle. One or two bars below.
-            int a=x+35,b=h+400;
-            if(a>=0 && a<70 && b>=0 && b<90 &&
-               (a<12 || (!eye && b>=78) || (eye && (b<11 || (b>=36 && b<47) ||
-                     (a>=58 && b<=40) || (b>=44 && abs(a-b+23)<8))))) col=accent;
-            if(abs(x)<70 && (abs(h-338)<10 || (hz==72 && abs(h-380)<10)))col=accent;
-            // Update only one eye for each of the two CRC challenges.
-            if(change && (change-1)%2==eye && abs(x)<46 &&
-               abs(h-(change<=2?220:-220))<14)col=ref;
-            row[i]=col;
-        }
-    }
+    uint32_t *row=dst;
+    for(int u=0;u<2560;u++) memcpy(row+u*pitch,chart+1440*u,1440*sizeof(*chart));
+    challenge(dst,pitch,v,change);
     __sync_synchronize();
 }
 static uint32_t link_crc(int fd,int link)
@@ -109,6 +86,14 @@ static int pan_display(int fd,struct fb_var_screeninfo *v,int page)
 }
 static void probe_display(void)
 {
+#ifdef LAB_MESH
+    FILE *fmesh=fopen("/optics","rb");
+    if(!fmesh){report("optics file unavailable");return;}
+    have_mesh=fread(mesh,1,sizeof(mesh),fmesh)==sizeof(mesh) && fgetc(fmesh)==EOF && !ferror(fmesh);
+    fclose(fmesh);
+    if(!have_mesh){report("bad optics file");return;}
+#endif
+    report("optics %s centers=608/1952",have_mesh?"v6-rgb":"nominal");
     int fd=open("/dev/fb0",O_RDWR);
     if(fd<0){report("fb open=%d",errno);return;}
     struct fb_fix_screeninfo f;
@@ -122,23 +107,26 @@ static void probe_display(void)
     size_t stride=f.line_length,size=stride*2560;
     if(v.xres!=1440||v.yres!=2560||v.yres_virtual<5120||v.bits_per_pixel!=32||
        v.red.length!=8||v.green.length!=8||v.blue.length!=8||
+       v.red.offset>24||v.green.offset>24||v.blue.offset>24||v.transp.offset>24||
        stride<1440*4||stride>2048*4||stride%4||f.smem_len<2*size){close(fd);return;}
     unsigned char *base=mmap(NULL,2*size,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
     if(base==MAP_FAILED){report("mmap error=%d",errno);close(fd);return;}
     if(ioctl(fd,FBIOBLANK,FB_BLANK_UNBLANK)) report("unblank error=%d",errno);
     int page=v.yoffset?0:1;
-    target((void*)(base+page*size),stride/4,&v,60,0);
+    target(chart,1440,&v,60,0);
+    paint(base+page*size,stride/4,&v,0);
     if(!pan_display(fd,&v,page))goto out;
     usleep(150000);
     display_write(LIGHT,100);
     int en=1;
     if(ioctl(fd,MSMFB_OVERLAY_VSYNC_CTRL,&en))report("vsync enable=%d",errno);
     for(int hz=60;hz<=72;hz+=12) {
+        if(hz==72)target(chart,1440,&v,72,0);
         display_write(FBROOT "dynamic_fps",hz);
         for(int k=0;k<6;k++){
             int change=k==5?0:k;
             page^=1;
-            target((void*)(base+page*size),stride/4,&v,hz,change);
+            paint(base+page*size,stride/4,&v,change);
             if(!pan_display(fd,&v,page))goto out;
             usleep(80000);
             uint32_t a=link_crc(fd,0),b=link_crc(fd,1);
