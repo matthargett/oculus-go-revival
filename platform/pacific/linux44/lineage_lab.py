@@ -173,6 +173,11 @@ class Lineage:
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
                                 HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
                 spec.append("dir /framework-ld 0755 0 0")
+                if self.args.activities:
+                    for component in ("","/permissions","/vintf"):
+                        spec.append("dir /framework-ld/activity-etc"+component+" 0755 0 0")
+                    add("framework-ld/activity-etc/permissions/pacific-widgets.xml",
+                        b'<permissions><feature name="android.software.app_widgets"/></permissions>\n',0o444)
                 ld = (HERE/"framework-ld.config.txt").read_bytes()
                 if self.args.allocator:
                     data = self.args.allocator.read_bytes()
