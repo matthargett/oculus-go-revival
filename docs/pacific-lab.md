@@ -433,6 +433,51 @@ server died before Dawn could install. Both readiness flags were false.
 In a separate isolated network trial, netd waited at least 40 seconds
 for `bpf.progs_loaded`. The guest still lacked vold, storaged and lmkd.
 
+#### App and media services in a RAM guest
+
+The next image included the verified Lineage service programs, BPF
+objects and the signed module index. The real BPF loader completed and
+netd, storaged, lmkd and statsd started. ART reported 49 performed, 23
+skipped and zero failed. The private volume service supports only user
+zero and the temporary filesystem. It never manages Go partitions.
+
+The shell saw 203 services on one run. Both Activity Manager readiness
+flags turned true and Package Manager installed the Khronos broker,
+the local runtime and all three Prism clients. That boot still failed.
+The Android 14 permission service needed working app process isolation,
+and the package list alone could not establish that apps could run.
+
+| Failure on this guest | What changed |
+| --- | --- |
+| Test harness assumed a phone partition, Wi-Fi display lacked Wi-Fi Direct | Omit the phone block-device declaration and disable the forced display override in the private properties |
+| Activity Manager could not read the installed modules | Include the verified 8,615-byte ModuleMetadata APK |
+| User directories vanished before app startup | Add [six scoped attributes](../platform/pacific/linux44/TMPFS-XATTR.md) to the private tmpfs mount and mirror user data and profiles |
+| Zygote suggested a missing CPU accounting option | The preceding message showed a read-only cgroup2 mount. Allow per-UID groups there and keep sysfs read-only |
+| Shell rendered successfully but Settings could not create EGL contexts | Give the temporary [activity profile](../platform/pacific/linux44/ACTIVITIES.md) access to KGSL, ION and ashmem |
+| SystemUI restarted on thread priority changes | Restore the inherited nice limit in Zygote |
+
+#### Audio tests and limits
+
+The donor provides 32-bit software audio factories alongside ARM64
+AudioFlinger. The guest published audio policy, AAudio, the extractor,
+metrics, media.player and the software codec store. A MediaCodec probe
+decoded 12 HEVC frames including the expected pixel values and PTS, and
+48,128 stereo PCM frames from a 48 kHz AAC fixture. The measured tone
+was 1,000.33 Hz. See the [media profile](../platform/pacific/linux44/SOFTWARE-MEDIA.md).
+These were synthetic streams on software decoders.
+
+Separate DSP boots identified 251 DAIs, four codecs and 15 platforms.
+Twenty-four Q6 names collide in a 32-byte buffer. Binding by hardware node
+confirmed MM5, SLIMBUS_6_RX (16396) and tasha_rx4, then stopped before
+codec probe. The machine defaults to one channel while the stock Go
+headphone path selects two.
+
+The disconnected low-latency stream timed out on its first 5 ms write.
+A separate Q6ASM memory round trip returned 960 silent stereo frames over
+a prefilled buffer. The 2.127 ms between log markers excludes Android
+mixing, hardware routing and transducers. No physical sink participated.
+See the [reproduction steps](../platform/pacific/linux44/avcs/asm/README.md).
+
 #### Updating the same stereo layer
 
 Once the permission service was available, the shell UID repeated the

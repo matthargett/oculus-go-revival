@@ -8,10 +8,10 @@ Google's [Android XR OpenXR documentation](https://developer.android.com/develop
 describes an app-facing target. The Pacific runtime must supply its own
 hardware integration and report only implemented features.
 
-The [device results](../../docs/pacific-lab.md#native-graphics-on-44)
-establish that native graphics, single-frame video and DSP loading are
-viable on this kernel. These targeted probes run independently. Nothing
-yet checks whether they coexist under sustained load.
+The [RAM guest tests](../../docs/pacific-lab.md#app-and-media-services-in-a-ram-guest)
+now combine the Android framework, system graphics, memory management
+and software media stack. Physical sound and calibrated head tracking
+remain separate hardware work.
 
 ## Boot and test in this order
 
@@ -31,13 +31,16 @@ yet checks whether they coexist under sustained load.
    profiles advanced to 92 services including Activity Manager, Package
    Manager and Window Manager. Treat the battery reading as unavailable.
    The [ART profile](linux44/ART-SERVICE.md) reached 106 services.
-   Standard installs failed in storage allocation. A streamed Vulkan
-   install registered a UID and crashed during permission setup.
-   Bring up the real BPF loader and netd in isolation, provide a Pacific
-   RAM volume configuration for vold, start storaged and lmkd, and fix
-   the ART cache ownership. Keep the phone partition table, boot-control
-   services and fstab out. Verify both mProcessesReady and mSystemReady
-   before testing the install, launch, stop and relaunch of each APK.
+   A later [activity profile](linux44/ACTIVITIES.md) loads the BPF objects,
+   starts netd, statsd, lmkd and storaged, and supplies a single-user
+   [RAM volume](linux44/ram-volume/RAM-VOLUME.md). ART completed 49
+   optimizations with no failed results on the services image. The Go
+   accepted five packages with the normal installer. The subsequent
+   [software KeyMint](linux44/ram-keymint/README.md) profile started
+   Keystore2 without any hardware-backed keys. Keep the phone partition
+   table, boot-control services and fstab out of RAM experiments.
+   Treat service readiness, user unlock, installed packages, resumed
+   activities and submitted eye images as distinct test outcomes.
    With the actual product image, run checkvintf, inspect
    service registration, BPF loader and network logs, APEX mounts, memory
    reclaim and Zygote. Confirm an offline user can reach a HOME activity
