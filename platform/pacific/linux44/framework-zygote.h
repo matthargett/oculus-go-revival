@@ -6,6 +6,7 @@
 #include <sys/sysmacros.h>
 #include <sys/system_properties.h>
 #include <sys/vfs.h>
+#include <sys/resource.h>
 static int inherited_socket(const char *name,int type,int mode) {
     struct sockaddr_un a={.sun_family=AF_UNIX};
     int fd=socket(AF_UNIX,type,0);
@@ -280,6 +281,11 @@ static void launch_zygote(void) {
     pid_t p=fork();
     check(p>=0);
     if (!p) {
+#if TEST_ACTIVITIES
+        // The Android init nice limit is inherited by HandlerThread.
+        const struct rlimit nice_range={40,40};
+        check(!setrlimit(RLIMIT_NICE,&nice_range));
+#endif
         int z=inherited_socket("zygote",SOCK_STREAM,0660);
         int u=inherited_socket("usap_pool_primary",SOCK_STREAM,0660);
         int in=open("/dev/null",O_RDWR);

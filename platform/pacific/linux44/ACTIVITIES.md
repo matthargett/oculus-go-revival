@@ -43,3 +43,19 @@ Zygote needs to create per-UID process groups. On an earlier run the error
 text mentioned CONFIG_CGROUP_CPUACCT, but the preceding libprocessgroup
 message reported EROFS on the UID directory. Check the mount before
 changing the kernel configuration.
+
+## Starting app windows
+
+A shell EGL probe used the same UID that owned KGSL and ION. Settings
+running as an Android Activity instead logged EACCES opening both nodes,
+then aborted in RenderThread with EGL_NOT_INITIALIZED. In the app profile
+the three shared graphics nodes (KGSL, ION and ashmem) have mode 0666.
+The framebuffer remains restricted. Use this only in the temporary
+guest with known inputs. Do not deploy it on a daily-use Android build.
+
+Set the inherited nice resource limit for Zygote in this profile. The
+earlier zero limit sent SystemUI into a restart loop when its window
+management thread set its priority. No application gets a real-time policy.
+Keep SystemUI verification enabled, with no ahead-of-time speed build on
+each disposable boot. The previous SystemUI compile alone took 32.5
+seconds on one trial.
