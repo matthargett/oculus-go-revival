@@ -51,7 +51,12 @@ from pathlib import Path
 import sys
 n=sys.argv[2]
 s=Path(sys.argv[1]).read_text().replace('org.gorevival.prism','org.gorevival.xr14.'+n).replace('"25"','"34"')
-s=s.replace('android:versionCode="1"','android:versionCode="2"')
+s=s.replace('android:versionCode="1"','android:versionCode="3"')
+# Once another fullscreen task takes over, let NativeActivity run its teardown.
+# A paused XR session still owns both triple-buffered swapchains.
+assert s.count('android:launchMode="singleTask"')==1
+s=s.replace('android:launchMode="singleTask"',
+            'android:launchMode="singleTask" android:noHistory="true"')
 s=s.replace('android:hasCode="false"','android:hasCode="true"').replace('android.app.NativeActivity','org.gorevival.xr14.PrismSurface')
 s=s.replace('android:label="Prism"','android:label="Prism 14 '+n+'"')
 s=s.replace('    <application ','''    <queries>

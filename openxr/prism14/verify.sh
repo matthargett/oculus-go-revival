@@ -45,6 +45,11 @@ for target in ['runtime','gles','vulkan','dawn']:
     if target=='runtime': expected.append('libvulkan.so')
     else: expected.append('libopenxr_loader.so')
     if target=='dawn': expected.append('libz.so')
+    if target!='runtime':
+        xml=subprocess.check_output([str(Path(os.environ['BUILD_TOOLS'])/'aapt'),
+                                     'dump','xmltree',path,'AndroidManifest.xml'],text=True)
+        lines=[line for line in xml.splitlines() if 'android:noHistory(' in line]
+        assert len(lines)==1 and lines[0].strip().endswith('0xffffffff'), (path,lines)
     prefix='lib/arm64-v8a/'
     with zipfile.ZipFile(path) as apk, tempfile.TemporaryDirectory(dir='build') as td:
         libs=[p for p in apk.namelist() if p.endswith('.so')]

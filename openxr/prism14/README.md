@@ -24,6 +24,12 @@ It needs neither Play Services nor VrApi. It does not boot the OS.
   The Vulkan client links system libvulkan. The shared runtime and loader
   run in each app process. Separate triple-buffered left/right eye images
   are rendered and composed into the live window.
+* Each API 34 demo uses a single fullscreen Activity with
+  [noHistory](https://developer.android.com/guide/topics/manifest/activity-element#nohist).
+  When another fullscreen app takes over, Android finishes the previous
+  demo. Its native shutdown releases the XR swapchains and scratch images.
+  Reopening the icon starts the scene again. The process can stay cached.
+  The original Android 7.1 clients and Cinema retain their own policies.
 * GLES and Dawn require GL_OVR_multiview2 and window-capable EGL. Dawn uses
   the existing WGSL and Dawn OpenGL ES compatibility backend, with the
   project's multiview bridge and EGLImage imports. Vulkan requires real
