@@ -47,12 +47,37 @@ and duplicate detection enabled failed full readback on SystemUI.odex.
 The tested configuration uses 128 KiB gzip blocks, level 3, without
 fragments, duplicate detection or sparse-block detection.
 
+## Optional services image
+
+The default image lacks the tools that the RAM guest uses to monitor storage
+and initialize networking. Use `--services` to stage those files for a separate
+experiment. This option leaves the probe unchanged and writes an expanded
+`framework.sqfs` in the new directory. It cannot be combined with `--probe-only`.
+
+```sh
+python3 -B stage_framework.py --services "$SYSTEM_IMG" "$VENDOR_IMG" "$PRIVATE/services"
+python3 -B check_framework.py "$PRIVATE/services/probe.sqfs"
+python3 -B check_framework.py --services "$PRIVATE/services/framework.sqfs"
+```
+
+The image adds eight arm64 programs (`bpfloader`, `dnsmasq`, `ip`, `iptables`,
+`ndc`, `sensorservice`, `storaged`, `tc`), five aliases for `iptables` and
+`system/etc/bpf` with five named relocatable eBPF objects. The host checks
+their ELF headers and the alias targets. It never executes those programs
+or loads BPF. Staging does not enable any service. The phone volume daemon
+`vold`, boot control libraries and phone init scripts remain excluded.
+
+The tested services image has SHA-256
+`e12b5fb4ad8f462a4ba7bc341c61f9af660de9170391d8eaa28ff9b823670e7f`.
+A RAM loader pinned to the default image will reject it.
+
 ## Tested layout and limits
 
 | Volume | Bytes | Verified readback |
 | --- | ---: | --- |
 | probe.sqfs | 5,324,800 | Bootstrap linker and runtime APEX, 14 filesystem entries |
 | framework.sqfs | 501,686,272 | 2,453 entries, 2,204 files and 1,115,192,136 regular file bytes |
+| framework.sqfs with `--services` | 502,464,512 | 2,472 entries, 2,217 files and 1,116,930,352 regular file bytes |
 
 The larger volume keeps the original APEX containers, arm64 framework
 and precompiled files, Zygote, service binaries and selected apps including

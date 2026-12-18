@@ -11,7 +11,8 @@ import struct
 import subprocess
 import zipfile
 
-from stage_framework import EPOCH, MIB, include
+from stage_framework import (BPF_OBJECTS, EPOCH, MIB, SERVICE_BINS,
+                             check_service_header, check_services, include)
 
 
 def require(ok, why):
@@ -64,6 +65,8 @@ def verify(stream, records):
         while size:
             block = stream.read(min(MIB, size))
             require(block, f"truncated {path}")
+            if size == records[path][5] and (path in BPF_OBJECTS or path in SERVICE_BINS):
+                check_service_header(path, block)
             size -= len(block)
             offset += len(block)
             h.update(block)
@@ -88,16 +91,20 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("image", type=Path)
     cli.add_argument("--unsquashfs", default="unsquashfs")
+    cli.add_argument("--services", action="store_true", help="require the full service tools and BPF objects")
     args = cli.parse_args()
     records = json.loads(args.image.with_suffix(".json").read_text())
     probe = args.image.name == "probe.sqfs"
+    if args.services:
+        require(not probe, "the probe is the same with or without services")
+        check_services(records)
     with args.image.open("rb") as f:
         data = f.read(96)
     magic, count, stamp, block, _, comp, _, _, _, major, minor = struct.unpack_from("<5I6H", data)
     require((magic, count, stamp, block, comp, major, minor) ==
             (0x73717368, len(records)+1, EPOCH, 131072, 1, 4, 0), "unexpected SquashFS superblock")
     for p in records:
-        require(include(p, probe) or (not probe and p == "vendor/build.prop"), "unexpected path " + p)
+        require(include(p, probe, args.services) or (not probe and p == "vendor/build.prop"), "unexpected path " + p)
     require("system/bin/bootstrap/linker64" in records and
             "system/apex/com.android.runtime.apex" in records, "missing runtime")
     if not probe:
