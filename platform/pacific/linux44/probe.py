@@ -40,7 +40,7 @@ qcom,mdss-dsi-ctrl qcom,mdss-fb
 """.split())
 
 
-def isolated(data, dtc, framebuffer=False):
+def isolated(data, dtc, framebuffer=False, lab=None):
     nodes = tree(data)
     require("oculus,enable-staged-charging" not in nodes["/"], "charger opt-in present")
     found, changes = set(), []
@@ -49,7 +49,7 @@ def isolated(data, dtc, framebuffer=False):
         matches = ISOLATE.intersection(compat)
         if matches:
             found.update(matches)
-            if framebuffer and matches <= DISPLAY:
+            if (lab and lab.retain(path, matches)) or (framebuffer and matches <= DISPLAY):
                 continue
             node["status"] = b"disabled\0"
             changes.append('&{' + path + '} { status = "disabled"; };\n')
@@ -131,7 +131,7 @@ def build(out, cc, backup, dest, framebuffer=False, lab=None):
     # Leave the 2 MiB immediately preceding the observed initrd for LK's FDT.
     require(offset + size <= 0x2000000, "kernel BSS may overlap relocated tags")
     trees = [isolated((boot / f"dts/qcom/oculus-pacific-v1.{i}.dtb").read_bytes(),
-                      out / "scripts/dtc/dtc", framebuffer) for i in range(2)]
+                      out / "scripts/dtc/dtc", framebuffer, lab) for i in range(2)]
     kernel = (boot / "Image.gz").read_bytes() + b"".join(trees)
     ramdisk = initrd(out, cc, framebuffer) if lab is None else lab.ramdisk(out, cc)
     require(len(kernel) < 0xff8000 and len(ramdisk) < (65536 if lab is None else 1024 * 1024), "payload outside probe limits")

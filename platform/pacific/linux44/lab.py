@@ -16,12 +16,17 @@ class Lab:
     def __init__(self, args):
         self.args = args
 
+    def retain(self, path, matches):
+        return bool(self.args.kgsl and (
+            (path == "/soc/qcom,kgsl-3d0@b00000" and matches == {"qcom,kgsl-3d0"}) or
+            (path == "/soc/qcom,kgsl-hyp" and matches == {"qcom,pil-tz-generic"})))
+
     def ramdisk(self, out, cc):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             cmd = [cc, "-std=gnu11", "-static", "-O2", "-mcpu=kryo", "-Wall", "-Wextra",
                    "-Werror", "-Wl,-s", "-Wl,--build-id=none", "-iquote",
-                   self.args.src / "include/uapi/linux", "-DLAB_DISPLAY",
+                   self.args.src / "include/uapi/linux",
                    f"-DLAB_HOLD={self.args.hold}"]
             spec = """dir /sys 0755 0 0
 dir /proc 0755 0 0
@@ -34,6 +39,21 @@ nod /dev/fb0 0600 0 0 c 29 0
 file /init init 0755 0 0
 file /lab lab 0755 0 0
 """
+            files = {}
+            if not self.args.no_display:
+                cmd.append("-DLAB_DISPLAY")
+            if self.args.kgsl:
+                cmd.append("-DLAB_KGSL")
+                for name in ("a530_pm4.fw", "a530_pfp.fw", "a530v3_gpmu.fw2", "a530v3_seq.fw2",
+                             "a530_zap.mdt", "a530_zap.b00", "a530_zap.b01", "a530_zap.b02"):
+                    files[name] = self.args.kgsl / name
+            if files:
+                spec += "dir /lib 0755 0 0\ndir /lib/firmware 0755 0 0\n"
+                for name, path in files.items():
+                    require(path.is_file() and 0 < path.stat().st_size < 256 * 1024,
+                            f"missing or oversized private firmware {name}")
+                    (root/name).write_bytes(path.read_bytes())
+                    spec += f"file /lib/firmware/{name} {name} 0400 0 0\n"
             subprocess.run([cc, "-Os", "-ffreestanding", "-fno-stack-protector",
                             "-nostdlib", "-static", "-Wl,-e,_start", "-Wl,--build-id=none",
                             "-Werror", "-Wall", "-Wextra", "-DLAB_SECONDS=60",
@@ -61,5 +81,8 @@ if __name__ == "__main__":
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, choices=range(0, 16), default=1,
                      help="extra seconds per refresh rate")
+    cli.add_argument("--kgsl", type=Path, help="private directory of original A530 firmware")
+    cli.add_argument("--no-display", action="store_true", help="leave panel drivers disabled")
     args = cli.parse_args()
-    build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, True, Lab(args))
+    require(not args.no_display or args.kgsl, "no active test")
+    build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, not args.no_display, Lab(args))

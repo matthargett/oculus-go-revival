@@ -51,3 +51,18 @@ left-only DCS and a video panel. Test with
 
 To exercise the static C library compatibility path on the host, run
 `cc -std=c11 -O2 -Wall -Wextra -Werror test-lab-random.c -o /tmp/test-lab-random && /tmp/test-lab-random`.
+
+## GPU
+
+Add `--kgsl "$FIRMWARE" --no-display` to check the GPU in isolation.
+Collect the original Go's a530_pm4.fw, a530_pfp.fw, a530v3_gpmu.fw2
+and a530v3_seq.fw2 from /system/etc/firmware and a530_zap.mdt plus
+a530_zap.b00 through .b02 from /firmware/image. Keep all files in one
+private directory. Never publish diagnostic images with vendor files.
+
+This enables only the KGSL 3D node and its own ZAP firmware loader
+among the masked accelerator and peripheral loaders. Check the chip
+ID and loaded microcode versions, context creation, a 4 KiB allocation,
+metadata, CPU mapping, write/read and cleanup. These operations do not
+demonstrate rendering. Use `sh test-pacific-kgsl.sh "$TREE"` for mock
+device and error handling tests.

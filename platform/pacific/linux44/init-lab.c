@@ -34,6 +34,10 @@ void report(const char *fmt, ...)
 #include "probe-display.h"
 #endif
 
+#ifdef LAB_KGSL
+#include "probe-kgsl.h"
+#endif
+
 static void bounded(void (*fn)(void), int seconds)
 {
     pid_t task=fork();
@@ -61,6 +65,9 @@ int main(void)
     report("started %s",u.release);
 #ifdef LAB_DISPLAY
     bounded(probe_display,LAB_HOLD*2+15);
+#endif
+#ifdef LAB_KGSL
+    bounded(probe_kgsl,10);
 #endif
     return 0;
 }
