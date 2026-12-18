@@ -1,0 +1,5 @@
+[vendor]
+namespace.default.isolated = true
+namespace.default.visible = true
+namespace.default.search.paths = /vendor/${LIB}:/vendor/${LIB}/hw:/vendor/${LIB}/egl:/apex/com.android.vndk.current/${LIB}:/system/${LIB}:/apex/com.android.runtime/${LIB}/bionic
+namespace.default.permitted.paths = /vendor/${LIB}:/apex/com.android.vndk.current/${LIB}:/apex/com.android.runtime/${LIB}/bionic

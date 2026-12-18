@@ -27,7 +27,7 @@
 static int logfd;
 #define logmsg(...) dprintf(logfd, "<4>pacific-fw: " __VA_ARGS__)
 #define check(x) do { if (!(x)) {int e=errno;logmsg("failed line=%d errno=%d\n",__LINE__,e);exit(1);} } while (0)
-static void digest(int fd,size_t size) {
+static void digest(int fd,size_t size,const char *expected) {
     void *library=dlopen("libcrypto.so",RTLD_NOW|RTLD_LOCAL);
     check(library);
     unsigned char *(*hash)(const void*,size_t,unsigned char*)=dlsym(library,"SHA256");
@@ -38,27 +38,27 @@ static void digest(int fd,size_t size) {
     char text[65];
     check(hash(p,size,bytes));
     for (int i=0;i<32;i++) snprintf(text+2*i,3,"%02x",bytes[i]);
-    check(!strcmp(text,FW_HASH));
+    check(!strcmp(text,expected));
     munmap(p,size);
     dlclose(library);
 }
-static int stage(void) {
+static int stage(const char *path, unsigned size, const char *expected) {
     int source=-1;
     for (int i=0;i<400;i++) {
         struct stat st;
-        if (!lstat(INPUT,&st) && S_ISREG(st.st_mode) && st.st_size==FW_BYTES) {
-            source=open(INPUT,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+        if (!lstat(path,&st) && S_ISREG(st.st_mode) && st.st_size==size) {
+            source=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
             break;
         }
         usleep(200000);
     }
     check(source>=0);
     struct stat st;
-    check(!fstat(source,&st) && S_ISREG(st.st_mode) && st.st_uid==2000 && st.st_size==FW_BYTES);
+    check(!fstat(source,&st) && S_ISREG(st.st_mode) && st.st_uid==2000 && st.st_size==size);
     int copy=syscall(SYS_memfd_create,"fw",MFD_CLOEXEC|MFD_ALLOW_SEALING);
     check(copy>=0);
     static char buf[262144];
-    for (size_t left=FW_BYTES;left;) {
+    for (size_t left=size;left;) {
         ssize_t got=read(source,buf,left>sizeof(buf) ? sizeof(buf) : left);
         check(got>0);
         check(write(copy,buf,got)==got);
@@ -66,8 +66,8 @@ static int stage(void) {
     }
     close(source);
     check(fcntl(copy,F_ADD_SEALS,F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_WRITE|F_SEAL_SEAL)==0);
-    digest(copy,FW_BYTES);
-    logmsg("sealed and checked %u bytes\n",FW_BYTES);
+    digest(copy,size,expected);
+    logmsg("sealed and checked %u bytes\n",size);
     return copy;
 }
 static void mount_loop(int fd, const char *where, const char *type, int id, off_t off, uint64_t bytes) {
@@ -140,14 +140,24 @@ static void bind_root(const char *path) {
     check(!mount(path,to,NULL,MS_BIND,0));
 }
 
+#if ALLOCATOR
+#include "framework-allocator.h"
+#endif
 // A private view of the verified framework and RAM-only Android partitions.
 // No helper executes shell-controlled input until all privileges are dropped.
 static void run_app_checks(void) {
+#if ALLOCATOR
+    vendor_root();
+#else
     bind_root("/dev");
+#endif
     bind_root("/proc");
     bind_root("/sys");
     // libselinux in the system service manager reads the nested status mount.
     bind_root("/sys/fs/selinux");
+#if ALLOCATOR
+    check(!mount(NULL,ROOT "/sys",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
+#endif
     bind_root("/data");
     check(!mount("/framework-ld",ROOT "/linkerconfig",NULL,MS_BIND,0));
     check(!mkdir("/data/system",0755) || errno==EEXIST);
@@ -177,6 +187,10 @@ static void run_app_checks(void) {
     } else {
         logmsg("system servicemanager pid=%d\n",manager);
     }
+#if ALLOCATOR
+    start_hal("/system/bin/hwservicemanager",1000);
+    start_hal("/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service",1000);
+#endif
     check(!setgroups(0,NULL) && !setgid(2000) && !setuid(2000));
     check(!prctl(PR_SET_NO_NEW_PRIVS,1UL,0UL,0UL,0UL));
     if (getuid()!=2000 || getgid()!=2000) _exit(2);
@@ -216,7 +230,7 @@ int main(void) {
     logfd=open("/dev/kmsg",O_WRONLY|O_CLOEXEC);
     if (getuid() || logfd<0) return 1;
     logmsg("waiting for image\n");
-    int src=stage();
+    int src=stage(INPUT,FW_BYTES,FW_HASH);
     check(!mkdir(ROOT,0755));
     mount_loop(src,ROOT,"squashfs",0,0,FW_BYTES);
     close(src);
