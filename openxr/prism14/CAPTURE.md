@@ -49,3 +49,40 @@ the eye order gave 78, 74 and 73 negative blocks with zero positives.
 The check does not verify the lens mesh, timewarp, actual emitted light
 or calibrated motion. The optional orientation reader was connected but
 reported phase 1 and tracked=0 during these samples.
+
+## Launching from a clean guest
+
+On boot 153 the guest went to sleep after 60 seconds without input.
+The gyro and accelerometer both stopped producing records and the pose
+reader exited. A later wake restored app rendering. It did not restart
+the reader. A successful Activity status with no focused window was
+misleading. Check the actual window, the XR session and the motion
+stream separately.
+
+Run [launcher-probe](launcher-probe) through the same private UID 2000
+runner. Select one operation per copy, for example
+
+```sh
+sed 's/^op=select$/op=prepare/' launcher-probe > "$OUT/run"
+```
+
+* Use `prepare` once after user unlock and before installing APKs. It
+  changes only the observed 60-second timeout to five minutes in the
+  temporary user. It sends the Android wake key if needed. Check
+  `PacificIMU` for ongoing samples before assuming the reader survived.
+  Use `restore` only after a successful prepare, in the same guest. A
+  reboot also discards the temporary settings.
+* After install success, select `cinema`, `gles`, `vulkan` or `dawn`. The
+  helper resolves MAIN + LAUNCHER for the selected package and supplies
+  the resolved component as a launcher would. It waits for that app's
+  window. A package-only start can fail without CATEGORY_DEFAULT.
+* Wait for movie completion or an XR frame report. For live Prism,
+  run the separate `screen-probe` above. A resumed app can lack a cold
+  start or Displayed record. Keep the cold-start assertion in the full
+  verifier. Report a resumed capture independently if evidence is missing.
+
+Boot 153 used the wake command and resolved launcher intents. The
+five-minute timeout change and the helper as a whole have only been
+tested with a simulated shell. Run `python3 -B test_launcher.py` for the
+package, focus, wrong-device, sleep and restore checks. These operations
+do not calibrate, restart or synthesize tracking.
