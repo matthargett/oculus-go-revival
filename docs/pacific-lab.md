@@ -729,6 +729,57 @@ and 96 late releases. Full window dumps during playback held Android's
 window manager lock for up to 870 ms. DisplayManager logged 35 rejected
 60 Hz requests. A successful codec count alone misses these failures.
 
+#### Closing each demo before relaunch
+
+Boot 157 used the same temporary image as boot 155. Android booted user
+0, registered 214 services and installed the six packages. For this run
+each API 34 demo finished when the next fullscreen app took over.
+The loader, client DEX and renderer binaries were byte identical to the
+previous run. Other changes included removing temporary staging files,
+releasing each verified screenshot and limiting window queries. The RAM
+disk used 44 KiB after initial staging cleanup and 40,280 KiB after
+package installation and removal of the staged APKs. There were no
+failed Zygote forks. No single change was tested in isolation.
+
+| MAIN + LAUNCHER | Cold start | Frames at XR close | Later eye differences | Correct / reversed blocks |
+| --- | ---: | ---: | ---: | ---: |
+| GLES | 4,166 ms | 82 | 683,279 | 81 / 0 |
+| Vulkan | 2,444 ms | 75 | 676,744 | 78 / 0 |
+| Dawn on GLES | 2,549 ms | 64 | 628,082 | 74 / 0 |
+
+Every cold start negotiated with the OpenXR loader, reached FOCUSED
+and passed the 1280×1440-per-eye comparison at all 3,686,400 RGB
+positions. Later SurfaceFlinger captures each had two lit eyes with
+different images. Swapping and duplicating the eyes failed all six
+controls. The extra GLES reopen initially used an unsupported helper
+selector. Calling the resolved launcher component directly produced
+a 1,331 ms warm start with another successful stereo comparison. The
+guest timeout was restored. Eight invalid present-fence warnings
+remained. The sensor stream reported phase 1 and tracked=0, with a
+peer disconnect during the handoff. These are fixed-view app tests.
+
+The [Cinema player](../platform/pacific/linux44/cinema/README.md)
+opened in landscape with a 2560×720 movie layer at (0, 360). Its
+captured image matched the expected eye order, closest to source frame
+137. Android reported no rejected 60 Hz votes. Only 72 Hz was available.
+
+| Run | Audio mode | Effective frames | Underruns before drain | Late releases | Median estimated queue tail |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Cold, with screencap | Fast | 3,072 → 4,104 | 1 | 146 | 138.9 ms |
+| Return from Dawn | Fast | 3,072 | 0 | 0 | 118.4 ms |
+| Software submix | Normal | 3,072 → 4,104 | 14 | 34 | 138.7 ms |
+
+All three launches returned 180 matching render callbacks. Only the
+second passed the combined steady audio and codec check. Even that run
+had three codec timestamp intervals over 50 ms. The [independent audio
+probe](../platform/pacific/linux44/cinema/loop/README.md) identified
+all twelve stereo sections at the software mixer. The weakest channel
+correlation was 0.94237. Three changes in sample spacing, the largest
+17,408 frames (362.7 ms), preclude a stable timing estimate. The software
+submix denied fast mode. The normal software primary granted it.
+SurfaceFlinger and audioserver had zero nice and realtime priority limits.
+No test routed sound to a physical device.
+
 #### Updating the same stereo layer
 
 Once the permission service was available, the shell UID repeated the
