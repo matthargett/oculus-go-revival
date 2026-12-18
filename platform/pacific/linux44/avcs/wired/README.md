@@ -11,7 +11,8 @@ and checks the Pacific-specific wiring. The candidate uses two playback
 links, no capture, no external amps and no machine mixer controls. Its
 probe always cancels before component probing. Both stream startups
 always refuse access. It has no registration or initialization hook.
-The candidate leaves the codec off and plays no audio.
+The [slot fix](slots/README.md) addresses a separate allocation failure.
+Both changes leave the codec off and play no audio.
 
 ## Reproduce
 

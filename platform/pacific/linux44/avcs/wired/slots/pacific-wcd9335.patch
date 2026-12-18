@@ -1,0 +1,133 @@
+--- a/drivers/mfd/wcd9xxx-slimslave.c
++++ b/drivers/mfd/wcd9xxx-slimslave.c
+@@ -48,6 +48,56 @@
+ }
+ 
+ 
++/* On Pacific the WCD9335 driver owns both arrays in one devm block.
++ * num_*_port is the number of acquired channel references, including
++ * during rollback. Never free either array here.
++ */
++static int pacific_wcd9335_channels(struct wcd9xxx *wcd, u8 la,
++		unsigned int nt, const unsigned int *tx,
++		unsigned int nr, const unsigned int *rx)
++{
++	unsigned int i;
++	int ret;
++
++	if (wcd->num_rx_port || wcd->num_tx_port)
++		return -EBUSY;
++	/* Require the full Pacific codec map, including reserved ports. */
++	if (!wcd->slim || !wcd->rx_chs || !wcd->tx_chs ||
++	    !rx || !tx || nr != 13 || nt != 16)
++		return -EINVAL;
++	for (i = 0; i < nr; i++)
++		if (rx[i] != 144 + i)
++			return -EINVAL;
++	for (i = 0; i < nt; i++)
++		if (tx[i] != 128 + i)
++			return -EINVAL;
++
++	for (i = 0; i < nr; i++) {
++		struct wcd9xxx_ch *ch = &wcd->rx_chs[i];
++
++		ch->ch_num = rx[i];
++		INIT_LIST_HEAD(&ch->list);
++		ret = wcd9xxx_alloc_slim_sh_ch(wcd, la, 1, ch, SLIM_SINK);
++		if (ret)
++			goto fail;
++		wcd->num_rx_port++;
++	}
++	for (i = 0; i < nt; i++) {
++		struct wcd9xxx_ch *ch = &wcd->tx_chs[i];
++
++		ch->ch_num = tx[i];
++		INIT_LIST_HEAD(&ch->list);
++		ret = wcd9xxx_alloc_slim_sh_ch(wcd, la, 1, ch, SLIM_SRC);
++		if (ret)
++			goto fail;
++		wcd->num_tx_port++;
++	}
++	return 0;
++fail:
++	wcd9xxx_deinit_slimslave(wcd);
++	return ret;
++}
++
+ int wcd9xxx_init_slimslave(struct wcd9xxx *wcd9xxx, u8 wcd9xxx_pgd_la,
+ 			   unsigned int tx_num, unsigned int *tx_slot,
+ 			   unsigned int rx_num, unsigned int *rx_slot)
+@@ -61,6 +111,10 @@
+ 		       __func__);
+ 		goto err;
+ 	}
++
++	if (IS_ENABLED(CONFIG_PACIFIC_BOARD) && wcd9xxx->type == WCD9335)
++		return pacific_wcd9335_channels(wcd9xxx, wcd9xxx_pgd_la,
++				tx_num, tx_slot, rx_num, rx_slot);
+ 
+ 	if (!rx_num || rx_num > wcd9xxx->num_rx_port) {
+ 		pr_err("%s: invalid rx num %d\n", __func__, rx_num);
+--- a/sound/soc/codecs/wcd9335.c
++++ b/sound/soc/codecs/wcd9335.c
+@@ -11364,8 +11364,18 @@
+ 		 tasha->intf_type);
+ 
+ 	if (tasha->intf_type == WCD9XXX_INTERFACE_TYPE_SLIMBUS) {
+-		wcd9xxx_init_slimslave(core, core->slim->laddr,
+-					   tx_num, tx_slot, rx_num, rx_slot);
++		int ret;
++
++		if (IS_ENABLED(CONFIG_PACIFIC_BOARD) && core->type == WCD9335) {
++			BUILD_BUG_ON(TASHA_RX_MAX != 13 || TASHA_TX_MAX != 16);
++			if (!core->slim)
++				return -ENODEV;
++		}
++		ret = wcd9xxx_init_slimslave(core, core->slim->laddr,
++					     tx_num, tx_slot, rx_num, rx_slot);
++		if (IS_ENABLED(CONFIG_PACIFIC_BOARD) && core->type == WCD9335 && ret)
++			return ret;
++
+ 		/* Reserve TX12/TX13 for MAD data channel */
+ 		dai_data = &tasha->dai[AIF4_MAD_TX];
+ 		if (dai_data) {
+@@ -13753,10 +13763,13 @@
+ 	snd_soc_add_codec_controls(codec,
+ 			tasha_analog_gain_controls,
+ 			ARRAY_SIZE(tasha_analog_gain_controls));
+-	control->num_rx_port = TASHA_RX_MAX;
++	/* Pacific counts acquired references, not the array capacities. */
++	control->num_rx_port = IS_ENABLED(CONFIG_PACIFIC_BOARD) &&
++		control->type == WCD9335 ? 0 : TASHA_RX_MAX;
+ 	control->rx_chs = ptr;
+ 	memcpy(control->rx_chs, tasha_rx_chs, sizeof(tasha_rx_chs));
+-	control->num_tx_port = TASHA_TX_MAX;
++	control->num_tx_port = IS_ENABLED(CONFIG_PACIFIC_BOARD) &&
++		control->type == WCD9335 ? 0 : TASHA_TX_MAX;
+ 	control->tx_chs = ptr + sizeof(tasha_rx_chs);
+ 	memcpy(control->tx_chs, tasha_tx_chs, sizeof(tasha_tx_chs));
+ 
+@@ -13844,6 +13857,8 @@
+ 	struct wcd9xxx *control;
+ 
+ 	control = dev_get_drvdata(codec->dev->parent);
++	if (IS_ENABLED(CONFIG_PACIFIC_BOARD) && control->type == WCD9335)
++		wcd9xxx_deinit_slimslave(control);
+ 	control->rx_chs = NULL;
+ 	control->tx_chs = NULL;
+ 
+--- a/sound/soc/msm/msm8996.c
++++ b/sound/soc/msm/msm8996.c
+@@ -7186,8 +7186,10 @@
+ 
+ 	snd_soc_dapm_sync(dapm);
+ 
+-	snd_soc_dai_set_channel_map(codec_dai, ARRAY_SIZE(tx_ch),
+-				    tx_ch, ARRAY_SIZE(rx_ch), rx_ch);
++	err = snd_soc_dai_set_channel_map(codec_dai, ARRAY_SIZE(tx_ch),
++					  tx_ch, ARRAY_SIZE(rx_ch), rx_ch);
++	if (IS_ENABLED(CONFIG_PACIFIC_BOARD) && err < 0)
++		goto out;
+ 
+ 	msm8996_codec_fn.get_afe_config_fn = tasha_get_afe_config;
+ //HTC_AUD_START
