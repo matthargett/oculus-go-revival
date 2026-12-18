@@ -56,6 +56,10 @@ for target in ['runtime','gles','vulkan','dawn']:
         so=Path(apk.extract(prefix+name,td))
         if target=='runtime':
             assert (b'XR_MOTION' in so.read_bytes())==imu
+            assert (b'XR_PERF n=' in so.read_bytes())==(os.getenv('XR_PERF')=='1')
+        else:
+            for marker in (b'XR_TIMER ', b'XR_DRAW n='):
+                assert (marker in so.read_bytes())==(os.getenv('XR_GPU')=='1')
         info=subprocess.check_output([readelf,'-h','-d','--dyn-syms',so],text=True)
         assert 'AArch64' in info and ('xrNegotiateLoaderRuntimeInterface' if target=='runtime' else 'ANativeActivity_onCreate') in info
         deps=set(re.findall(r'Shared library: \[(.*)\]',info))
