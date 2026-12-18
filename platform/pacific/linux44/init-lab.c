@@ -30,6 +30,10 @@ void report(const char *fmt, ...)
     if(n>0 && n<(int)sizeof(line)) write(logfd,line,n);
 }
 
+#ifdef LAB_ADSP
+#include "probe-adsp.h"
+#endif
+
 #ifdef LAB_ANDROID
 #include "probe-android.h"
 #endif
@@ -96,6 +100,9 @@ int main(void)
     struct utsname u;
     if(uname(&u) || strcmp(u.release,"4.4.302-pacific") || strcmp(u.machine,"aarch64")) return 3;
     report("started %s",u.release);
+#ifdef LAB_ADSP
+    bounded(probe_adsp,25);
+#endif
 #ifdef LAB_ANDROID
     bounded(probe_android,8);
 #endif
