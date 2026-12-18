@@ -20,7 +20,7 @@ final class Match {
             int word=0;
             for(int j=stride;j<=frames-Reference.N+31*PERIOD;j+=PERIOD) {
                 word=word<<1|(data[j*2]>=0?1:0);
-                if(j<31*PERIOD || Integer.bitCount(word^key)>2) continue;
+                if(j<31*PERIOD || Integer.bitCount(word^key)>3) continue;
                 int off=j-31*PERIOD;
                 double l=score(ref,0,data,off,0);
                 if(l<=best)continue;
@@ -28,6 +28,18 @@ final class Match {
                 if(r<=best)continue;
                 double margin=Math.min(l-score(ref,0,data,off,1),r-score(ref,1,data,off,0));
                 if(margin>=.06) {found=off;best=Math.min(l,r);}
+            }
+        }
+        // A different AAC decoder can perturb a few near-zero prefix samples.
+        // Refine the best candidate by waveform alone at the neighboring frames.
+        if(found>=0) {
+            int center=found;
+            for(int off=Math.max(center-3,0);off<=Math.min(center+3,frames-Reference.N);off++) {
+                double l=score(ref,0,data,off,0),r=score(ref,1,data,off,1);
+                if(Math.min(l,r)<=best)continue;
+                if(Math.min(l-score(ref,0,data,off,1),r-score(ref,1,data,off,0))>=.06) {
+                    found=off;best=Math.min(l,r);
+                }
             }
         }
         return found;
