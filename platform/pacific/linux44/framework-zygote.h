@@ -5,6 +5,7 @@
 #include <sys/un.h>
 #include <sys/sysmacros.h>
 #include <sys/system_properties.h>
+#include <sys/vfs.h>
 static int inherited_socket(const char *name,int type,int mode) {
     struct sockaddr_un a={.sun_family=AF_UNIX};
     int fd=socket(AF_UNIX,type,0);
@@ -99,7 +100,13 @@ static void launch_zygote(void) {
     private_dir("/data/system",0755,0,0);
     private_dir("/data/system/environ",0700,0,0);
     private_dir("/data/dalvik-cache",0771,0,0);
+#if TEST_HEALTH
+    // The ART daemon has its own UID. Scope its write access to this
+    // fresh cache instead of granting DAC override across the guest.
+    private_dir("/data/dalvik-cache/arm64",0771,0,1082);
+#else
     private_dir("/data/dalvik-cache/arm64",0711,0,0);
+#endif
     private_dir("/data/resource-cache",0771,1000,1000);
     private_dir("/data/misc/zygote",0700,0,0);
     private_dir("/data/system/dropbox",0700,1000,1000);
@@ -109,6 +116,22 @@ static void launch_zygote(void) {
     private_dir("/data/system",0775,1000,1000);
     private_dir("/data/system/users",0775,1000,1000);
     private_dir("/data/anr",0775,1000,1000);
+#if TEST_HEALTH
+    // A newly-created tmpfs has no disk to trim. A missing marker
+    // forces post-OTA maintenance and dereferences the absent IVold.
+    // Android advances the clock to this build time later in boot.
+    struct statfs datafs;
+    check(!statfs("/data/system",&datafs) && datafs.f_type==0x01021994);
+    char build[PROP_VALUE_MAX]={0};
+    check(__system_property_get("ro.build.date.utc",build)>0 && !strcmp(build,"1710659644"));
+    int marker=open("/data/system/last-fstrim",O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+    check(marker>=0 && !fchown(marker,1000,1000));
+    time_t now=time(NULL);
+    if (now<1710659644) now=1710659644;
+    struct timespec stamp[2]={{now,0},{now,0}};
+    check(!futimens(marker,stamp));
+    close(marker);
+#endif
     // Match the pinned system init.rc in our anonymous /data mount.
     // RollbackStore enumerates both directories during service start.
     private_dir("/data/rollback",0700,1000,1000);
@@ -215,6 +238,8 @@ static void launch_zygote(void) {
     start_hal("/system/bin/surfaceflinger",1000);
 #if TEST_HEALTH
     start_hal("/vendor/bin/hw/android.hardware.health@2.0-service.marlin",1000);
+    private_dir("/data/misc/apexdata/com.android.art",0771,1082,1082);
+    start_hal("/apex/com.android.art/bin/artd",1082);
 #endif
     pid_t p=fork();
     check(p>=0);
