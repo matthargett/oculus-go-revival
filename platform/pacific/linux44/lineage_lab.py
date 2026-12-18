@@ -102,7 +102,7 @@ class Lineage:
                             rc += (HERE/'lineage-gpu.rc').read_bytes()
                         if self.args.panel:
                             rc += (HERE/'lineage-panel.rc').read_bytes()
-                        if self.args.framework == "full":
+                        if self.args.framework in ("full","services"):
                             # Recovery Binder uses the RECO wire tag. Start the matching
                             # SYST context manager inside the verified image instead.
                             rc = rc.replace(b"    start servicemanager\n", b"")
@@ -127,6 +127,8 @@ class Lineage:
                             data = re.sub(rb"(?m)^(ro\.[a-z]+\.product\.cpu\.abilist32)=.*$", rb"\1=", data)
                             # The guest has no system_other partition or cppreopts service.
                             data = data.replace(b"ro.cp_system_other_odex=1", b"ro.cp_system_other_odex=0")
+                            if self.args.framework == "services":
+                                data = data.rstrip(b"\n") + b"\ndalvik.vm.dex2oat64.enabled=true\n"
                             data = data.replace(b"ro.zygote=zygote64_32", b"ro.zygote=zygote64")
                         add(name, data, 0o644)
             if self.args.framework:
@@ -134,14 +136,17 @@ class Lineage:
                         "missing SquashFS")
                 size, digest, count = {
                     "probe": (5324800, "222586987bf25425537780edb15de53a4866b46c7ddef8fdcbf2ac605d2106b5", 1),
+                    "services": (502464512, "e12b5fb4ad8f462a4ba7bc341c61f9af660de9170391d8eaa28ff9b823670e7f", 32),
                     "full": (501686272, "004d1c467f04a2a77b31b7e3003bb1dad2095132e455738669fcb0d698e15054", 32)
                 }[self.args.framework]
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
                                 f"-DTEST_STEREO={int(bool(self.args.stereo))}",
+                                f"-DTEST_SERVICES={int(self.args.framework=='services')}",
                                 f"-DTEST_HEALTH={int(self.args.health)}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
+                                f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
                                 HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
                 spec.append("dir /framework-ld 0755 0 0")
@@ -171,7 +176,15 @@ class Lineage:
                             "c678835c41f69d3592680c0b132fce7b7f6f67081f080eee3fd79097fe4d6107",
                             "wrong Android system suspend service")
                     add("framework-ld/suspend-service", suspend, 0o755)
+                    if self.args.framework == "services":
+                        ld=b"dir.framework = /apex/com.android.tethering/bin\ndir.framework = /apex/com.android.os.statsd/bin\n"+ld
                     ld=b"dir.framework = /linkerconfig\n"+ld
+                if self.args.ram_vold:
+                    ram_vold = self.args.ram_vold.read_bytes()
+                    require(hashlib.sha256(ram_vold).hexdigest() ==
+                            "137200711c2660cd0dd317420242d7b0e4ebd2d80aeb3e852e33a7a71f64f1dc",
+                            "unexpected lab volume service")
+                    add("framework-ld/ram-vold", ram_vold, 0o755)
                 add("framework-ld/ld.config.txt", ld, 0o444)
                 add("system/bin/fwlab", (root/"fwlab").read_bytes(), 0o755)
             if self.args.kgsl:
@@ -220,7 +233,7 @@ if __name__ == "__main__":
     for field in ("out", "cc", "backup", "donor", "pubkey", "dest"):
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, default=40, choices=range(20, 181, 2))
-    cli.add_argument("--framework", choices=["probe", "full"])
+    cli.add_argument("--framework", choices=["probe", "full", "services"])
     cli.add_argument("--kgsl", type=Path)
     cli.add_argument("--egl", type=Path)
     cli.add_argument("--panel", action="store_true", help="enable a shell framebuffer test on the Go")
@@ -230,12 +243,15 @@ if __name__ == "__main__":
     cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
     cli.add_argument("--zygote", action="store_true")
     cli.add_argument("--suspend-service",type=Path)
+    cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
     args = cli.parse_args()
     require(not args.stereo or args.composer, "stereo proof requires composer")
+    require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
     require(not args.health or args.composer, "health test requires composer")
     require(not args.composer or args.zygote, "composer requires Zygote")
     require(not args.zygote or (args.allocator and args.suspend_service), "zygote requires allocator lab and signed suspend binary")
-    require(not args.allocator or (args.kgsl and args.framework=="full"), "allocator needs KGSL and full")
+    require(args.framework!="services" or args.health, "services needs health profile")
+    require(not args.allocator or (args.kgsl and args.framework in ("full","services")), "allocator needs KGSL and full")
     require(not args.egl or args.kgsl, "EGL requires KGSL")
     os.umask(0o077)
     require(not (args.panel and args.composer), "choose a single framebuffer owner")
