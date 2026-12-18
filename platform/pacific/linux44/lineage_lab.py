@@ -133,6 +133,7 @@ class Lineage:
                 }[self.args.framework]
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
+                                f"-DTEST_HEALTH={int(self.args.health)}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
@@ -144,6 +145,8 @@ class Lineage:
                     expected = ("179d4e0c78c5f87a4eb92c41144814f678eaeda1b18dad07e7e65c2feef8aa24"
                                 if self.args.composer else
                                 "7dc1f7bc792bfb8b2eb6a483bbf57b1394299611aa218ae0136c89a1824d457c")
+                    if self.args.health:
+                        expected = "875c17d4b6e8666fa495631fdab74a72e53dc0a2991e1933fa3902983021f536"
                     require(hashlib.sha256(data).hexdigest() == expected, "wrong display bundle")
                     from framework_sphal import framework_sphal
                     ld = framework_sphal(ld)
@@ -209,10 +212,12 @@ if __name__ == "__main__":
     cli.add_argument("--kgsl", type=Path)
     cli.add_argument("--egl", type=Path)
     cli.add_argument("--allocator", type=Path)
+    cli.add_argument("--health", action="store_true", help="add read-only vendor battery diagnostics")
     cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
     cli.add_argument("--zygote", action="store_true")
     cli.add_argument("--suspend-service",type=Path)
     args = cli.parse_args()
+    require(not args.health or args.composer, "health test requires composer")
     require(not args.composer or args.zygote, "composer requires Zygote")
     require(not args.zygote or (args.allocator and args.suspend_service), "zygote requires allocator lab and signed suspend binary")
     require(not args.allocator or (args.kgsl and args.framework=="full"), "allocator needs KGSL and full")

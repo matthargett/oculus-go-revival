@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Only trusted recovery and signed framework files can reach this code.
 static void vendor_root(void) {
-#if TEST_COMPOSER
+#if TEST_HEALTH
+    const int bytes=11669504;
+    const char *hash="875c17d4b6e8666fa495631fdab74a72e53dc0a2991e1933fa3902983021f536";
+#elif TEST_COMPOSER
     const int bytes=11563008;
     const char *hash="179d4e0c78c5f87a4eb92c41144814f678eaeda1b18dad07e7e65c2feef8aa24";
 #else
@@ -57,6 +60,7 @@ static void start_hal(const char *bin,int uid) {
         int compositor=!strcmp(bin,"/system/bin/surfaceflinger") ||
                        !strcmp(bin,"/vendor/bin/hw/android.hardware.graphics.composer@2.1-service");
         int n=uid!=1000?0:(vendor_manager?2:(compositor?3:1));
+        if (!strcmp(bin,"/vendor/bin/hw/android.hardware.health@2.0-service.marlin")) n=0;
         if (setgroups(n,groups) || setgid(uid) || setuid(uid) ||
             prctl(PR_SET_NO_NEW_PRIVS,1UL,0UL,0UL,0UL)) _exit(6);
         clearenv();

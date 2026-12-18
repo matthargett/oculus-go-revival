@@ -28,6 +28,7 @@ PLUGINS = ["lib64/hw/android.hardware.graphics.allocator@2.0-impl.so",
 GPU = ["lib64/egl/libEGL_adreno.so", "lib64/egl/libGLESv1_CM_adreno.so",
        "lib64/egl/libGLESv2_adreno.so", "lib64/egl/eglSubDriverAndroid.so",
        "lib64/hw/vulkan.msm8996.so"]
+HEALTH = "bin/hw/android.hardware.health@2.0-service.marlin"
 VNDK = "apex/com.android.vndk.current"
 RUNTIME = "apex/com.android.runtime"
 
@@ -38,7 +39,7 @@ def apex(system, name, framework):
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         return ExtFS(io.BytesIO(z.read("apex_payload.img")))
 
-def closure(system, vendor, framework, readelf, gpu, composer=False):
+def closure(system, vendor, framework, readelf, gpu, composer=False, health=False):
     vndk = apex(system, VNDK, framework)
     runtime = apex(system, RUNTIME, framework)
     available = {}
@@ -56,6 +57,8 @@ def closure(system, vendor, framework, readelf, gpu, composer=False):
     waiting = [("vendor/" + p, vendor.get("/" + p)) for p in SERVICE + PLUGINS + (GPU if gpu else [])]
     if composer:
         waiting.append(("vendor/bin/vndservicemanager", vendor.get("/bin/vndservicemanager")))
+    if health:
+        waiting.append(("vendor/" + HEALTH, vendor.get("/" + HEALTH)))
     graph, entries = {}, {}
     while waiting:
         path, n = waiting.pop()
@@ -84,19 +87,26 @@ class Metadata:
     def open(self):
         return io.BytesIO(self.data)
 
-def display_manifest(n):
+def display_manifest(n, health=False):
     source = ET.fromstring(n.open().read())
     manifest = ET.Element("manifest", source.attrib)
+    allowed = {"android.hardware.graphics."+s for s in ("allocator", "mapper", "composer")}
+    if health:
+        allowed.add("android.hardware.health")
     for hal in source.findall("hal"):
-        if hal.findtext("name") not in {"android.hardware.graphics."+s for s in ("allocator", "mapper", "composer")}:
+        name = hal.findtext("name")
+        if name not in allowed:
             continue
+        if name == "android.hardware.health":
+            require(hal.get("format") == "hidl" and hal.findtext("transport") == "hwbinder" and
+                    hal.findtext("fqname") == "@2.0::IHealth/default", "unexpected health service")
         for fq in hal.findall("fqname"):
             if not fq.text.endswith("/default"):
                 hal.remove(fq)
         if hal.findtext("transport") == "passthrough":
             hal.find("transport").set("arch", "64")
         manifest.append(hal)
-    require(len(manifest) == 3, "graphics manifest")
+    require(len(manifest) == len(allowed), "unexpected vendor manifest")
     ET.indent(manifest, "    ")
     return Metadata(n, ET.tostring(manifest)+b"\n")
 
@@ -131,21 +141,28 @@ def main():
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--composer", action="store_true", help="stage vendor Binder service manager for HWC")
     mode.add_argument("--allocator-only", action="store_true", help="rebuild the previous minimal display image")
+    cli.add_argument("--health", action="store_true", help="include the vendor IHealth 2.0 HAL and --composer")
     a = cli.parse_args()
+    if a.health:
+        if a.allocator_only:
+            cli.error("--health cannot be combined with --allocator-only")
+        a.composer = True
     os.umask(0o077)
     framework = json.loads(a.framework.read_text())
     with a.system.open("rb") as f, a.vendor.open("rb") as v:
         system, vendor = verified(f, SYSTEM), verified(v, VENDOR)
         gpu = not a.allocator_only
-        graph, entries = closure(system, vendor, framework, a.readelf, gpu, a.composer)
+        graph, entries = closure(system, vendor, framework, a.readelf, gpu, a.composer, a.health)
         counts = (24, 63) if a.composer else (23, 59) if gpu else (17, 52)
+        if a.health:
+            counts = (27, 66)
         require((len(entries), len(graph)) == counts, "unexpected dependency count")
         names = ["", "/bin", "/bin/hw", "/lib64", "/lib64/hw", "/etc", "/etc/vintf", "/build.prop"]
         if a.composer:
             names += ["/etc/selinux", "/etc/selinux/vndservice_contexts"]
         for name in names + (["/lib64/egl"] if gpu else []):
             entries["vendor" + name] = vendor.get(name or "/")
-        entries["vendor/etc/vintf/manifest.xml"] = display_manifest(vendor.get("/etc/vintf/manifest.xml"))
+        entries["vendor/etc/vintf/manifest.xml"] = display_manifest(vendor.get("/etc/vintf/manifest.xml"), a.health)
         a.out.mkdir()
         with tempfile.TemporaryDirectory(dir=a.out) as td:
             image = Path(td)/"display.sqfs"
