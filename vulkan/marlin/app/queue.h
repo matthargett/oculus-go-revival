@@ -1,3 +1,4 @@
+#include "../eye_extent.h"
 // On API 25 app linkers cannot import private libhardware. Allocate a
 // framework-owned gralloc buffer through a private one-image BufferQueue.
 // Neither queue a consumer frame nor lock the pixel data on the CPU.
@@ -58,7 +59,7 @@ typedef struct Queue {
 static Queue *queues;
 static pthread_mutex_t protect = PTHREAD_MUTEX_INITIALIZER;
 static int allocate(int w,int h,int format,int usage,Handle *handle,int *stride) {
-    if (w!=1024 || h!=1024 || usage!=0x300 || format!=RGBA_8888) return -ENOTSUP;
+    if (!go_eye_extent(w, h) || usage!=0x300 || format!=RGBA_8888) return -ENOTSUP;
     Queue *q = calloc(1,sizeof(*q));
     if (!q) return -ENOMEM;
     AppWindow *v=NULL;
@@ -87,7 +88,7 @@ static int allocate(int w,int h,int format,int usage,Handle *handle,int *stride)
     LOG("buffer abi=%x/%d w=%d h=%d stride=%d fmt=%d usage=%x",n->base.magic,n->base.version,
         n->width,n->height,n->stride,n->format,n->usage);
     if (n->base.magic!=0x5f626672 || n->base.version!=sizeof(*n) ||
-        n->width!=w || n->height!=h || n->stride!=1280 || n->format!=format ||
+        n->width!=w || n->height!=h || !go_eye_stride(w, n->stride) || n->format!=format ||
         n->usage!=0x303 || !n->handle) goto fail;
     *handle=n->handle;
     *stride=n->stride;

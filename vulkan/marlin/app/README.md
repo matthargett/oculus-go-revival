@@ -97,8 +97,11 @@ pixels back to the CPU.
   There is no app-side upload, blit or staging buffer on this path.
   Driver-internal transfers and compositor sampling remain outside the test.
 * [go_marlin.h](go_marlin.h) requires a live EGL display, matching private
-  VkInstance and VkDevice, and exactly one single-sample 1024² RGBA8
-  attachment per call. Client code must return ownership to the foreign
+  VkInstance and VkDevice, and exactly one single-sample RGBA8
+  attachment per call. Each dimension must be 320–2560 in steps of 16.
+  The gralloc stride must cover the width, be a multiple of 32 and add
+  at most 512 pixels. The handle must have flags `0x4100288`, height
+  rounded up to 32 rows and exactly four bytes per padded pixel. Client code must return ownership to the foreign
   queue family and synchronize access. Stop compositor use and release
   textures and Vulkan views before calling go_marlin_destroy. Destroy all
   imported images before device teardown. Only the final reference
