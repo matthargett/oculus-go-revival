@@ -1,0 +1,5 @@
+[sound32]
+namespace.default.isolated = true
+namespace.default.visible = true
+namespace.default.search.paths = /odm/lib:/odm/lib/hw:/apex/com.android.vndk.current/lib:/odm/system/lib:/apex/com.android.runtime/lib/bionic
+namespace.default.permitted.paths = /odm/lib:/odm/bin/hw:/apex/com.android.vndk.current/lib:/odm/system/lib:/apex/com.android.runtime/lib/bionic

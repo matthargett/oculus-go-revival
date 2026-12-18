@@ -73,6 +73,9 @@ static void trusted_classpath(void) {
 #include "framework-memory.h"
 #include "framework-net.h"
 #include "framework-stats.h"
+#if TEST_SOFTWARE_AUDIO
+#include "mediasvc.h"
+#endif
 #endif
 static void launch_zygote(void) {
     android_env();
@@ -254,6 +257,9 @@ static void launch_zygote(void) {
     start_memory_services();
     private_dir("/data/misc/net",0770,0,3005);
     isolated_netd();
+#if TEST_SOFTWARE_AUDIO
+    media_start();
+#endif
 #else
     start_hal("/apex/com.android.art/bin/artd",1082);
 #endif

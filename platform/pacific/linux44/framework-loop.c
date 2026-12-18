@@ -143,6 +143,9 @@ static void bind_root(const char *path) {
 
 #if ALLOCATOR
 #include "framework-allocator.h"
+#if TEST_SOFTWARE_AUDIO
+#include "framework-sound.h"
+#endif
 #if TEST_ZYGOTE
 #include "framework-zygote.h"
 #endif
@@ -152,6 +155,9 @@ static void bind_root(const char *path) {
 static void run_app_checks(void) {
 #if ALLOCATOR
     vendor_root();
+#if TEST_SOFTWARE_AUDIO
+    sound_mount();
+#endif
 #else
     bind_root("/dev");
 #endif
