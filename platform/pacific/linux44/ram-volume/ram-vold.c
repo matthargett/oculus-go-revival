@@ -173,6 +173,16 @@ static binder_status_t transact(AIBinder *binder,transaction_code_t op,const APa
     case V_addSandboxIds:
         READ(map_ids(in,op==V_addSandboxIds));
         break;
+    case V_setUserKeyProtection: {
+        // Lineage 21 FsCrypt.cpp fscrypt_set_ce_key_protection returns
+        // immediately on non-FBE storage. Never copy or log the secret.
+        READ(AParcel_readInt32(in,&user));
+        char state[PROP_VALUE_MAX]={0};
+        __system_property_get("ro.crypto.state",state);
+        if (user || (state[0] && strcmp(state,"unencrypted")) ||
+            capacity()<=0 || !ready(3)) return reply(out,EOPNOTSUPP);
+        break;
+    }
     case V_getUnlockedUsers:
         // The private unencrypted RAM filesystem has no locked CE key.
         if (!ready(3)) return reply(out,ENODEV);
