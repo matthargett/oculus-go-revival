@@ -566,6 +566,90 @@ reported tracked=0. A later movie install timed out under GPU load and
 the package remained frozen, despite a successful shell start status.
 An audio timing command in the same run hit its deadline without a result.
 
+#### Low-latency playback registration
+
+The Go registered MultiMedia5 with 42 controls and a single unopened
+playback PCM on RAM boot 151. The [frontend check](../platform/pacific/linux44/avcs/frontend/README.md)
+verified the channel map and volume control, rejected capture and
+unregistered the card at 7.039 seconds. The DSP then shut down cleanly.
+There was no connected backend.
+
+The [wired route](../platform/pacific/linux44/avcs/wired/README.md)
+requires SLIMBUS_6_RX and codec slots 146 then 147. The phone machine
+driver also powers lineouts during setup. The [allocation fix](../platform/pacific/linux44/avcs/wired/slots/README.md)
+avoids freeing one slice of a shared channel table when setup fails.
+It passed 58 injected failures offline. It does not isolate the
+amplifiers, validate the jack or apply the Go calibration. The display
+shares the boost supply with the speakers.
+
+#### Normal Android media and display policy
+
+Boot 152 kept the same compositor fixes and omitted the IMU. All seven
+Cinema starts reached an end-of-stream result. The test uses a
+six-second 30 fps Big Buck Bunny excerpt, software HEVC decoding and
+a 48 kHz stereo AAC track. The 768×216 test frame has 320×180 active
+pixels per eye with padding. This is a playback and routing check,
+separate from the full-resolution Prism results.
+
+The guest offered just one physical display mode, 72 Hz. Its default
+60 Hz policy allowed apps 36 Hz. With the following commands **in the
+RAM guest only**, the Android render rate and each app's refresh
+reading changed to 72 Hz. The panel never changed mode. The current
+hardware composer cannot fulfill Cinema's 60 Hz request for 30 fps.
+
+```sh
+cmd settings --user 0 put system peak_refresh_rate 72.0
+cmd settings --user 0 put system min_refresh_rate 72.0
+```
+
+TextureView updated 178 times at 36 Hz and 180 times at 72 Hz with
+the 3,072-frame streaming buffer. The full predecode control at 72 Hz
+updated 161 times. Runs differed in warm-up state. The [direct path](../platform/pacific/linux44/cinema/DIRECT.md)
+delivered 180 unique callbacks at both 2,048 and 3,072 frames. One
+SurfaceFlinger capture matched source frame 118. The correct eye
+assignments had mean gray errors of 5.80 and 5.84 against 7.48 and
+7.22 for reversed assignments.
+
+| Direct SurfaceView | Negotiated audio buffer | Underruns before drain | Late releases | Median estimated queue tail |
+| --- | --- | ---: | ---: | ---: |
+| First trial | 3,072 | 0 | 0 | 118.3 ms |
+| Smaller trial | 2,048 | 0 | 0 | 97.0 ms |
+| First handoff from Dawn | 2,048 → 3,072 | 3 | 0 | 118.5 ms |
+| Second handoff from Dawn | 3,072 | 0 | 19 | 118.3 ms |
+
+Each run drained 288,768 stereo frames. The movie's software primary
+granted AudioTrack low-latency mode. It left one callback gap above
+50 ms in each isolated direct trial. After the second handoff the p95
+absolute difference between codec and audio timestamps reached 87 ms.
+Matching every callback does not guarantee uniform presentation.
+The Android diagnostic has no hardware PCM output or microphone route.
+Neither timestamp alignment nor the estimated tail measures sound at
+the ear.
+
+The separate REMOTE_SUBMIX timing harness got normal mode. Both
+comparisons matched all 64 markers per trial with zero underruns
+and zero marker gaps. These times include both writing and reading.
+
+| AudioTrack frames | Median | p95 |
+| ---: | ---: | ---: |
+| 4,104 control A | 159.196 ms | 179.290 ms |
+| 2,048 | 117.337 ms | 118.094 ms |
+| 4,104 control B | 155.887 ms | 176.781 ms |
+| 3,072 | 134.685 ms | 135.456 ms |
+
+#### Where Prism spends its frame time
+
+On the same boot the guest reported 214 services after the app tests.
+All three [instrumented clients](../openxr/prism14/timing/README.md)
+used the standard loader again, saw the 72 Hz app rate and repeated
+the exact RGB comparison at 1280×1440 per eye. Measured submissions
+were 13.38 fps on GLES, 12.62 on Vulkan and 12.52 on Dawn using GLES.
+KGSL reached 652.8 MHz with almost continuous GPU work. In Vulkan the
+scene alone cost 70.85 ms on the GPU. The 77.55 ms presentation call
+overlapped most of that work. The XR frame wait took 4 µs. Eliminating
+the CPU wait alone cannot recover the 16.67 ms budget at 60 fps.
+These are short runs. Two invalid present-fence warnings remained.
+
 #### Updating the same stereo layer
 
 Once the permission service was available, the shell UID repeated the
