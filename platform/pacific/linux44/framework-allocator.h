@@ -42,6 +42,8 @@ static void start_hal(const char *bin,int uid) {
             prctl(PR_SET_NO_NEW_PRIVS,1UL,0UL,0UL,0UL)) _exit(6);
         clearenv();
         setenv("ANDROID_ROOT","/system",1);
+        setenv("ANDROID_DATA","/data",1);
+        setenv("ASEC_MOUNTPOINT","/mnt/asec",1);
         for (int i=3;i<1024;i++) close(i);
         execl(bin,bin,(char*)NULL);
         _exit(127);

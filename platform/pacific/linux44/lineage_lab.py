@@ -117,6 +117,10 @@ class Lineage:
                             "system/etc/ramdisk/build.prop", "system/etc/ueventd.rc",
                             "system/etc/mkshrc", "system/etc/init/servicemanager.recovery.rc",
                             "prop.default", "sepolicy") or name.endswith("_contexts")):
+                        if name == "prop.default" and self.args.zygote:
+                            data = re.sub(rb"(?m)^(ro\.[a-z]+\.product\.cpu\.abilist)=.*$", rb"\1=arm64-v8a", data)
+                            data = re.sub(rb"(?m)^(ro\.[a-z]+\.product\.cpu\.abilist32)=.*$", rb"\1=", data)
+                            data = data.replace(b"ro.zygote=zygote64_32", b"ro.zygote=zygote64")
                         add(name, data, 0o644)
             if self.args.framework:
                 require("CONFIG_SQUASHFS=y" in (out/".config").read_text().splitlines(),
@@ -127,6 +131,7 @@ class Lineage:
                 }[self.args.framework]
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
+                                f"-DTEST_ZYGOTE={int(self.args.zygote)}",
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
                                 HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
                 spec.append("dir /framework-ld 0755 0 0")
@@ -139,6 +144,13 @@ class Lineage:
                     from framework_sphal import framework_sphal
                     ld = framework_sphal(ld)
                     ld = b"dir.vendor = /vendor/bin/hw\n" + ld + (HERE/"vendor-ld.config.txt").read_bytes()
+                if self.args.zygote:
+                    suspend = self.args.suspend_service.read_bytes()
+                    require(hashlib.sha256(suspend).hexdigest() ==
+                            "c678835c41f69d3592680c0b132fce7b7f6f67081f080eee3fd79097fe4d6107",
+                            "wrong Android system suspend service")
+                    add("framework-ld/suspend-service", suspend, 0o755)
+                    ld=b"dir.framework = /linkerconfig\n"+ld
                 add("framework-ld/ld.config.txt", ld, 0o444)
                 add("system/bin/fwlab", (root/"fwlab").read_bytes(), 0o755)
             if self.args.kgsl:
@@ -192,7 +204,10 @@ if __name__ == "__main__":
     cli.add_argument("--egl", type=Path)
     cli.add_argument("--panel", action="store_true", help="enable a shell framebuffer test on the Go")
     cli.add_argument("--allocator", type=Path)
+    cli.add_argument("--zygote", action="store_true")
+    cli.add_argument("--suspend-service",type=Path)
     args = cli.parse_args()
+    require(not args.zygote or (args.allocator and args.suspend_service), "zygote requires allocator lab and signed suspend binary")
     require(not args.allocator or (args.kgsl and args.framework=="full"), "allocator needs KGSL and full")
     require(not args.egl or args.kgsl, "EGL requires KGSL")
     os.umask(0o077)
