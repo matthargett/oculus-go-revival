@@ -66,6 +66,9 @@ static void trusted_classpath(void) {
     fclose(f);
     check(count==4);
 }
+#if TEST_STEREO
+#include "stereo.h"
+#endif
 #include "idmap-bridge.h"
 static void launch_zygote(void) {
     android_env();
@@ -196,6 +199,9 @@ static void launch_zygote(void) {
     start_hal("/vendor/bin/hw/android.hardware.graphics.composer@2.1-service",1000);
 #endif
     start_hal("/system/bin/surfaceflinger",1000);
+#if TEST_STEREO
+    check_stereo();
+#endif
     pid_t p=fork();
     check(p>=0);
     if (!p) {
