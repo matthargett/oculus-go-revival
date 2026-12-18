@@ -4,6 +4,9 @@
 #define PRISM_VK 1
 #include "prism.h"
 #include "preview.h"
+#ifdef PRISM_MOTION
+#include "motion.h"
+#endif
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -206,7 +209,11 @@ int main() {
         }
         printf("APK_VULKAN frame=%u eyes=%dx%dx2 hash=%08x/%08x changed=%u\n",k,W,H,hash[0],hash[1],different);
         MUST(different>N/1000);
+#ifdef PRISM_MOTION
+        MUST(publishMotion("vulkan", k, p, false));
+#else
         if(!k) preview("apk-vulkan",p,false);
+#endif
         for (int e=0;e<2;++e) {
             if(!k) first[e]=hash[e];
             else MUST((first[e]==hash[e])==(k==2));
