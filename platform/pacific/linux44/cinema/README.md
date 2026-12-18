@@ -1,5 +1,8 @@
 # Go Cinema for Android 14 — bounded audio streaming
 
+[Optional SurfaceView comparison](DIRECT.md) covers direct decoder output
+and per-frame timing on both streaming paths.
+
 [The existing static control](STATIC.md) remains the default. Both paths
 use the same six-second [licensed stereo excerpt](assets/NOTICE.txt) and
 Activity. The optional path uses one software AAC decoder, one bounded

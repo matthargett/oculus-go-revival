@@ -5,7 +5,7 @@ umask 077
 out=${1:-cinema.apk}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-"$JAVA_HOME/bin/javac" --release 8 -cp "$ANDROID_JAR" -d "$work" Cinema.java AudioFeed.java MovieClock.java
+"$JAVA_HOME/bin/javac" --release 8 -cp "$ANDROID_JAR" -d "$work" Cinema.java AudioFeed.java MovieClock.java FrameReport.java DirectMovie.java
 "$JAVA_HOME/bin/java" -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 34 --lib "$ANDROID_JAR" --output "$work" "$work"/org/gorevival/cinema14/*.class
 aapt package -f -M AndroidManifest.xml -A assets -0 mp4 -I "$ANDROID_JAR" -F "$work/base.apk"
 (cd "$work"; zip -q base.apk classes.dex)
