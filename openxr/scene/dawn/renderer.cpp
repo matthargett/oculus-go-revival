@@ -61,7 +61,17 @@ void pass(const wgpu::CommandEncoder& enc,const wgpu::TextureView& view,
 const void *binding(){return &egl;}
 static bool initContext(){
     state=std::make_unique<DawnState>();
+    stereo::usedRobustExt=false;
     if(!state->start(WGPUBackendType_OpenGLES,stereo::resolve)) return false;
+    if(stereo::usedRobustExt) {
+        GLboolean robust=GL_FALSE;
+        glGetBooleanv(GL_CONTEXT_ROBUST_ACCESS_EXT,&robust);
+        if(glGetError()!=GL_NO_ERROR || !robust) {
+            ERR("Dawn needs a robust GL context after the EGL EXT retry");
+            return false;
+        }
+        LOG("Verified robust GL access after EGL EXT retry");
+    }
     egl.type=XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR;
     egl.context=eglGetCurrentContext();
     egl.display=eglGetCurrentDisplay();
