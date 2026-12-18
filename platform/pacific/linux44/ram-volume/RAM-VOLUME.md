@@ -60,3 +60,12 @@ The service cannot start a checkpoint. It confirms no work is pending
 only while the original RAM volume and directories are present. Restore,
 checkpoint creation and slot operations remain unsupported. Boot control
 is never invoked.
+
+## Internal volume names
+
+When Android prepares internal storage the UUID is a null string. In
+the Go's Android 14 libbinder_ndk, the string allocator receives length
+-1 and the output pointer itself is null. Writing through it crashed the
+initial service in receive_text. The host parcel test now passes the same
+arguments and checks both representations. For non-null UUIDs the
+allocator still requires an output slot and enforces the original limit.
