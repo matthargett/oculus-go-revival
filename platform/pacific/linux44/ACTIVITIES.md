@@ -43,3 +43,16 @@ Zygote needs to create per-UID process groups. On an earlier run the error
 text mentioned CONFIG_CGROUP_CPUACCT, but the preceding libprocessgroup
 message reported EROFS on the UID directory. Check the mount before
 changing the kernel configuration.
+
+## App launches and internal storage
+
+Use the normal Zygote external storage path even when the lab has no
+emulated volume. After user unlock, StorageManager builds an unmounted
+fallback using EXTERNAL_STORAGE. If the variable is missing, File(null)
+throws in system_server. On the Go this crashed both MediaProvider and
+NativeActivity.getObbDir() before any OpenXR call. Inspect the actual
+process and exception log. The shell's activity start command returned
+Status: ok even when the Activity crashed immediately afterwards.
+
+The path does not create media files or expose a storage volume. Use
+bundled assets or each application's private directory for this test.

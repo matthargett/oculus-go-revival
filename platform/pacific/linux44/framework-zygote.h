@@ -30,6 +30,9 @@ static void android_env(void) {
     setenv("ANDROID_ROOT","/system",1);
     setenv("ANDROID_DATA","/data",1);
     setenv("ANDROID_STORAGE","/storage",1);
+    // StorageManager's unmounted primary fallback passes this value to File().
+    // The guest has no /sdcard symlink and no external volume.
+    check(!setenv("EXTERNAL_STORAGE","/storage/emulated/0",1));
     setenv("ANDROID_ART_ROOT","/apex/com.android.art",1);
     setenv("ANDROID_RUNTIME_ROOT","/apex/com.android.runtime",1);
     setenv("ANDROID_I18N_ROOT","/apex/com.android.i18n",1);
