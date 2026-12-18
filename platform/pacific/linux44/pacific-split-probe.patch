@@ -1,0 +1,28 @@
+--- a/arch/arm/boot/dts/qcom/oculus-pacific-v1.1.dts
++++ b/arch/arm/boot/dts/qcom/oculus-pacific-v1.1.dts
+@@ -54,7 +54,8 @@
+ };
+ 
+ &mdss_dsi0 {
+-	qcom,platform-enable-gpio = <&pm8994_mpps 5 0>;
++	/* EVT disables PM8994 MPP5. Its DC/DC gate is GPIO11 below. */
++	/delete-property/ qcom,platform-enable-gpio;
+ 	qcom,platform-dcdc-gpio = <&pm8994_gpios 11 0>;
+ };
+ 
+--- a/drivers/video/fbdev/msm/mdss_mdp_overlay.c
++++ b/drivers/video/fbdev/msm/mdss_mdp_overlay.c
+@@ -6075,10 +6075,9 @@
+ 
+ 	if (!mdp5_data->ctl) {
+ 		ctl = __mdss_mdp_overlay_ctl_init(mfd);
+-		if (IS_ERR_OR_NULL(ctl)) {
+-			rc = PTR_ERR(ctl);
+-			goto error;
+-		}
++		/* Split setup unwinds the controller before returning ERR_PTR. */
++		if (IS_ERR_OR_NULL(ctl))
++			return ctl ? PTR_ERR(ctl) : -ENODEV;
+ 	} else {
+ 		ctl = mdp5_data->ctl;
+ 	}

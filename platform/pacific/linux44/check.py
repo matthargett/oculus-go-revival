@@ -85,6 +85,13 @@ def board(data, evt):
         require({cells(60), cells(72)} <= rates, f"{name} 60/72 Hz")
     spi = {"lsm6dsl@0"}
     if evt:
+        pmic = "/soc/qcom,spmi@400f000/qcom,pm8994@0"
+        dsi = t["/soc/qcom,mdss_dsi@0/qcom,mdss_dsi_ctrl0@994000"]
+        require("qcom,platform-enable-gpio" not in dsi and
+                t[pmic + "/mpps/mpp@a400"]["status"] == b"disabled\0" and
+                t[pmic + "/gpios/gpio@ca00"]["status"] in (b"ok\0", b"okay\0") and
+                dsi["qcom,platform-dcdc-gpio"] == t[pmic + "/gpios"]["phandle"] + cells(11, 0),
+                "EVT must use GPIO11 with MPP5 disabled and unreferenced")
         spi.update(("bmi055-accel@1", "bmi055-gyro@2"))
         require(t["/soc/i2c@75ba000/lis2mdl@1e"]["compatible"] == b"oculus,lis2mdl\0",
                 "missing magnetometer")
