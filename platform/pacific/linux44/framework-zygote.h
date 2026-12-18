@@ -112,6 +112,23 @@ static void launch_zygote(void) {
     private_dir("/data/system",0775,1000,1000);
     private_dir("/data/system/users",0775,1000,1000);
     private_dir("/data/anr",0775,1000,1000);
+    // Match the pinned system init.rc in our anonymous /data mount.
+    // RollbackStore enumerates both directories during service start.
+    private_dir("/data/rollback",0700,1000,1000);
+    private_dir("/data/rollback-history",0700,1000,1000);
+    private_dir("/data/rollback-observer",0700,1000,1000);
+    private_dir("/data/misc/apexrollback",0700,0,0);
+    private_dir("/data/tombstones",0771,1000,1000);
+    private_dir("/data/preloads",0775,1000,1000);
+    private_dir("/data/app-private",0771,1000,1000);
+    private_dir("/data/app-ephemeral",0771,1000,1000);
+    private_dir("/data/app-asec",0700,0,0);
+    private_dir("/data/app-lib",0771,1000,1000);
+    private_dir("/data/backup",0700,1000,1000);
+    private_dir("/data/cache",0770,1000,2001);
+    private_dir("/data/media",0770,1023,1023);
+    private_dir("/data/incremental",0771,1000,1000);
+    private_dir("/data/per_boot",0700,1000,1000);
     private_dir("/data/misc/installd",0700,0,0);
     int out=open("/data/local/tmp/fw-start",O_CREAT|O_EXCL|O_NOFOLLOW|O_WRONLY|O_CLOEXEC,0600);
     check(out>=0 && !fchown(out,2000,2000));
@@ -201,6 +218,9 @@ static void launch_zygote(void) {
     start_hal("/system/bin/surfaceflinger",1000);
 #if TEST_STEREO
     check_stereo();
+#endif
+#if TEST_HEALTH
+    start_hal("/vendor/bin/hw/android.hardware.health@2.0-service.marlin",1000);
 #endif
     pid_t p=fork();
     check(p>=0);
