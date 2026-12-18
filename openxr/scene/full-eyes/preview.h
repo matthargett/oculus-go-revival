@@ -6,19 +6,8 @@
 #include "verify.h"
 
 namespace prism::full {
-// Optional host preview. Only create a new file. No data partition is
-// mounted or created by this diagnostic.
-inline void preview(const char *backend,const uint32_t *pixels,bool reverse) {
-    char name[96];
-    snprintf(name,sizeof(name),"prism-full-%s.ppm",backend);
-    int dir=open("/data/local/tmp",O_DIRECTORY|O_NOFOLLOW|O_RDONLY|O_CLOEXEC);
-    if(dir<0) { fprintf(stderr,"PPM skipped: /data/local/tmp unavailable\n"); return; }
-    int fd=openat(dir,name,O_CREAT|O_EXCL|O_NOFOLLOW|O_WRONLY|O_CLOEXEC,0600);
-    if(fd<0) {
-        fprintf(stderr,"PPM skipped: %s exists or directory not writable\n",name);
-        close(dir);
-        return;
-    }
+// Consumes fd and always closes it, including on write errors.
+inline bool writePreview(int fd,const uint32_t *pixels,bool reverse) {
     FILE *out=fdopen(fd,"wb");
     bool ok=out && fprintf(out,"P6\n%d %d\n255\n",2*W,H)>0;
     uint8_t row[6*W];
@@ -33,6 +22,23 @@ inline void preview(const char *backend,const uint32_t *pixels,bool reverse) {
     }
     if(out) ok=(fclose(out)==0) && ok;
     else close(fd);
+    return ok;
+}
+
+// Optional host preview. Only create a new file. No data partition is
+// mounted or created by this diagnostic.
+inline void preview(const char *backend,const uint32_t *pixels,bool reverse) {
+    char name[96];
+    snprintf(name,sizeof(name),"prism-full-%s.ppm",backend);
+    int dir=open("/data/local/tmp",O_DIRECTORY|O_NOFOLLOW|O_RDONLY|O_CLOEXEC);
+    if(dir<0) { fprintf(stderr,"PPM skipped: /data/local/tmp unavailable\n"); return; }
+    int fd=openat(dir,name,O_CREAT|O_EXCL|O_NOFOLLOW|O_WRONLY|O_CLOEXEC,0600);
+    if(fd<0) {
+        fprintf(stderr,"PPM skipped: %s exists or directory not writable\n",name);
+        close(dir);
+        return;
+    }
+    bool ok=writePreview(fd,pixels,reverse);
     if(!ok) unlinkat(dir,name,0);
     close(dir);
     fprintf(stderr,"PPM %s /data/local/tmp/%s\n",ok?"saved":"write failed",name);

@@ -49,3 +49,23 @@ linker namespace.
 
 The command runs on the Go's older process libraries in a LineageOS 21
 RAM boot. It does not exercise Android 14 system GPU dispatch.
+
+## Optional frame sequence on Android 14
+
+Build both providers with `-DPRISM_MOTION` for the separate Android 14
+system-dispatch test. In a fresh RAM-only directory at
+`/data/local/tmp/motion`, the Vulkan, GLES and Dawn GLES providers
+publish each stereo frame as `MODE-i.ppm` after closing the whole file.
+The modes are `vulkan`, `gles` and `dawn-gles`. Indices 0, 1 and 2
+represent scene times 0, 1 and 0 seconds.
+
+A separate shell process draws each frame to a SurfaceFlinger layer,
+captures the display and creates the corresponding `MODE-i.ok`. Each
+wait is bounded at 12 seconds. Use only one producer and consumer on a
+trusted offline system. Existing outputs or acknowledgments stop the run.
+The client must still compare the captures on the host. This exchange
+adds file I/O and CPU readback and is unsuitable for timing XR frames.
+
+Run `python3 -B test-motion.py` here to exercise row order, left and
+right placement, frame publication, acknowledgement and stale files
+with a host C++17 compiler. The normal build keeps the single preview.
