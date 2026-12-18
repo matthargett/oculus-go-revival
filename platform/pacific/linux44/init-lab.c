@@ -42,6 +42,9 @@ void report(const char *fmt, ...)
 #include "probe-native.h"
 #endif
 
+#ifdef LAB_VENUS
+#include "probe-venus.h"
+#endif
 #ifdef LAB_IMU
 #include "probe-imu.h"
 #endif
@@ -94,6 +97,9 @@ int main(void)
 #endif
 #ifdef LAB_NATIVE
     bounded(probe_native,55);
+#endif
+#ifdef LAB_VENUS
+    bounded(probe_venus,20);
 #endif
 #ifdef LAB_IMU
     bounded(probe_imu,6);

@@ -20,6 +20,8 @@ class Lab:
         self.args = args
 
     def retain(self, path, matches):
+        if self.args.venus and path == "/soc/qcom,venus@ce0000" and matches == {"qcom,pil-tz-generic"}:
+            return True
         if self.args.imu and matches <= {"oculus,minisensor", "oculus,lis2mdl"}:
             return True
         return bool(self.args.kgsl and (
@@ -45,6 +47,10 @@ file /init init 0755 0 0
 file /lab lab 0755 0 0
 """
             files = {}
+            if self.args.venus:
+                cmd.append("-DLAB_VENUS")
+                for name in ("venus.mdt","venus.b00","venus.b01","venus.b02","venus.b03","venus.b04"):
+                    files[name] = self.args.venus / name
             if self.args.native:
                 spec += native_lab.stage(self.args.native, root)
                 cmd.append("-DLAB_NATIVE")
@@ -88,7 +94,7 @@ file /lab lab 0755 0 0
             if files:
                 spec += "dir /lib 0755 0 0\ndir /lib/firmware 0755 0 0\n"
                 for name, path in files.items():
-                    require(path.is_file() and 0 < path.stat().st_size < 256 * 1024,
+                    require(path.is_file() and 0 < path.stat().st_size < (1024 if self.args.venus else 256) * 1024,
                             f"missing or oversized private firmware {name}")
                     (root/name).write_bytes(path.read_bytes())
                     spec += f"file /lib/firmware/{name} {name} 0400 0 0\n"
@@ -129,6 +135,7 @@ if __name__ == "__main__":
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, choices=range(0, 16), default=1,
                      help="extra seconds per refresh rate")
+    cli.add_argument("--venus", type=Path, help="private directory with Go Venus firmware")
     cli.add_argument("--native", type=Path, help="private standalone ARM64 bionic test directory")
     cli.add_argument("--mesh", type=Path, help="local Pacific v6 distortion-mesh.bin")
     cli.add_argument("--kgsl", type=Path, help="private directory of original A530 firmware")
@@ -139,6 +146,8 @@ if __name__ == "__main__":
     cli.add_argument("--bt-host", type=Path, help="original Go adapter address, six private HCI bytes")
     cli.add_argument("--pair", type=Path, help="pinned DualSense address, six private HCI bytes")
     args = cli.parse_args()
+    require(not args.venus or (args.no_display and not args.kgsl and not args.imu and not args.bt),
+            "--venus requires --no-display with no other workers")
     require(not args.native or (args.no_display and args.kgsl and not args.imu and not args.bt),
             "--native requires --kgsl and --no-display only")
     require(not args.mesh or not args.no_display, "--mesh needs display")
@@ -147,7 +156,7 @@ if __name__ == "__main__":
             "--pair needs --bt, --bt-host, --fast and --no-display with no other probes")
     require(not args.bt_host or args.bt, "adapter needs bt")
     require(not args.fast or args.bt, "fast needs bt")
-    require(not args.no_display or args.kgsl or args.imu or args.bt, "no active test")
+    require(not args.no_display or args.kgsl or args.imu or args.bt or args.venus, "no active test")
     # RAM disks can contain adapter and peer identities and private firmware.
     os.umask(0o077)
     build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, not args.no_display, Lab(args))
