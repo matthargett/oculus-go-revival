@@ -38,7 +38,7 @@ def apex(system, name, framework):
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         return ExtFS(io.BytesIO(z.read("apex_payload.img")))
 
-def closure(system, vendor, framework, readelf, gpu):
+def closure(system, vendor, framework, readelf, gpu, composer=False):
     vndk = apex(system, VNDK, framework)
     runtime = apex(system, RUNTIME, framework)
     available = {}
@@ -54,6 +54,8 @@ def closure(system, vendor, framework, readelf, gpu):
                 continue
             available.setdefault(name, (p, n))
     waiting = [("vendor/" + p, vendor.get("/" + p)) for p in SERVICE + PLUGINS + (GPU if gpu else [])]
+    if composer:
+        waiting.append(("vendor/bin/vndservicemanager", vendor.get("/bin/vndservicemanager")))
     graph, entries = {}, {}
     while waiting:
         path, n = waiting.pop()
@@ -126,17 +128,21 @@ def main():
     for p in ("system", "vendor", "framework", "out"):
         cli.add_argument(p, type=Path)
     cli.add_argument("--readelf", default="llvm-readelf")
-    cli.add_argument("--allocator-only", action="store_true", help="rebuild the previous minimal display image")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--composer", action="store_true", help="stage vendor Binder service manager for HWC")
+    mode.add_argument("--allocator-only", action="store_true", help="rebuild the previous minimal display image")
     a = cli.parse_args()
     os.umask(0o077)
     framework = json.loads(a.framework.read_text())
     with a.system.open("rb") as f, a.vendor.open("rb") as v:
         system, vendor = verified(f, SYSTEM), verified(v, VENDOR)
         gpu = not a.allocator_only
-        graph, entries = closure(system, vendor, framework, a.readelf, gpu)
-        counts = (23, 59) if gpu else (17, 52)
+        graph, entries = closure(system, vendor, framework, a.readelf, gpu, a.composer)
+        counts = (24, 63) if a.composer else (23, 59) if gpu else (17, 52)
         require((len(entries), len(graph)) == counts, "unexpected dependency count")
         names = ["", "/bin", "/bin/hw", "/lib64", "/lib64/hw", "/etc", "/etc/vintf", "/build.prop"]
+        if a.composer:
+            names += ["/etc/selinux", "/etc/selinux/vndservice_contexts"]
         for name in names + (["/lib64/egl"] if gpu else []):
             entries["vendor" + name] = vendor.get(name or "/")
         entries["vendor/etc/vintf/manifest.xml"] = display_manifest(vendor.get("/etc/vintf/manifest.xml"))

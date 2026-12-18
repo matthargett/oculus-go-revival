@@ -239,7 +239,13 @@ static void run_app_checks(void) {
     }
 }
 
-int main(void) {
+int main(int argc,char **argv) {
+#if TEST_ZYGOTE
+    if (argc==2 && !strcmp(argv[1],"--idmap2d")) return idmap_request();
+#else
+    (void)argv;
+#endif
+    if (argc!=1) return 2;
     logfd=open("/dev/kmsg",O_WRONLY|O_CLOEXEC);
     if (getuid() || logfd<0) return 1;
     logmsg("waiting for image\n");

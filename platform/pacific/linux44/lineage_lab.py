@@ -103,6 +103,8 @@ class Lineage:
                             rc = rc.replace(b"    start servicemanager\n", b"")
                         if self.args.framework:
                             rc += (HERE/'framework-loop.rc').read_bytes()
+                        if self.args.zygote:
+                            rc += (HERE/"idmap-bridge.rc").read_bytes()
                         add(name, rc, 0o644)
                     elif name == "system/etc/ld.config.txt":
                         data = b"dir.artlab = /data/local/tmp/art/bin\n" + data
@@ -118,6 +120,8 @@ class Lineage:
                         if name == "prop.default" and self.args.zygote:
                             data = re.sub(rb"(?m)^(ro\.[a-z]+\.product\.cpu\.abilist)=.*$", rb"\1=arm64-v8a", data)
                             data = re.sub(rb"(?m)^(ro\.[a-z]+\.product\.cpu\.abilist32)=.*$", rb"\1=", data)
+                            # The guest has no system_other partition or cppreopts service.
+                            data = data.replace(b"ro.cp_system_other_odex=1", b"ro.cp_system_other_odex=0")
                             data = data.replace(b"ro.zygote=zygote64_32", b"ro.zygote=zygote64")
                         add(name, data, 0o644)
             if self.args.framework:
@@ -129,6 +133,7 @@ class Lineage:
                 }[self.args.framework]
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
+                                f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
                                 HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
@@ -136,11 +141,14 @@ class Lineage:
                 ld = (HERE/"framework-ld.config.txt").read_bytes()
                 if self.args.allocator:
                     data = self.args.allocator.read_bytes()
-                    require(len(data)==11538432 and hashlib.sha256(data).hexdigest() ==
-                            "7dc1f7bc792bfb8b2eb6a483bbf57b1394299611aa218ae0136c89a1824d457c",
-                            "wrong display bundle")
+                    expected = ("179d4e0c78c5f87a4eb92c41144814f678eaeda1b18dad07e7e65c2feef8aa24"
+                                if self.args.composer else
+                                "7dc1f7bc792bfb8b2eb6a483bbf57b1394299611aa218ae0136c89a1824d457c")
+                    require(hashlib.sha256(data).hexdigest() == expected, "wrong display bundle")
                     from framework_sphal import framework_sphal
                     ld = framework_sphal(ld)
+                    if self.args.composer:
+                        ld = b"dir.vendor = /vendor/bin\n" + ld
                     ld = b"dir.vendor = /vendor/bin/hw\n" + ld + (HERE/"vendor-ld.config.txt").read_bytes()
                 if self.args.zygote:
                     suspend = self.args.suspend_service.read_bytes()
@@ -201,11 +209,13 @@ if __name__ == "__main__":
     cli.add_argument("--kgsl", type=Path)
     cli.add_argument("--egl", type=Path)
     cli.add_argument("--allocator", type=Path)
+    cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
     cli.add_argument("--zygote", action="store_true")
     cli.add_argument("--suspend-service",type=Path)
     args = cli.parse_args()
+    require(not args.composer or args.zygote, "composer requires Zygote")
     require(not args.zygote or (args.allocator and args.suspend_service), "zygote requires allocator lab and signed suspend binary")
     require(not args.allocator or (args.kgsl and args.framework=="full"), "allocator needs KGSL and full")
     require(not args.egl or args.kgsl, "EGL requires KGSL")
     os.umask(0o077)
-    build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, False, Lineage(args))
+    build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, args.composer, Lineage(args))

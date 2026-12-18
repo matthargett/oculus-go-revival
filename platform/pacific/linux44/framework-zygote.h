@@ -4,6 +4,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/sysmacros.h>
+#include <sys/system_properties.h>
 static int inherited_socket(const char *name,int type,int mode) {
     struct sockaddr_un a={.sun_family=AF_UNIX};
     int fd=socket(AF_UNIX,type,0);
@@ -65,6 +66,7 @@ static void trusted_classpath(void) {
     fclose(f);
     check(count==4);
 }
+#include "idmap-bridge.h"
 static void launch_zygote(void) {
     android_env();
     check(!mount("tmpfs","/mnt","tmpfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,"mode=0755,size=8m"));
@@ -83,6 +85,16 @@ static void launch_zygote(void) {
     private_dir("/data/system_de/0",0770,1000,1000);
     private_dir("/data/user",0711,1000,1000);
     private_dir("/data/user_de",0711,1000,1000);
+    private_dir("/data/user/0",0771,1000,1000);
+    private_dir("/data/user_de/0",0771,1000,1000);
+    private_dir("/data/misc_de/0",01771,1000,1000);
+    private_dir("/data/misc_ce/0",01771,1000,1000);
+    private_dir("/data/misc/profiles/cur/0",0771,1000,1000);
+    private_dir("/data/misc_de/0/apexdata",0755,0,0);
+    private_dir("/data/misc_ce/0/apexdata",0755,0,0);
+    private_dir("/data/misc_de/0/apexdata/com.android.permission",0770,1000,1000);
+    private_dir("/data/misc_ce/0/apexdata/com.android.permission",0770,1000,1000);
+    check(!symlink("/data/user/0","/data/data"));
     private_dir("/data/app",0771,1000,1000);
     private_dir("/data/system",0755,0,0);
     private_dir("/data/system/environ",0700,0,0);
@@ -109,7 +121,7 @@ static void launch_zygote(void) {
         for(int i=3;i<1024;i++)if(i!=out && i!=rx)close(i);
         char b[4097];
         int total=0;
-        while(total<512*1024) {
+        while(total<3*1024*1024) {
             int n=read(rx,b,sizeof(b)-1);
             if(n<0)_exit(0);
             if(n<14 || b[0]==2 || b[0]==5 || b[11]<4) continue;
@@ -158,8 +170,31 @@ static void launch_zygote(void) {
     }
     close(ctl);
     start_hal("/system/bin/apexd",0);
+    // APEX replacements transiently remove unversioned /apex paths.
+    // Loading classes then can strand Zygote with an incomplete boot path.
+    char state[PROP_VALUE_MAX]={0};
+    for (int i=0;i<260;i++) {
+        __system_property_get("apexd.status",state);
+        if (!strcmp(state,"activated") || !strcmp(state,"ready")) break;
+        usleep(100000);
+    }
+    check(!strcmp(state,"activated") || !strcmp(state,"ready"));
+    char *paths=strdup(getenv("BOOTCLASSPATH"));
+    check(paths && *paths);
+    char *cursor=paths;
+    while(cursor) {
+        char *jar=strsep(&cursor,":");
+        check(!access(jar,R_OK));
+    }
+    free(paths);
+    logmsg("apexd %s and boot class path present\n",state);
     start_hal("/linkerconfig/suspend-service",1000);
     start_hal("/system/bin/installd",0);
+    idmap_listener();
+#if TEST_COMPOSER
+    start_hal("/vendor/bin/vndservicemanager",1000);
+    start_hal("/vendor/bin/hw/android.hardware.graphics.composer@2.1-service",1000);
+#endif
     start_hal("/system/bin/surfaceflinger",1000);
     pid_t p=fork();
     check(p>=0);
