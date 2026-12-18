@@ -51,6 +51,19 @@ file /lab lab 0755 0 0
                 for name in ("a530_pm4.fw", "a530_pfp.fw", "a530v3_gpmu.fw2", "a530v3_seq.fw2",
                              "a530_zap.mdt", "a530_zap.b00", "a530_zap.b01", "a530_zap.b02"):
                     files[name] = self.args.kgsl / name
+            if self.args.bt:
+                cmd += ["-DLAB_BT", "-DPACIFIC_BT_MGMT=1"]
+                if self.args.bt_host:
+                    host = self.args.bt_host.read_bytes()
+                    require(len(host) == 6 and host not in (bytes(6), b"\xff" * 6), "invalid adapter")
+                    (root/"bt-host").write_bytes(host)
+                    spec += "file /bt-host bt-host 0400 0 0\n"
+                    cmd.append("-DPACIFIC_BT_LOCAL=1")
+                if self.args.fast:
+                    cmd.append("-DPACIFIC_BT_FAST=1")
+                for version in ("3.2", "3.0"):
+                    for name in (f"rampatch_tlv_{version}.tlv", f"nvm_tlv_{version}.bin"):
+                        files[name] = self.args.bt / name
             if files:
                 spec += "dir /lib 0755 0 0\ndir /lib/firmware 0755 0 0\n"
                 for name, path in files.items():
@@ -60,7 +73,7 @@ file /lab lab 0755 0 0
                     spec += f"file /lib/firmware/{name} {name} 0400 0 0\n"
             subprocess.run([cc, "-Os", "-ffreestanding", "-fno-stack-protector",
                             "-nostdlib", "-static", "-Wl,-e,_start", "-Wl,--build-id=none",
-                            "-Werror", "-Wall", "-Wextra", "-DLAB_SECONDS=60",
+                            "-Werror", "-Wall", "-Wextra", "-DLAB_SECONDS=95",
                             HERE / "init-probe.c", "-o", root / "init"], check=True)
             subprocess.run(cmd + ["-Wl,--wrap=arc4random_buf,--wrap=arc4random,--wrap=arc4random_uniform",
                                   HERE / "lab-random.c", HERE / "init-lab.c", "-o", root / "lab"], check=True)
@@ -88,6 +101,11 @@ if __name__ == "__main__":
     cli.add_argument("--kgsl", type=Path, help="private directory of original A530 firmware")
     cli.add_argument("--no-display", action="store_true", help="leave panel drivers disabled")
     cli.add_argument("--imu", action="store_true", help="sample the EVT IMU and magnetometer")
+    cli.add_argument("--bt", type=Path, help="private directory containing Rome firmware")
+    cli.add_argument("--fast", action="store_true", help="check 3 Mbaud UART")
+    cli.add_argument("--bt-host", type=Path, help="original Go adapter address, six private HCI bytes")
     args = cli.parse_args()
-    require(not args.no_display or args.kgsl or args.imu, "no active test")
+    require(not args.bt_host or args.bt, "adapter needs bt")
+    require(not args.fast or args.bt, "fast needs bt")
+    require(not args.no_display or args.kgsl or args.imu or args.bt, "no active test")
     build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, not args.no_display, Lab(args))
