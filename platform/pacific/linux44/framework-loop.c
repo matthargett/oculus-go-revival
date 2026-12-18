@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <sched.h>
 #include <linux/loop.h>
 #include <linux/memfd.h>
 #include <stdint.h>
@@ -142,6 +143,9 @@ static void bind_root(const char *path) {
 
 #if ALLOCATOR
 #include "framework-allocator.h"
+#if TEST_ZYGOTE
+#include "framework-zygote.h"
+#endif
 #endif
 // A private view of the verified framework and RAM-only Android partitions.
 // No helper executes shell-controlled input until all privileges are dropped.
@@ -166,7 +170,13 @@ static void run_app_checks(void) {
     check(!mkdir("/data/dalvik-cache",0755) || errno==EEXIST);
     check(!mkdir("/data/dalvik-cache/arm64",0700) || errno==EEXIST);
     check(!chown("/data/dalvik-cache/arm64",2000,2000));
-    check(!chdir(ROOT) && !chroot(".") && !chdir("/"));
+    check(!chdir(ROOT));
+#if TEST_ZYGOTE
+    // Present canonical /apex paths to the Zygote descriptor check.
+    // A plain chroot still exposes /mnt/fw/apex through procfs on 4.4.
+    check(!mount(".","/",NULL,MS_MOVE,NULL));
+#endif
+    check(!chroot(".") && !chdir("/"));
     // Recovery's context manager rejects the system Binder header.
     // Only the verified manager runs as system, before any shell input.
     pid_t manager=fork();
@@ -190,6 +200,9 @@ static void run_app_checks(void) {
 #if ALLOCATOR
     start_hal("/system/bin/hwservicemanager",1000);
     start_hal("/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service",1000);
+#endif
+#if TEST_ZYGOTE
+    launch_zygote();
 #endif
     check(!setgroups(0,NULL) && !setgid(2000) && !setuid(2000));
     check(!prctl(PR_SET_NO_NEW_PRIVS,1UL,0UL,0UL,0UL));
@@ -230,6 +243,11 @@ int main(void) {
     logfd=open("/dev/kmsg",O_WRONLY|O_CLOEXEC);
     if (getuid() || logfd<0) return 1;
     logmsg("waiting for image\n");
+#if TEST_ZYGOTE
+    // Keep all mount changes private to the framework and its children.
+    check(!unshare(CLONE_NEWNS));
+    check(!mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL));
+#endif
     int src=stage(INPUT,FW_BYTES,FW_HASH);
     check(!mkdir(ROOT,0755));
     mount_loop(src,ROOT,"squashfs",0,0,FW_BYTES);
