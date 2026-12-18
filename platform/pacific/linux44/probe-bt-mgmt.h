@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #if defined(PACIFIC_HID) && PACIFIC_HID
 #include "probe-hid.h"
+#include "probe-sdp.h"
 #endif
 
 enum {
@@ -185,7 +186,7 @@ static int bt_mgmt_issue(struct bt_mgmt *m,unsigned op,int value)
 
 static int bt_mgmt_discover(struct bt_mgmt *m)
 {
-    int64_t until=bt_now()+30000;
+    int64_t until=bt_now()+50000;
     int runs=0;
     while (bt_now()<until && runs<6 && !m->seen && !m->incompatible) {
         runs++;
@@ -208,6 +209,10 @@ static int bt_mgmt_discover(struct bt_mgmt *m)
     return m->seen && !m->incompatible ? 0 : -ENODEV;
 }
 
+#if defined(PACIFIC_BT_WATCH) && PACIFIC_BT_WATCH
+#include "probe-bt-watch.h"
+#endif
+
 static int bt_mgmt_pair(struct bt_mgmt *m)
 {
     int rc=bt_mgmt_discover(m);
@@ -215,6 +220,15 @@ static int bt_mgmt_pair(struct bt_mgmt *m)
 #if defined(PACIFIC_HID) && PACIFIC_HID
     rc=probe_hid_listen();
     if (rc<0) { probe_hid_close(); return rc; }
+    rc=sdp_begin(m->peer);
+    if (rc<0) {
+        report("SDP listener rc=%d",rc);
+        probe_hid_close();
+        return rc;
+    }
+#endif
+#if defined(PACIFIC_BT_WATCH) && PACIFIC_BT_WATCH
+    int watch=bt_watch_open(m->index);
 #endif
     uint8_t pair[8]={0};
     memcpy(pair,m->peer,6);
@@ -227,7 +241,11 @@ static int bt_mgmt_pair(struct bt_mgmt *m)
     report("bt pinned SSP rc=%d new-key-event=%d",rc,m->key);
 #if defined(PACIFIC_HID) && PACIFIC_HID
     if (!rc) probe_hid(m->peer);
+    sdp_end();
     probe_hid_close();
+#endif
+#if defined(PACIFIC_BT_WATCH) && PACIFIC_BT_WATCH
+    bt_watch_finish(watch,m->peer);
 #endif
     return rc;
 }

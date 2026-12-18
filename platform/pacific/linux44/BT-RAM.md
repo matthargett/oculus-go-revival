@@ -60,7 +60,7 @@ unselected. The H4 line discipline inherits an initialized controller.
   requires the exact six-byte Classic address of the previously
   identified DualSense in HCI byte order. Keep that input and the RAM
   image private. Start rapid blinking with Create + PS near the time
-  of the RAM boot. The probe performs up to 30 seconds of inquiry,
+  of the RAM boot. The probe performs up to 50 seconds of inquiry,
   requires an address match, rejects a conflicting Device ID, stops
   inquiry and initiates a non-bonding SSP session. It does not enable
   page scan, write keys or accept arbitrary numeric comparisons.

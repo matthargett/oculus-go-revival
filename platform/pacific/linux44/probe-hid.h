@@ -101,7 +101,7 @@ static int hid_check_peer(int fd, const uint8_t peer[6])
 static int hid_channel(const uint8_t peer[6], int index, int64_t deadline)
 {
     int pending = -1, attempted = 0, failure = -ETIMEDOUT;
-    int64_t initiate = bt_now() + (index ? 300 : 500);
+    int64_t initiate = bt_now() + 15;
     struct hid_l2addr dst = {.family=HID_BT_FAMILY, .psm=index ? HID_INTERRUPT : HID_CONTROL};
     memcpy(dst.addr, peer, 6);
     for (;;) {
@@ -187,8 +187,8 @@ static void hid_build(enum hid_action action, unsigned seq, uint8_t frame[BT_SIZ
         common[41] = 2;
     } else if (action == HID_CYAN) {
         common[1] = 4;
-        common[45] = 56;
-        common[46] = 72;
+        common[45] = 200;
+        common[46] = 255;
     }
     uint32_t crc = (uint32_t)crc32(0, frame, BT_SIZE+1-4);
     memcpy(p+BT_SIZE-4, &crc, 4);
@@ -202,6 +202,7 @@ static int hid_write_output(int fd, unsigned *seq, enum hid_action action)
 }
 
 struct hid_data {
+    unsigned battery_code, power_state, held;
     struct attitude pose;
     struct pointer pointer;
     unsigned simple, valid, invalid, moving, contacts, touch_moves;
@@ -235,6 +236,10 @@ static bool hid_parse(struct hid_data *s, const uint8_t *data, size_t n, int64_t
     s->last = now;
     ++s->valid;
     s->buttons = g.buttons;
+    s->held |= g.buttons;
+    // Common report starts after HIDP, report ID and Bluetooth prefix.
+    s->battery_code = data[3+52] & 15;
+    s->power_state = data[3+52] >> 4;
     unsigned speed = 0;
     for (int i=0; i<3; ++i) {
         unsigned rate = (unsigned)abs(g.gyro[i]);
@@ -283,7 +288,7 @@ static void hid_stream(int ctl, int intr)
             if (!stopped) stop_at = 0;
         }
         // Only a live, CRC-checked DualSense stream may receive effects.
-        if (!fade_at && s.valid >= 3 && s.fresh >= 2 && now - s.last <= 35) {
+        if (!fade_at && now - began >= 3000 && s.valid >= 3 && s.fresh >= 2 && now - s.last <= 35) {
             fade = hid_write_output(intr, &seq, HID_FADE);
             fade_at = now;
         }
@@ -322,6 +327,9 @@ static void hid_stream(int ctl, int intr)
     report("HID duration_ms=%lld link_rc=%d compact=%u full=%u invalid=%u fresh=%u active_ms=%lld max_gap_ms=%lld",
            (long long)(bt_now()-began), cause, s.simple, s.valid, s.invalid, s.fresh,
            (long long)(s.last-s.first), (long long)s.max_gap);
+    if (s.valid)
+        report("HID battery_step=%u power_state=%u held_or_pressed=%04x",
+               s.battery_code, s.power_state, s.held);
     report("HID gyro_peak=%u accel_peak=%u moving=%u contact=%u touch_motion=%u sticks=%u triggers=%u hat=%u Cross=%u PS=%u button_edges=%04x",
            s.peak_gyro, s.peak_accel, s.moving, s.contacts, s.touch_moves, s.sticks, s.triggers,
            s.hat, (s.rising>>CROSS)&1, (s.rising>>PS)&1, s.rising);
