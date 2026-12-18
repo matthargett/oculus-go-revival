@@ -70,7 +70,7 @@ def stage(src, root):
         dest = 'bin' if binary else 'lib64'
         if name.endswith('_adreno.so') or name == 'eglSubDriverAndroid.so':
             dest = 'vendor/lib64/egl'
-        if name == 'gralloc.msm8996.so':
+        if name in ('gralloc.msm8996.so', 'gralloc.default.so'):
             dest = 'lib64/hw'
         mode = '0755' if binary else '0644'
         spec.append(f'file /system/{dest}/{name} {name} {mode} 0 0')
