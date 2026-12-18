@@ -1,0 +1,59 @@
+--- a/drivers/video/fbdev/msm/mdss_mdp_layer.c
++++ b/drivers/video/fbdev/msm/mdss_mdp_layer.c
+@@ -1463,6 +1463,7 @@
+ 	struct sync_fence *fence, *release_fence, *retire_fence;
+ 	struct msm_sync_pt_data *sync_pt_data = NULL;
+ 	struct mdp_input_layer *layer;
++	bool retire_first = false;
+ 	int value;
+ 
+ 	u32 acq_fen_count, i, ret = 0;
+@@ -1503,16 +1504,45 @@
+ 	value = sync_pt_data->timeline_value + sync_pt_data->threshold +
+ 			atomic_read(&sync_pt_data->commit_cnt);
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++	/*
++	 * Pacific's video panel presents at this commit's FRAME_DONE. The
++	 * client may queue the next frame behind the previous retire fence.
++	 * Waiting for a subsequent commit here creates a circular wait.
++	 *
++	 * Keep release on the following commit to protect scanout. Create
++	 * the earlier retire point first, since sync_fence_merge chooses
++	 * the newest sequence number for points sharing a timeline.
++	 */
++	retire_first = mfd->index == 0 && mfd->panel.type == MIPI_VIDEO_PANEL &&
++		       mfd->panel_info && mfd->panel_info->pacific_bl.denom &&
++		       sync_pt_data->threshold == 2;
++#endif
++	if (retire_first) {
++		retire_fence = __create_fence(mfd, sync_pt_data,
++			MDSS_MDP_RETIRE_FENCE, &commit->retire_fence,
++			(u32)value - 1);
++		if (IS_ERR_OR_NULL(retire_fence)) {
++			ret = retire_fence ? PTR_ERR(retire_fence) : -ENOMEM;
++			goto release_fence_err;
++		}
++	}
++
+ 	release_fence = __create_fence(mfd, sync_pt_data,
+ 		MDSS_MDP_RELEASE_FENCE, &commit->release_fence, value);
+ 	if (IS_ERR_OR_NULL(release_fence)) {
+ 		pr_err("unable to retrieve release fence\n");
+-		ret = PTR_ERR(release_fence);
++		ret = release_fence ? PTR_ERR(release_fence) : -ENOMEM;
++		if (retire_first) {
++			put_unused_fd(commit->retire_fence);
++			sync_fence_put(retire_fence);
++		}
+ 		goto release_fence_err;
+ 	}
+ 
+-	retire_fence = __create_fence(mfd, sync_pt_data,
+-		MDSS_MDP_RETIRE_FENCE, &commit->retire_fence, value);
++	if (!retire_first)
++		retire_fence = __create_fence(mfd, sync_pt_data,
++			MDSS_MDP_RETIRE_FENCE, &commit->retire_fence, value);
+ 	if (IS_ERR_OR_NULL(retire_fence)) {
+ 		pr_err("unable to retrieve retire fence\n");
+ 		ret = PTR_ERR(retire_fence);
