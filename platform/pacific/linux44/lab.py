@@ -2,6 +2,7 @@
 """Build an optional one-shot hardware diagnostic. Never flash the resulting image."""
 import argparse
 import gzip
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -52,6 +53,9 @@ file /lab lab 0755 0 0
                              "a530_zap.mdt", "a530_zap.b00", "a530_zap.b01", "a530_zap.b02"):
                     files[name] = self.args.kgsl / name
             if self.args.bt:
+                config = (out/".config").read_text().splitlines()
+                for setting in ("BT", "BT_BREDR", "BT_HCIUART", "BT_HCIUART_H4"):
+                    require(f"CONFIG_{setting}=y" in config, f"missing built-in {setting}")
                 cmd += ["-DLAB_BT", "-DPACIFIC_BT_MGMT=1"]
                 if self.args.bt_host:
                     host = self.args.bt_host.read_bytes()
@@ -59,6 +63,14 @@ file /lab lab 0755 0 0
                     (root/"bt-host").write_bytes(host)
                     spec += "file /bt-host bt-host 0400 0 0\n"
                     cmd.append("-DPACIFIC_BT_LOCAL=1")
+                if self.args.pair:
+                    peer = self.args.pair.read_bytes()
+                    require(len(peer) == 6 and peer not in (host, bytes(6), b"\xff" * 6),
+                            "invalid DualSense address")
+                    (root / "bt-peer").write_bytes(peer)
+                    spec += "file /bt-peer bt-peer 0400 0 0\n"
+                    inputs = HERE.parents[2] / "input"
+                    cmd += ["-DPACIFIC_HID=1", "-I", inputs, inputs/"pad.c", inputs/"gamepad.c"]
                 if self.args.fast:
                     cmd.append("-DPACIFIC_BT_FAST=1")
                 for version in ("3.2", "3.0"):
@@ -76,7 +88,8 @@ file /lab lab 0755 0 0
                             "-Werror", "-Wall", "-Wextra", "-DLAB_SECONDS=95",
                             HERE / "init-probe.c", "-o", root / "init"], check=True)
             subprocess.run(cmd + ["-Wl,--wrap=arc4random_buf,--wrap=arc4random,--wrap=arc4random_uniform",
-                                  HERE / "lab-random.c", HERE / "init-lab.c", "-o", root / "lab"], check=True)
+                                  HERE / "lab-random.c", HERE / "init-lab.c",
+                                  *(["-lz", "-lm"] if self.args.pair else []), "-o", root / "lab"], check=True)
             elf = (root / "lab").read_bytes()
             require(elf[:6] == b"\x7fELF\x02\x01" and elf[16:20] == b"\x02\x00\xb7\x00",
                     "ARM64 executable required")
@@ -104,8 +117,14 @@ if __name__ == "__main__":
     cli.add_argument("--bt", type=Path, help="private directory containing Rome firmware")
     cli.add_argument("--fast", action="store_true", help="check 3 Mbaud UART")
     cli.add_argument("--bt-host", type=Path, help="original Go adapter address, six private HCI bytes")
+    cli.add_argument("--pair", type=Path, help="pinned DualSense address, six private HCI bytes")
     args = cli.parse_args()
+    require(not args.pair or (args.bt and args.bt_host and args.fast and args.no_display
+                              and not args.kgsl and not args.imu),
+            "--pair needs --bt, --bt-host, --fast and --no-display with no other probes")
     require(not args.bt_host or args.bt, "adapter needs bt")
     require(not args.fast or args.bt, "fast needs bt")
     require(not args.no_display or args.kgsl or args.imu or args.bt, "no active test")
+    # RAM disks can contain adapter and peer identities and private firmware.
+    os.umask(0o077)
     build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, not args.no_display, Lab(args))

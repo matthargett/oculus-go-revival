@@ -82,3 +82,6 @@ loads volatile settings, validates the radio, powers the Linux H4 adapter
 and detaches. It does no inquiry. See [BT-RAM.md](BT-RAM.md) for the
 observed transport quirks and host fixtures. Test HCI teardown with
 `sh test-pacific-hci.sh "$TREE"`.
+
+For a timed DualSense test see [HID-RAM.md](HID-RAM.md). Only that
+separate, address-pinned mode attempts a Bluetooth connection.

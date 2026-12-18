@@ -58,6 +58,11 @@ int main(void)
     assert(!bt_mgmt_candidate(found,sizeof found));
     found[14]=9;
 
+    uint8_t reversed[]={6,5,4,3,2,1,0,0,0,0,0,0,5,0,4,0x0d,8,5,0};
+    m.scanning=1;
+    assert(!bt_mgmt_event(&m,GO_ME_FOUND,reversed,sizeof reversed,GO_MC_START));
+    assert(m.reports==1 && m.reverse==1 && m.pads==1 && !m.seen);
+    m.scanning=0;
     emit(pair[1],GO_ME_ADDED,NULL,0);
     assert(!bt_mgmt_wait(&m,0,50));
     uint8_t info[]={GO_MC_READ_INFO,0,0,1,1,1,1,1,1,0,0,0,0,0,0,0,0xc1,0,0,0};
