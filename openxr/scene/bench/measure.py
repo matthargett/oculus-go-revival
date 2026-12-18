@@ -25,7 +25,8 @@ def measure(name, parent, inner, lighting):
     dest.mkdir(parents=True)
     print('Starting', name, 'at', inner, 'pixels per eye axis', flush=True)
     props = {'debug.go.hz': hz, 'debug.go.divisor': 2 if half else 1,
-             'debug.go.ffr': 0 if inner == 1024 else inner}
+             'debug.go.ffr': 0 if inner == 1024 else inner,
+             'debug.go.eye': 1024, 'debug.go.eye_height': 1024, 'debug.go.center': 10}
     previous = {key: shell('getprop', key) for key in props}
     try:
         shell('am force-stop', pkg)
