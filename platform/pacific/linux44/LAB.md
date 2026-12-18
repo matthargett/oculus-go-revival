@@ -63,9 +63,14 @@ private directory. Never publish diagnostic images with vendor files.
 This enables only the KGSL 3D node and its own ZAP firmware loader
 among the masked accelerator and peripheral loaders. Check the chip
 ID and loaded microcode versions, context creation, a 4 KiB allocation,
-metadata, CPU mapping, write/read and cleanup. These operations do not
-demonstrate rendering. Use `sh test-pacific-kgsl.sh "$TREE"` for mock
-device and error handling tests.
+metadata and CPU mapping. Submit a fixed 24-byte indirect buffer through
+`IOCTL_KGSL_GPU_COMMAND`. It contains a NOP and a single write to the
+middle of that same allocation. Wait for the context timestamp, verify
+its retirement, invalidate CPU caches and check that the command bytes
+and guard words are intact and the result is `53005300`. Destroy the
+context before releasing the allocation. This exercises the command
+processor without running a graphics shader. Use
+`sh test-pacific-kgsl.sh "$TREE"` for mock device and error handling tests.
 
 ## IMU
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Pacific RAM diagnostic. No command streams, raw register or physical memory access.
+// Pacific RAM diagnostic. One fixed A530 IB in a normal KGSL allocation.
 #ifndef PACIFIC_PROBE_KGSL_H
 #define PACIFIC_PROBE_KGSL_H
 #include <errno.h>
@@ -33,43 +33,124 @@ static int kg_probe_property(int fd, unsigned type, void *data, size_t size)
     return -1;
 }
 
-// Validate that the driver can create a GPU virtual mapping, look it up
-// and share the same 4 KiB allocation with this process. These CPU stores
-// do not show that a GPU shader executed or the display consumed the page.
-static int kg_probe_page(int fd)
+_Static_assert(sizeof(struct kgsl_command_object) == 32, "KGSL IB ABI");
+_Static_assert(sizeof(struct kgsl_gpu_command) == 64, "KGSL command ABI");
+
+// Cache maintenance is a no-op for the driver's default write-combined maps.
+// Complete CPU stores before handing off and order reads after retirement.
+static void kg_probe_barrier(void)
+{
+#ifdef __aarch64__
+    __asm__ __volatile__("dsb sy" ::: "memory");
+#else
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+#endif
+}
+
+// A530 type-7 headers from drivers/gpu/msm/adreno_pm4types.h. This is a fixed
+// command-processor smoke test. It draws no pixels and executes no shaders.
+static int kg_probe_submit(int fd, unsigned context, const struct kgsl_gpumem_alloc_id *a,
+                           volatile uint32_t *words)
+{
+    enum { result = 512 };
+    const uint32_t sentinel = 0x53005300u, guard = 0xa5a55a5au;
+    const uint64_t target = a->gpuaddr + result * sizeof(*words);
+    const uint32_t ib[] = {
+        0x70100001u, 0,                         // cp_type7_packet(CP_NOP, 1)
+        0x703d8003u, (uint32_t)target, (uint32_t)(target >> 32), sentinel
+        // cp_type7_packet(CP_MEM_WRITE, 3), GPU address low/high, one word
+    };
+    struct kgsl_command_object command = {
+        .gpuaddr = a->gpuaddr, .id = a->id, .size = sizeof(ib), .flags = KGSL_CMDLIST_IB
+    };
+    struct kgsl_gpu_command submit = {
+        .context_id = context, .cmdlist = (uintptr_t)&command,
+        .cmdsize = sizeof(command), .numcmds = 1
+    };
+    struct kgsl_device_waittimestamp_ctxtid wait = { .context_id = context, .timeout = 1000 };
+    struct kgsl_cmdstream_readtimestamp_ctxtid retired = {
+        .context_id = context, .type = KGSL_TIMESTAMP_RETIRED
+    };
+    struct kgsl_gpumem_sync_cache sync = { .id = a->id, .op = KGSL_GPUMEM_CACHE_TO_GPU };
+
+    // The only write target is in the middle of this same ordinary allocation,
+    // on another cache line and outside the 24-byte indirect buffer.
+    for (unsigned i = 0; i < sizeof(ib) / sizeof(*ib); ++i)
+        words[i] = ib[i];
+    words[result - 1] = words[result + 1] = words[1023] = guard;
+    words[result] = 0;
+    kg_probe_barrier();
+    if (words[0] != ib[0] || words[result] || words[1023] != guard) {
+        report("kgsl CPU mapping check failed");
+        return 0;
+    }
+    if (ioctl(fd, IOCTL_KGSL_GPUMEM_SYNC_CACHE, &sync)) {
+        report("kgsl cache clean errno=%d", errno);
+        return 0;
+    }
+    if (ioctl(fd, IOCTL_KGSL_GPU_COMMAND, &submit)) {
+        report("kgsl submit errno=%d", errno);
+        return 0;
+    }
+    if (!submit.timestamp) {
+        report("kgsl zero timestamp on new context");
+        return 0;
+    }
+    wait.timestamp = submit.timestamp;
+    if (ioctl(fd, IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID, &wait)) {
+        report("kgsl wait ts=%u errno=%d", submit.timestamp, errno);
+        return 0;
+    }
+    if (ioctl(fd, IOCTL_KGSL_CMDSTREAM_READTIMESTAMP_CTXTID, &retired)) {
+        report("kgsl read timestamp errno=%d", errno);
+        return 0;
+    }
+    sync.op = KGSL_GPUMEM_CACHE_FROM_GPU;
+    if (ioctl(fd, IOCTL_KGSL_GPUMEM_SYNC_CACHE, &sync)) {
+        report("kgsl cache invalidate errno=%d", errno);
+        return 0;
+    }
+    kg_probe_barrier();
+    uint32_t readback = words[result];
+    int intact = words[result - 1] == guard && words[result + 1] == guard && words[1023] == guard;
+    for (unsigned i = 0; i < sizeof(ib) / sizeof(*ib); ++i)
+        intact &= words[i] == ib[i];
+    report("kgsl CP ts=%u retired=%u readback=%08x guards=%s",
+           submit.timestamp, retired.timestamp, readback, intact ? "OK" : "FAIL");
+    // This fresh context has exactly one command and no subsequent producer.
+    return retired.timestamp == submit.timestamp && readback == sentinel && intact;
+}
+
+static int kg_probe_page(int fd, unsigned context, struct kgsl_gpumem_free_id *release)
 {
     struct kgsl_gpumem_alloc_id a = { .size = 4096 };
     struct kgsl_gpumem_get_info info = {0};
-    struct kgsl_gpumem_free_id release = {0};
-    int ok = 0;
     if (ioctl(fd, IOCTL_KGSL_GPUMEM_ALLOC_ID, &a)) {
         report("kgsl alloc errno=%d", errno);
         return 0;
     }
-    info.id = release.id = a.id;
-    if (ioctl(fd, IOCTL_KGSL_GPUMEM_GET_INFO, &info)) {
-        report("kgsl lookup errno=%d", errno);
-    } else if (!a.id || !a.gpuaddr || a.size != 4096 || a.mmapsize < a.size ||
-               info.id != a.id || info.gpuaddr != a.gpuaddr || info.size != a.size ||
-               info.mmapsize != a.mmapsize) {
-        report("kgsl inconsistent allocation size=%zu footprint=%zu", a.size, a.mmapsize);
-    } else {
-        void *p = mmap(NULL, a.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)a.id * 4096);
-        if (p == MAP_FAILED) {
-            report("kgsl mmap errno=%d", errno);
-        } else {
-            volatile uint32_t *words = p;
-            words[0] = 0x53005300u;
-            words[1023] = 0xa5a55a5au;
-            ok = words[0] == 0x53005300u && words[1023] == 0xa5a55a5au;
-            if (munmap(p, a.size)) {
-                report("kgsl unmap errno=%d", errno);
-                ok = 0;
-            }
-        }
+    info.id = release->id = a.id;
+    if (!a.id || ioctl(fd, IOCTL_KGSL_GPUMEM_GET_INFO, &info)) {
+        report("kgsl lookup failed id=%u errno=%d", a.id, errno);
+        return 0;
     }
-    if (ioctl(fd, IOCTL_KGSL_GPUMEM_FREE_ID, &release)) {
-        report("kgsl free errno=%d", errno);
+    // kgsl_ioctl_gpumem_alloc_id forces 32-bit GPU virtual addresses on 4.4.
+    if (!a.gpuaddr || (a.gpuaddr & 4095) || a.gpuaddr > UINT32_MAX - 4095u ||
+        a.size != 4096 || a.mmapsize < a.size || a.flags != info.flags ||
+        (a.flags & (KGSL_MEMFLAGS_SECURE | KGSL_MEMFLAGS_GPUREADONLY)) ||
+        info.id != a.id || info.gpuaddr != a.gpuaddr || info.size != a.size ||
+        info.mmapsize != a.mmapsize) {
+        report("kgsl inconsistent allocation size=%zu footprint=%zu", a.size, a.mmapsize);
+        return 0;
+    }
+    void *p = mmap(NULL, a.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)a.id * 4096);
+    if (p == MAP_FAILED) {
+        report("kgsl mmap errno=%d", errno);
+        return 0;
+    }
+    int ok = kg_probe_submit(fd, context, &a, p);
+    if (munmap(p, a.size)) {
+        report("kgsl unmap errno=%d", errno);
         ok = 0;
     }
     return ok;
@@ -105,9 +186,16 @@ static int kg_probe_device(int fd, uint32_t expected_pm4, uint32_t expected_pfp)
         return 0;
     }
     destroy.drawctxt_id = ctx.drawctxt_id;
-    int ok = kg_probe_page(fd);
+    struct kgsl_gpumem_free_id release = {0};
+    int ok = kg_probe_page(fd, ctx.drawctxt_id, &release);
+    // Detach drains outstanding work on a failed wait. Never release a GPU
+    // address while the queue could still use it. Closing fd is the fallback.
     if (ioctl(fd, IOCTL_KGSL_DRAWCTXT_DESTROY, &destroy)) {
         report("kgsl destroy errno=%d", errno);
+        return 0;
+    }
+    if (release.id && ioctl(fd, IOCTL_KGSL_GPUMEM_FREE_ID, &release)) {
+        report("kgsl free errno=%d", errno);
         ok = 0;
     }
     return ok;
@@ -169,6 +257,6 @@ static void probe_kgsl(void)
         report("kgsl close errno=%d", errno);
         ok = 0;
     }
-    report("kgsl context and 4KiB mapping %s", ok ? "OK" : "FAIL");
+    report("kgsl 4KiB mapping and CP submission %s", ok ? "OK" : "FAIL");
 }
 #endif
