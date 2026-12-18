@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Pacific Android 14 bring-up. One opaque stereo projection layer.
+// The fixed viewer has no IMU source and no tracked pose bits.
+#include "vk.h"
+#include "layers.h"
+#include <string.h>
+#include <stdlib.h>
+#include "capture-gl.h"
+
+namespace {
+HxSessionGfx *session;
+JavaVM *vm;
+jobject activity;
+jmethodID exposed,focus,surface,valid;
+jfieldID holder,resumed;
+bool vkMode;
+JNIEnv *env() {
+    JNIEnv *e=nullptr;
+    return vm && vm->GetEnv((void**)&e,JNI_VERSION_1_6)==JNI_OK ? e:nullptr;
+}
+bool error(JNIEnv *e) {
+    if(!e->ExceptionCheck()) return false;
+    e->ExceptionClear();
+    return true;
+}
+ANativeWindow *current() {
+    JNIEnv *e=env();
+    if(!e || !activity) return nullptr;
+    jobject s=nullptr;
+    if(exposed) s=e->CallObjectMethod(activity,exposed);
+    else {
+        if(resumed && !e->GetBooleanField(activity,resumed)) return nullptr;
+        jobject h=e->GetObjectField(activity,holder);
+        if(!h || error(e)) return nullptr;
+        s=e->CallObjectMethod(h,surface);
+        e->DeleteLocalRef(h);
+    }
+    if(error(e) || !s) return nullptr;
+    auto ok=e->CallBooleanMethod(s,valid);
+    ANativeWindow *w=(!error(e) && ok)?ANativeWindow_fromSurface(e,s):nullptr;
+    e->DeleteLocalRef(s);
+    if(error(e)) { if(w) ANativeWindow_release(w); return nullptr; }
+    return w;
+}
+void disconnect(HxSessionGfx *s) {
+#ifdef GFX_VK
+    if(s->vulkan) wsi::detach();
+#endif
+    if(s->surface) eglDestroySurface(s->display,s->surface);
+    if(s->window) ANativeWindow_release(s->window);
+    s->surface=EGL_NO_SURFACE; s->window=nullptr;
+}
+float refresh() {
+    JNIEnv *e=env();
+    if(!e || !activity) return 0;
+    jclass a=e->GetObjectClass(activity);
+    auto get=e->GetMethodID(a,"getDisplay","()Landroid/view/Display;");
+    e->DeleteLocalRef(a);
+    if(error(e) || !get) return 0;
+    jobject d=e->CallObjectMethod(activity,get);
+    if(error(e) || !d) return 0;
+    auto c=e->GetObjectClass(d);
+    auto rate=e->GetMethodID(c,"getRefreshRate","()F");
+    float hz=(!error(e) && rate)?e->CallFloatMethod(d,rate):0;
+    e->DeleteLocalRef(c); e->DeleteLocalRef(d);
+    return error(e)?0:hz;
+}
+
+bool setupGL(HxSessionGfx *s) {
+    const char *source[]={
+        "#version 300 es\nout highp vec2 v; void main(){vec2 q=vec2((gl_VertexID<<1)&2,gl_VertexID&2); v=q; gl_Position=vec4(2.*q-1.,0,1);}",
+        "#version 300 es\nprecision highp float; in vec2 v; out vec4 color;"
+        "uniform highp sampler2D tex; uniform vec4 uv; uniform int turn;"
+        "void main(){vec2 p=turn!=0?vec2(1.-v.y,v.x):v; color=texture(tex,uv.xy+p*uv.zw);}"};
+    s->program=glCreateProgram();
+    for(int i=0;i<2;++i) {
+        GLuint sh=glCreateShader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER);
+        glShaderSource(sh,1,&source[i],nullptr);
+        glCompileShader(sh); glAttachShader(s->program,sh); glDeleteShader(sh);
+    }
+    glLinkProgram(s->program);
+    GLint linked=0;
+    glGetProgramiv(s->program,GL_LINK_STATUS,&linked);
+    if(!linked) {
+        char m[512]={};
+        glGetProgramInfoLog(s->program,sizeof(m),nullptr,m);
+        ERR("GL program %s",m);
+        return false;
+    }
+    s->tex=glGetUniformLocation(s->program,"tex");
+    s->uv=glGetUniformLocation(s->program,"uv");
+    s->turn=glGetUniformLocation(s->program,"turn");
+    return glGetError()==GL_NO_ERROR;
+}
+
+bool presentGL(HxSessionGfx *s,const HxComposeView *views) {
+    if(eglGetCurrentContext()!=s->context) { ERR("application EGL context changed");return false; }
+    if(!s->surface) {
+        s->surface=eglCreateWindowSurface(s->display,s->config,s->window,nullptr);
+        if(!s->surface) { ERR("eglCreateWindowSurface %#x",eglGetError());return false; }
+    }
+    EGLSurface draw=eglGetCurrentSurface(EGL_DRAW), read=eglGetCurrentSurface(EGL_READ);
+    if(!eglMakeCurrent(s->display,s->surface,s->surface,s->context)) {
+        ERR("eglMakeCurrent %#x",eglGetError());return false;
+    }
+    int w=0,h=0;
+    eglQuerySurface(s->display,s->surface,EGL_WIDTH,&w);
+    eglQuerySurface(s->display,s->surface,EGL_HEIGHT,&h);
+    if(!s->frames) LOG("GL window %dx%d, rotation=%d",w,h,w<h?90:0);
+    // Preserve the application's current GL bindings, including Dawn's cache.
+    GLint fbo=0,program=0,viewport[4]{},unit=0,tex=0,sampler=0,vao=0;
+    GLboolean mask[4]{};
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&fbo);
+    glGetIntegerv(GL_CURRENT_PROGRAM,&program); glGetIntegerv(GL_VIEWPORT,viewport);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
+    glGetBooleanv(GL_COLOR_WRITEMASK,mask);
+    glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&tex); glGetIntegerv(GL_SAMPLER_BINDING,&sampler);
+    GLenum tests[]={GL_SCISSOR_TEST,GL_BLEND,GL_DEPTH_TEST,GL_CULL_FACE,GL_STENCIL_TEST,GL_RASTERIZER_DISCARD,GL_DITHER};
+    bool on[7];
+    for(int i=0;i<7;i++) { on[i]=glIsEnabled(tests[i]); glDisable(tests[i]); }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);glBindVertexArray(0);
+    glColorMask(1,1,1,1);glBindSampler(0,0);glUseProgram(s->program);
+    glUniform1i(s->tex,0); glUniform1i(s->turn,w<h);
+    for(int e=0;e<2;++e) {
+        auto &v=views[e];
+        HxSwapchainGfx *sc=v.swapchain;
+        auto &r=v.rect;
+        glUniform4f(s->uv,float(r.offset.x)/sc->width,float(r.offset.y)/sc->height,
+                    float(r.extent.width)/sc->width,float(r.extent.height)/sc->height);
+        glBindTexture(GL_TEXTURE_2D,sc->textures[v.imageIndex]);
+        if(w<h) glViewport(0,e?0:h/2,w,e?h/2:h-h/2);
+        else glViewport(e?w/2:0,0,e?w-w/2:w/2,h);
+        glDrawArrays(GL_TRIANGLES,0,3);
+    }
+    glUseProgram(program);glBindVertexArray(vao);
+    glBindTexture(GL_TEXTURE_2D,tex);glBindSampler(0,sampler);glActiveTexture(unit);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fbo);
+    glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
+    glColorMask(mask[0],mask[1],mask[2],mask[3]);
+    for(int i=0;i<7;i++) if(on[i]) glEnable(tests[i]);
+    auto glError=glGetError();
+    if(!glError && !s->frames) audit::capture(views,w,h);
+    bool ok=w>0 && h>0 && !glError && eglSwapBuffers(s->display,s->surface);
+    if(!ok) ERR("GLES present failed gl=%#x egl=%#x",glError,eglGetError());
+    return eglMakeCurrent(s->display,draw,read,s->context) && ok;
+}
+} // namespace
+
+namespace go_vk {
+VkInstance instance;
+VkPhysicalDevice physical;
+PFN_vkGetInstanceProcAddr get;
+bool select(bool vulkan) {
+    vkMode=vulkan;
+    instance=nullptr;physical=nullptr;
+#ifdef GFX_VK
+    get=vkGetInstanceProcAddr;
+    return true;
+#else
+    return !vulkan;
+#endif
+}
+bool extensions(bool device,char (&names)[4096]) {
+    strcpy(names,device?"VK_KHR_swapchain":"VK_KHR_surface VK_KHR_android_surface");
+    return vkMode;
+}
+}
+
+bool pacificActivity(JavaVM *jvm,jobject obj) {
+    vm=jvm;
+    JNIEnv *e=env();
+    if(!e || !obj || activity) return false;
+    jclass a=e->GetObjectClass(obj);
+    focus=e->GetMethodID(a,"hasWindowFocus","()Z");
+    if(error(e)||!focus) return false;
+    exposed=e->GetMethodID(a,"goXrSurface","()Landroid/view/Surface;");
+    if(error(e)) exposed=nullptr;
+    if(!exposed) {
+        holder=e->GetFieldID(a,"mCurSurfaceHolder","Landroid/view/SurfaceHolder;");
+        if(error(e) || !holder) { ERR("NativeActivity holder unavailable, use public bridge APK");return false; }
+        resumed=e->GetFieldID(a,"mResumed","Z");
+        if(error(e)) resumed=nullptr;
+        jclass h=e->FindClass("android/view/SurfaceHolder");
+        surface=e->GetMethodID(h,"getSurface","()Landroid/view/Surface;");
+        e->DeleteLocalRef(h);
+        if(error(e) || !surface) return false;
+    }
+    e->DeleteLocalRef(a);
+    a=e->FindClass("android/view/Surface");
+    valid=e->GetMethodID(a,"isValid","()Z"); e->DeleteLocalRef(a);
+    if(error(e)||!valid) return false;
+    activity=e->NewGlobalRef(obj);
+    LOG("NativeActivity surface path=%s",exposed?"public bridge":"holder");
+    return activity!=nullptr;
+}
+
+bool pacificHasFocus() {
+    JNIEnv *e=env();
+    if(!e || !activity) return false;
+    bool f=e->CallBooleanMethod(activity,focus);
+    return !error(e) && f;
+}
+bool pacificTravel() { return true; }
+bool pacificSyncSurface() {
+    if(!session) return false;
+    auto w=current();
+    if(w==session->window) {
+        if(w) ANativeWindow_release(w);
+        return w;
+    }
+    disconnect(session);
+    if(!w) return false;
+    session->window=w;
+    LOG("Surface attached %dx%d",ANativeWindow_getWidth(w),ANativeWindow_getHeight(w));
+    return true;
+}
+bool pacificSubmitFailed() { return session && session->failed; }
+bool pacificTransfer(HxSwapchainGfx *sc,uint32_t i,bool acquire) {
+    if(!session || !sc || i>=3) return false;
+#ifdef GFX_VK
+    if(session->vulkan && acquire) return wsi::acquire(sc,i);
+#endif
+    return true;
+}
+void pacificComposeLayers(HxSessionGfx *g,const HxConfig&,const XrPosef&,const PacificLayers&) {
+    g->failed=true; // The adapter rejects non-projection layers.
+}
+
+namespace hxp {
+int64_t nowNs() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return int64_t(t.tv_sec)*1000000000+t.tv_nsec;
+}
+void init(void*,void*) {}
+void trackerStart() {}
+void trackerStop() {
+    JNIEnv *e=env();
+    if(e && activity) e->DeleteGlobalRef(activity);
+    activity=nullptr; vm=nullptr;
+}
+void recenter() {}
+void readInput(HxInput *i) { *i={}; }
+bool readHands(HxHandShared*,bool) { return false; }
+void haptic(int,float,int64_t) {}
+void passthroughWanted() {}
+bool headPose(int64_t,const HxConfig&,XrPosef *pose) {
+    *pose=hx::identity();
+    return true; // fixed view in LOCAL coordinates; no tracked bits
+}
+void loadConfig(HxConfig *c) {
+    *c={}; c->ipdM=.0635f;c->fovDeg=90.f;
+    c->eyeWidthPx=1280;c->eyeHeightPx=1440;
+    float hz=refresh();
+    c->refreshHz=(hz>29 && hz<150)?hz:60.f;
+    LOG("Fixed seated test, tracking=none IPD=63.5mm display=%.3f Hz pacing=%.3f Hz",hz,c->refreshHz);
+}
+XrResult gfxCreateSession(const void *binding,HxSessionGfx **out) {
+    if(!binding || session) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    auto *s=static_cast<HxSessionGfx*>(calloc(1,sizeof(HxSessionGfx)));
+    if(!s) return XR_ERROR_OUT_OF_MEMORY;
+    s->vulkan=vkMode;
+    bool ok=false;
+    if(!s->vulkan) {
+        const auto *b=static_cast<const XrGraphicsBindingOpenGLESAndroidKHR*>(binding);
+        s->display=b->display;s->context=b->context;s->config=b->config;
+        ok=b->type==XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR && s->display && s->context &&
+            s->config && s->context==eglGetCurrentContext() && setupGL(s);
+    }
+#ifdef GFX_VK
+    else ok=wsi::bind(*static_cast<const XrGraphicsBindingVulkanKHR*>(binding));
+#endif
+    if(!ok) {
+        if(s->program)glDeleteProgram(s->program);
+        free(s);return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    *out=session=s;
+    return XR_SUCCESS;
+}
+void gfxDestroySession(HxSessionGfx *s) {
+    if(!s) return;
+    disconnect(s);
+#ifdef GFX_VK
+    if(s->vulkan) wsi::stop();
+#endif
+    if(s->program)glDeleteProgram(s->program);
+    LOG("Session closed frames=%llu",(unsigned long long)s->frames);
+    free(s);session=nullptr;
+}
+XrResult gfxEnumerateFormats(int64_t *formats,uint32_t capacity,uint32_t *count) {
+    *count=1;
+    if(capacity) formats[0]=vkMode?int64_t(VK_FORMAT_R8G8B8A8_UNORM):GL_RGBA8;
+    return XR_SUCCESS;
+}
+XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSwapchainGfx **out,uint32_t *count) {
+    if(ci->arraySize!=1 || ci->faceCount!=1 || ci->sampleCount!=1 || ci->mipCount!=1 ||
+       ci->createFlags || ci->width>2560 || ci->height>2560 ||
+       ci->usageFlags & ~(XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT|XR_SWAPCHAIN_USAGE_SAMPLED_BIT))
+        return XR_ERROR_FEATURE_UNSUPPORTED;
+    auto sc=static_cast<HxSwapchainGfx*>(calloc(1,sizeof(HxSwapchainGfx)));
+    if(!sc) return XR_ERROR_OUT_OF_MEMORY;
+    sc->width=ci->width;sc->height=ci->height;
+    bool ok=false;
+    if(!s->vulkan) {
+        GLint prev=0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&prev);
+        glGenTextures(3,sc->textures);
+        for(auto t:sc->textures) {
+            glBindTexture(GL_TEXTURE_2D,t);
+            glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,sc->width,sc->height);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        }
+        glBindTexture(GL_TEXTURE_2D,prev);
+        ok=glGetError()==GL_NO_ERROR;
+    }
+#ifdef GFX_VK
+    else ok=wsi::images(sc,ci->usageFlags);
+#endif
+    if(!ok) { gfxDestroySwapchain(sc); return XR_ERROR_RUNTIME_FAILURE; }
+    *out=sc;*count=3;
+    LOG("Allocated %s eye %dx%d x3",s->vulkan?"Vulkan":"GLES",sc->width,sc->height);
+    return XR_SUCCESS;
+}
+void gfxDestroySwapchain(HxSwapchainGfx *sc) {
+    if(!sc) return;
+    if(!vkMode) glDeleteTextures(3,sc->textures);
+#ifdef GFX_VK
+    else wsi::destroyImages(sc);
+#endif
+    free(sc);
+}
+XrResult gfxEnumerateImages(HxSwapchainGfx *sc,uint32_t capacity,uint32_t *count,XrSwapchainImageBaseHeader *images) {
+    *count=3;
+    if(!capacity) return XR_SUCCESS;
+    if(capacity<3) return XR_ERROR_SIZE_INSUFFICIENT;
+    if(!images) return XR_ERROR_VALIDATION_FAILURE;
+    for(int i=0;i<3;++i) {
+        if(vkMode) {
+            auto &v=reinterpret_cast<XrSwapchainImageVulkanKHR*>(images)[i];
+            if(v.type!=XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR) return XR_ERROR_VALIDATION_FAILURE;
+            v.image=sc->images[i];
+        } else {
+            auto &v=reinterpret_cast<XrSwapchainImageOpenGLESKHR*>(images)[i];
+            if(v.type!=XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR) return XR_ERROR_VALIDATION_FAILURE;
+            v.image=sc->textures[i];
+        }
+    }
+    return XR_SUCCESS;
+}
+void gfxReleaseImage(HxSwapchainGfx*,uint32_t) {}
+void gfxCompose(HxSessionGfx *g,const HxConfig&,const XrPosef&,const HxComposeView *v,uint32_t count,
+                const HxComposeQuad*,uint32_t,const HxPassthroughState&) {
+    g->failed=false;
+    if(!count || !g->window) return;
+    if(count!=2 || !v[0].swapchain || !v[1].swapchain || v[0].imageIndex>=3 || v[1].imageIndex>=3) {
+        g->failed=true; return;
+    }
+    bool ok=false;
+    if(!vkMode) ok=presentGL(g,v);
+#ifdef GFX_VK
+    else ok=wsi::compose(g->window,v);
+#endif
+    g->failed=!ok;
+    if(ok) {
+        ++g->frames;
+        if(g->frames<=4 || g->frames%120==0) LOG("SF post %s frame=%llu eyeIndices=%u/%u",
+            vkMode?"Vulkan":"GLES",(unsigned long long)g->frames,v[0].imageIndex,v[1].imageIndex);
+    }
+}
+} // namespace hxp

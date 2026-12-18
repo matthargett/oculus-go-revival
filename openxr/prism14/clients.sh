@@ -1,0 +1,84 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+source ./common.sh
+cc="$TOOL/aarch64-linux-android34-clang"
+s="$REPO/openxr/scene"
+d="${DAWN_BUILD:-$s/build/dawn}"
+glue="$ANDROID_NDK_HOME/sources/android/native_app_glue"
+loader=${KHR_LOADER:?Set KHR_LOADER to the ARM64 loader extracted from the Khronos 1.1.65 AAR}
+broker=${BROKER_APK:-"$REPO/openxr/loader/build/broker.apk"}
+printf '%s  %s\n' 49a3cb45735a23e596711ba3127e407cd34a0ce2ed09dbd4f1d1839006b96d0f "$loader" \
+    010e67bdd196ab156e0d4a689c9ba5a65b927526a5f1f57319548e64ff495330 "$broker" | shasum -a 256 -c -
+if (( $# == 0 )); then set -- gles vulkan dawn; fi
+mkdir -p clients/{classes,build}
+cp "$s"/{prism.cpp,prism.h,gles.cpp,vulkan.cpp,quality.h,shaders.py,*.glsl} clients/
+cp "$s"/dawn/{renderer.cpp,prism.wgsl,start.h,stereo.h} clients/
+cp "$broker" broker.apk
+javac --release 8 -cp "$ANDROID_JAR" -d clients/classes PrismSurface.java
+java -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 --min-api 34 --lib "$ANDROID_JAR" --output clients clients/classes/org/gorevival/xr14/PrismSurface.class
+cd clients
+python3 -B - <<'PY'
+from pathlib import Path
+p=Path('prism.cpp')
+s=p.read_text()
+start=s.index('        char w[PROP_VALUE_MAX]')
+end=s.index('        Quality q;',start)
+s=s[:start]+'        const char *w="1280",*h="1440",*ffr="0",*c="0";\n'+s[end:]
+s=s.replace('if (!quality(q,w,h,ffr,c))', 'if (!quality(q,w,h,ffr,c) || q.width!=1280 || q.inner!=1280 || q.height!=1440 || q.innerHeight!=1440 || q.center!=1.f)')
+p.write_text(s)
+PY
+"$cc" -O2 -mcpu=kryo -fPIC -c "$glue/android_native_app_glue.c" -o glue.o
+python3 -B shaders.py "$SHADER_TOOLS"
+python3 -B -c 'import pathlib as p;p.Path("shader.h").write_text("constexpr const char prismShader[]=R\"wgsl(" +p.Path("prism.wgsl").read_text()+ ")wgsl\";\n")'
+ks=${CLIENT_KEY:-"$s/build/debug.keystore"}
+local_key
+for name in "${@:-}"; do
+    [[ -n "$name" ]] || { echo "provide gles vulkan dawn"; exit 1; }
+    dir=$name/lib/arm64-v8a
+    mkdir -p "$dir"
+    cp "$loader" "$dir/libopenxr_loader.so"
+    cp classes.dex "$name/"
+    python3 -B - "$s/AndroidManifest.xml" "$name" <<'PY'
+from pathlib import Path
+import sys
+n=sys.argv[2]
+s=Path(sys.argv[1]).read_text().replace('org.gorevival.prism','org.gorevival.xr14.'+n).replace('"25"','"34"')
+s=s.replace('android:versionCode="1"','android:versionCode="2"')
+s=s.replace('android:hasCode="false"','android:hasCode="true"').replace('android.app.NativeActivity','org.gorevival.xr14.PrismSurface')
+s=s.replace('android:label="Prism"','android:label="Prism 14 '+n+'"')
+s=s.replace('    <application ','''    <queries>
+        <package android:name="org.gorevival.openxr"/>
+        <package android:name="org.khronos.openxr.runtime_broker"/>
+        <provider android:authorities="org.khronos.openxr.runtime_broker"/>
+        <provider android:authorities="org.khronos.openxr.system_runtime_broker"/>
+    </queries>
+    <application ''')
+Path(n,'AndroidManifest.xml').write_text(s)
+PY
+    opts=(-nostdlib++ -std=c++17)
+    files=(classes.dex lib/arm64-v8a/libopenxr_loader.so lib/arm64-v8a/libprism.so)
+    case "$name" in
+      gles) backend=(gles.cpp -lEGL -lGLESv3);;
+      vulkan) backend=(-DPRISM_VK vulkan.cpp -lvulkan);;
+      dawn)
+         opts=(-std=c++20 -static-libstdc++ -ffunction-sections -fdata-sections -Wl,--gc-sections,--exclude-libs,ALL -I"$d/dawn-headers/include")
+         backend=(renderer.cpp "$d"/arm64-v8a/libwebgpu_dawn.a -lEGL -lGLESv3 -lz)
+         mkdir -p "$name/assets/licenses"
+         cp "$d/dawn-license.txt" "$name/assets/licenses/"
+         files+=(assets/licenses/dawn-license.txt);;
+      *)exit 1;;
+    esac
+    "${cc}++" -O2 -mcpu=kryo -fPIC -shared -fno-rtti -fno-exceptions -I"$glue" -I"$HYPERXR/include" -I. \
+        "${opts[@]}" prism.cpp glue.o -L"$dir" "${backend[@]}" -lopenxr_loader -landroid -llog -ldl \
+        -Wl,--no-undefined,-s -o "$dir/libprism.so"
+    "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$name/AndroidManifest.xml" -o "$name/base.apk"
+    (cd "$name"; zip -q base.apk "${files[@]}")
+    "$BUILD_TOOLS/zipalign" -f -p 4 "$name/base.apk" "$name/aligned.apk"
+    out="../prism14-full-$name.apk"
+    "$BUILD_TOOLS/apksigner" sign --ks "$ks" --ks-pass pass:android --out "$out" "$name/aligned.apk"
+    "$BUILD_TOOLS/apksigner" verify "$out"
+    unzip -p "$out" lib/arm64-v8a/libopenxr_loader.so | cmp - "$loader"
+    "$BUILD_TOOLS/aapt" dump badging "$out"|grep -E '^package:|^launchable-activity:'
+done

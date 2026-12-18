@@ -1,0 +1,61 @@
+from pathlib import Path
+import hashlib,os,sys,subprocess
+scene=Path(os.environ['REPO'])/'openxr'
+root=scene/'runtime'
+hx=Path(os.environ['HYPERXR'])
+if hashlib.sha256((hx/'src/runtime.cpp').read_bytes()).hexdigest()!='000092268b35e00ea14bf16b469bf56f5e1f76b0bfa4615c9288a516baea315f':
+    raise SystemExit('Unexpected HyperXR runtime source')
+vk=bool(int(os.environ.get('USE_VK','0')))
+subprocess.run([sys.executable,'-B',root/'hyperxr.py',hx/'src/runtime.cpp','build/runtime_go.cpp'],check=True)
+def save(name,s): Path(name).write_text(s)
+def inject(s,first,end,new):
+    a=s.index(first); b=s.index(end,a); return s[:a]+new+s[b:]
+p=Path('build/runtime_go.cpp')
+s=p.read_text().replace('constexpr int MAX_LAYERS = 16;', 'constexpr int MAX_LAYERS = 1;')
+s=s.replace('p->trackingProperties.orientationTracking = XR_TRUE;', 'p->trackingProperties.orientationTracking = XR_FALSE;')
+s=s.replace('XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;', 'XR_VIEW_STATE_POSITION_VALID_BIT;')
+s=inject(s,'    // orientation is tracked; position comes','    return XR_SUCCESS;', '''    loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+''')
+s=s.replace('all[4] = {XR_REFERENCE_SPACE_TYPE_VIEW, XR_REFERENCE_SPACE_TYPE_LOCAL, XR_REFERENCE_SPACE_TYPE_STAGE,','all[3] = {XR_REFERENCE_SPACE_TYPE_VIEW, XR_REFERENCE_SPACE_TYPE_LOCAL,')
+s=s.replace('uint32_t n = floor ? 4 : 3;', 'uint32_t n = floor ? 3 : 2;')
+s=s.replace('case XR_REFERENCE_SPACE_TYPE_LOCAL: case XR_REFERENCE_SPACE_TYPE_STAGE: break;', 'case XR_REFERENCE_SPACE_TYPE_LOCAL: break;')
+s=s.replace(' && t != XR_REFERENCE_SPACE_TYPE_STAGE && t != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)', ' && t != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)')
+save(p,s)
+s=(root/'adapter.cpp').read_text().replace('#include "../subrect.h"','#include "bounds.h"')
+s=s.replace('Pacific XR (HyperXR)','Pacific XR 14 (untracked display test)')
+s=s.replace('Oculus Go (pacific)','Oculus Go (untracked seated display)')
+s=inject(s,'    XrTime previous = s->lastPredicted;', 'XRAPI_ATTR XrResult XRAPI_CALL goEndFrame', '''    return WaitFrame(h, info, state);
+}
+
+''')
+s=inject(s,'        } else if (l->type == XR_TYPE_COMPOSITION_LAYER_QUAD)', '        } else return XR_ERROR_LAYER_INVALID;', '')
+s=s.replace('            auto *p = reinterpret_cast<const XrCompositionLayerProjection *>(l);','''            if (l->layerFlags) return XR_ERROR_FEATURE_UNSUPPORTED;
+            auto *p = reinterpret_cast<const XrCompositionLayerProjection *>(l);''')
+if not vk:
+    s=inject(s,'    {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME,','    {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,','')
+s=s.replace('    {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, XR_KHR_vulkan_enable_SPEC_VERSION},\n','')
+save('adapter.cpp',s)
+s=(scene/'subrect.h').read_text()
+save('bounds.h',s[:s.index('// The Go compositor')].replace('#include <VrApi_Helpers.h>','')+'}\n')
+s=(root/'layers.h').read_text().replace('#include <VrApi_Types.h>', 'constexpr int ovrMaxLayerCount=1;')
+save('layers.h',s)
+s=(root/'vk_entries.h').read_text()
+s=inject(s,'    p->minApiVersionSupported =','    asInstance(h)->gfxRequirementsQueried', '''    p->minApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
+    p->maxApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
+''')
+s=inject(s,'    if (go_vk::path == go_vk::Path::Shared', '    VkInstanceCreateInfo ci', '''    // Never mix a private HAL with platform WSI objects.
+    if (create != (PFN_vkCreateInstance)go_vk::get(nullptr,"vkCreateInstance"))
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+''')
+s=s.replace('    go_vk::instance = inst;', '    if (props.apiVersion<VK_API_VERSION_1_1) return XR_ERROR_GRAPHICS_DEVICE_INVALID;\n    go_vk::instance = inst;')
+save('vk_entries.h',s)
+if vk:
+    import struct
+    tool=Path(os.environ["SHADER_TOOLS"])
+    with open('build/present.h','w') as f:
+        for stage in ['vert','frag']:
+            spv=Path('build/present.'+stage+'.spv')
+            subprocess.run([tool/'glslc','--target-env=vulkan1.1','-O','present.'+stage,'-o',spv],check=True)
+            subprocess.run([tool/'spirv-val','--target-env','vulkan1.1',spv],check=True)
+            words=[hex(x[0]) for x in struct.iter_unpack('<I',spv.read_bytes())]
+            print('constexpr uint32_t '+stage+'[]={'+','.join(words)+'};',file=f)
