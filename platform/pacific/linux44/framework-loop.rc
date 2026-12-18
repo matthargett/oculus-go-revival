@@ -1,0 +1,8 @@
+
+on boot
+    start fwlab
+
+service fwlab /system/bin/fwlab
+    disabled
+    oneshot
+    seclabel u:r:init:s0

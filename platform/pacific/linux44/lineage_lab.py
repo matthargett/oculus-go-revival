@@ -97,6 +97,12 @@ class Lineage:
                         rc = (HERE/'lineage.rc').read_bytes()
                         if self.args.kgsl:
                             rc += (HERE/'lineage-gpu.rc').read_bytes()
+                        if self.args.framework == "full":
+                            # Recovery Binder uses the RECO wire tag. Start the matching
+                            # SYST context manager inside the verified image instead.
+                            rc = rc.replace(b"    start servicemanager\n", b"")
+                        if self.args.framework:
+                            rc += (HERE/'framework-loop.rc').read_bytes()
                         add(name, rc, 0o644)
                     elif name == "system/etc/ld.config.txt":
                         data = b"dir.artlab = /data/local/tmp/art/bin\n" + data
@@ -110,6 +116,19 @@ class Lineage:
                             "system/etc/mkshrc", "system/etc/init/servicemanager.recovery.rc",
                             "prop.default", "sepolicy") or name.endswith("_contexts")):
                         add(name, data, 0o644)
+            if self.args.framework:
+                require("CONFIG_SQUASHFS=y" in (out/".config").read_text().splitlines(),
+                        "missing SquashFS")
+                size, digest, count = {
+                    "probe": (5324800, "222586987bf25425537780edb15de53a4866b46c7ddef8fdcbf2ac605d2106b5", 1),
+                    "full": (501686272, "004d1c467f04a2a77b31b7e3003bb1dad2095132e455738669fcb0d698e15054", 32)
+                }[self.args.framework]
+                subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
+                                f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
+                                HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
+                spec.append("dir /framework-ld 0755 0 0")
+                add("framework-ld/ld.config.txt", (HERE/"framework-ld.config.txt").read_bytes(), 0o444)
+                add("system/bin/fwlab", (root/"fwlab").read_bytes(), 0o755)
             if self.args.kgsl:
                 spec.extend(["dir /lib 0755 0 0", "dir /vendor/firmware 0755 0 0",
                              "slink /lib/firmware /vendor/firmware 0777 0 0"])
@@ -156,6 +175,7 @@ if __name__ == "__main__":
     for field in ("out", "cc", "backup", "donor", "pubkey", "dest"):
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, default=40, choices=range(20, 181, 2))
+    cli.add_argument("--framework", choices=["probe", "full"])
     cli.add_argument("--kgsl", type=Path)
     cli.add_argument("--egl", type=Path)
     args = cli.parse_args()
