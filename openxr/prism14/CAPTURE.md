@@ -10,10 +10,16 @@ runner output, the scoped application log and the raw file. For example,
 for the GLES client, use the following commands after the marker finishes.
 
 ```sh
-adb -s PACIFICRAM pull /data/local/tmp/capture-gles.raw "$OUT/gles.raw"
+bash pull-screen gles "$OUT/gles.raw"
 python3 -B verify_screen.py gles "$OUT/gles.log" "$OUT/runner.log" "$OUT/gles.raw"
 python3 -B check_screen_controls.py "$OUT/gles.raw"
 ```
+
+The host helper checks the transport, kernel, shell UID, byte count and
+SHA-256. It removes the one guest capture only after verifying the local
+copy. Three retained captures consume 42.19 MiB of unswappable tmpfs.
+Discard the temporary APK staging copies after all installs succeed as
+well. Leave the installed packages alone.
 
 Repeat with vulkan and dawn. The display must be landscape and the
 same Prism window must be focused before and after the screenshot.
@@ -81,8 +87,10 @@ sed 's/^op=select$/op=prepare/' launcher-probe > "$OUT/run"
   start or Displayed record. Keep the cold-start assertion in the full
   verifier. Report a resumed capture independently if evidence is missing.
 
-Boot 153 used the wake command and resolved launcher intents. The
-five-minute timeout change and the helper as a whole have only been
-tested with a simulated shell. Run `python3 -B test_launcher.py` for the
+Boot 155 exercised prepare and restore on the Go. Zygote could not
+fork Dawn. The launch reported success but Vulkan kept focus and the
+probe rejected it. During movie playback a full window dump also held
+the window manager lock for up to 870 ms. The probes now restrict
+their window queries to the display section. Run `python3 -B test_launcher.py` for the
 package, focus, wrong-device, sleep and restore checks. These operations
 do not calibrate, restart or synthesize tracking.

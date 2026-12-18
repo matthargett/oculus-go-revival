@@ -1,0 +1,26 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copy one verified screenshot out of the disposable 4.4 guest.
+set -euo pipefail
+umask 077
+[[ $# = 2 && ! -e "$2" && ! -L "$2" ]] || exit 2
+case "$1" in
+    gles|vulkan|dawn) file=/data/local/tmp/capture-$1.raw ;;
+    *) exit 2 ;;
+esac
+ram() { adb -s PACIFICRAM "$@"; }
+check_guest() {
+    [[ "$(ram shell uname -r | tr -d '\r')" = 4.4.302-pacific ]] || exit 3
+    [[ "$(ram shell id -u | tr -d '\r')" = 2000 ]] || exit 3
+    [[ "$(ram shell getprop ro.build.version.sdk | tr -d '\r')" = 34 ]] || exit 3
+}
+check_guest
+tmp=$(mktemp "$2.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+ram pull -Z "$file" "$tmp"
+[[ $(wc -c <"$tmp") -eq 14745616 ]] || exit 3
+digest=$(shasum -a 256 <"$tmp" | cut -d' ' -f1)
+[[ ${#digest} = 64 && "$digest" = "$(ram shell toybox sha256sum "$file" | cut -d' ' -f1)" ]] || exit 3
+ln "$tmp" "$2"
+check_guest
+ram shell "test -f $file && test ! -L $file && toybox rm $file"
