@@ -47,9 +47,12 @@ static void vendor_root(void) {
     check(!symlink("/proc/self/fd/0",ROOT "/dev/stdin"));
     check(!symlink("/proc/self/fd/1",ROOT "/dev/stdout"));
     check(!symlink("/proc/self/fd/2",ROOT "/dev/stderr"));
-    check(!chown("/dev/ion",2000,1003) && !chmod("/dev/ion",0660));
-    check(!chown("/dev/kgsl-3d0",2000,1003) && !chmod("/dev/kgsl-3d0",0660));
-    check(!chown("/dev/ashmem",2000,1003) && !chmod("/dev/ashmem",0660));
+    // App UIDs are outside AID_GRAPHICS. Only these three accelerator
+    // nodes use the app profile mode. Never expose the panel framebuffer.
+    const int app_mode=TEST_ACTIVITIES ? 0666 : 0660;
+    check(!chown("/dev/ion",2000,1003) && !chmod("/dev/ion",app_mode));
+    check(!chown("/dev/kgsl-3d0",2000,1003) && !chmod("/dev/kgsl-3d0",app_mode));
+    check(!chown("/dev/ashmem",2000,1003) && !chmod("/dev/ashmem",app_mode));
 }
 static void start_hal(const char *bin,int uid) {
     pid_t p=fork();

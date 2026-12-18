@@ -134,6 +134,10 @@ class Lineage:
                                 wfd = b"persist.debug.wfd.enable=1\n"
                                 require(data.count(wfd)==1,"unexpected WFD setting")
                                 data = data.replace(wfd,b"persist.debug.wfd.enable=0\n")
+                                # Rebuilding all of SystemUI for speed on every RAM test heats the Go.
+                                ui = b"dalvik.vm.systemuicompilerfilter=speed\n"
+                                require(data.count(ui)==1,"unexpected SystemUI filter")
+                                data = data.replace(ui,b"dalvik.vm.systemuicompilerfilter=verify\n")
                             if self.args.framework == "services":
                                 data = data.rstrip(b"\n") + b"\ndalvik.vm.dex2oat64.enabled=true\n"
                             data = data.replace(b"ro.zygote=zygote64_32", b"ro.zygote=zygote64")
