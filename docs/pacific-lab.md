@@ -582,6 +582,13 @@ It passed 58 injected failures offline. It does not isolate the
 amplifiers, validate the jack or apply the Go calibration. The display
 shares the boost supply with the speakers.
 
+RAM boot 154 verified the [Q6 receive channel map](../platform/pacific/linux44/avcs/q6map/README.md).
+MultiMedia5 and the Q6 device for SLIMBUS_6_RX registered with 43 controls.
+The local driver configuration started at zero, accepted 146 then 147
+and matched the expected map byte for byte. Both disconnected PCMs
+remained unopened. The registration released the Q6 state on teardown.
+This tests the Linux setter. It sends no channel map or audio to the DSP.
+
 #### Normal Android media and display policy
 
 Boot 152 kept the same compositor fixes and omitted the IMU. All seven
@@ -605,8 +612,9 @@ cmd settings --user 0 put system min_refresh_rate 72.0
 TextureView updated 178 times at 36 Hz and 180 times at 72 Hz with
 the 3,072-frame streaming buffer. The full predecode control at 72 Hz
 updated 161 times. Runs differed in warm-up state. The [direct path](../platform/pacific/linux44/cinema/DIRECT.md)
-delivered 180 unique callbacks at both 2,048 and 3,072 frames. One
-SurfaceFlinger capture matched source frame 118. The correct eye
+delivered 180 unique callbacks at both 2,048 and 3,072 frames. The closest grayscale match for one
+SurfaceFlinger capture was source frame 118. Adjacent frames scored
+similarly at 192×54. The correct eye
 assignments had mean gray errors of 5.80 and 5.84 against 7.48 and
 7.22 for reversed assignments.
 
@@ -618,8 +626,11 @@ assignments had mean gray errors of 5.80 and 5.84 against 7.48 and
 | Second handoff from Dawn | 3,072 | 0 | 19 | 118.3 ms |
 
 Each run drained 288,768 stereo frames. The movie's software primary
-granted AudioTrack low-latency mode. It left one callback gap above
-50 ms in each isolated direct trial. After the second handoff the p95
+granted AudioTrack low-latency mode. Each isolated direct trial had
+one gap above 50 ms between codec-reported render timestamps. The
+late count includes releases more than 33.333 ms behind the audio clock. All 142 retained per-frame records from the streaming TextureView
+trial had render timestamps equal to the scheduled targets. In 140 the
+callback arrived before that time. After the second handoff the p95
 absolute difference between codec and audio timestamps reached 87 ms.
 Matching every callback does not guarantee uniform presentation.
 The Android diagnostic has no hardware PCM output or microphone route.
@@ -649,6 +660,42 @@ scene alone cost 70.85 ms on the GPU. The 77.55 ms presentation call
 overlapped most of that work. The XR frame wait took 4 µs. Eliminating
 the CPU wait alone cannot recover the 16.67 ms budget at 60 fps.
 These are short runs. Two invalid present-fence warnings remained.
+
+#### Reopen Cinema from the Prism apps
+
+On boot 153, Android went to sleep during package setup. The early
+Cinema command reported success with no focused window. The IMU
+stream, previously close to 1 kHz per sensor, stopped after sleep.
+The reader exited and the runtime reported peer=0 and tracked=0 on
+wake. The [launcher test](../openxr/prism14/CAPTURE.md#launching-from-a-clean-guest)
+now includes a temporary screen timeout option. The timeout option
+has only been host-tested.
+
+The working procedure was to wake the guest, resolve each installed
+launcher component with MAIN + LAUNCHER and pass that component to
+Activity Manager. No playback parameters were supplied. A package-only
+request for Cinema failed to resolve. This tests launcher intents and
+app focus. It does not exercise selecting a tile with a controller.
+
+* [Cinema](../platform/pacific/linux44/cinema/README.md) used the
+  3,072-frame direct streaming path on both launches, including the
+  handoff from Dawn. Each run had zero reported audio underruns before
+  drain and zero late releases. Both delivered 180 unique HEVC callbacks
+  and drained 288,768 stereo frames. Both had two gaps over 50 ms
+  between codec-reported render timestamps. The closest match was
+  source frame 71 in the correct order.
+* Vulkan and Dawn cold-started in 1,550 and 1,773 ms. GLES was already
+  running when its launcher intent arrived after the first movie.
+  Both cold launches passed the complete checker. For GLES the strict
+  check lacked Android's Displayed event. The previous cold run on
+  boot 150 passed. This time an independent check confirmed successful
+  loader negotiation, focus, frame submission and zero mismatched RGB
+  positions. The same GLES window had focus before and after capture.
+* All three later captures showed positive foreground disparity, with
+  70 matches on GLES, 77 on Vulkan and 73 on Dawn. None reversed.
+  Duplicated and swapped controls failed for each. This run also
+  recorded 43 invalid present-fence warnings around startup and sleep.
+  These results do not establish seamless display suspend or resume.
 
 #### Updating the same stereo layer
 

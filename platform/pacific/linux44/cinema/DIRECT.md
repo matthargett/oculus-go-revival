@@ -62,9 +62,11 @@ the actual timestamp passed to it. `rendered_us` is MediaCodec's timestamp.
 events remain unavailable.
 
 `movie path` counts decoded, released and matched events by exact PTS.
-Check callback gaps over 50 ms, median and p95 intervals, target offsets,
-callback lag, the audio underrun and A/V summaries and the separate
-`late` count. The expected first-to-last span is about 5.967 s.
+Gaps above 50 ms and median and p95 intervals use the codec's render
+timestamps. Callback lag measures the delay between that timestamp and
+notification. It can be negative. The separate `late` count includes
+releases whose target was already more than 33.333 ms behind the audio
+clock. The expected first-to-last span is about 5.967 s.
 `texture=-1` marks an inapplicable TextureView count.
 
 `CODEC_COMPLETE` requires 180 matched, ordered callbacks without duplicates,
@@ -100,11 +102,11 @@ quality. A capture during playback can also disrupt frame delivery.
 ## Result on Pacific EVT
 
 The Go matched all 180 PTS values at 2,048 and 3,072 audio frames in
-two separate six-second plays. Each had one long callback interval
+two separate six-second plays. Each had one long interval between render timestamps
 (118.6 and 106.7 ms respectively). The software primary reported mode 1
 and drained 288,768 stereo frames each time. Neither needed buffer growth.
-A composited 1440×2560 capture with the larger buffer matched source
-frame 118 after rotation. At smaller buffer size the median estimated
+A composited 1440×2560 capture with the larger buffer was closest to source
+frame 118 after rotation. Adjacent frames had similar grayscale scores. At smaller buffer size the median estimated
 queue tail fell from 118.3 to 97.0 ms. No physical output was connected.
 
 For the 72 Hz guest, use the smaller streaming buffer to repeat this
