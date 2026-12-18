@@ -5,7 +5,9 @@ import tempfile
 import unittest
 
 from check_framework import verify
-from stage_framework import EPOCH, include, properties, verified
+from stage_framework import (BPF_DIR, BPF_OBJECTS, EPOCH, SERVICE_BINS, SERVICE_LINKS,
+                             SERVICE_PATHS, check_service_header, check_services,
+                             include, properties, verified)
 
 
 class FrameworkStage(unittest.TestCase):
@@ -21,6 +23,7 @@ class FrameworkStage(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(include(path, False))
                 self.assertFalse(include(path, True))
+                self.assertFalse(include(path, False, services=True))
 
     def test_required(self):
         for path in ("system/bin/bootstrap/linker64", "system/apex/com.android.runtime.apex"):
@@ -31,6 +34,59 @@ class FrameworkStage(unittest.TestCase):
                      "system/priv-app/SettingsProvider/SettingsProvider.apk"):
             self.assertTrue(include(path, False))
             self.assertFalse(include(path, True))
+
+    def test_service_paths(self):
+        self.assertEqual(len(SERVICE_PATHS), 19)
+        for path in SERVICE_PATHS:
+            with self.subTest(path=path):
+                self.assertTrue(include(path, False, services=True))
+                self.assertFalse(include(path, False))
+                self.assertFalse(include(path, True, services=True))
+        for path in ("system/bin/vold", "system/bin/storaged.rc", "system/bin/ip/other",
+                     "system/bin/bpfloader.sh", "system/etc/bpf/unlisted.o",
+                     "system/etc/bpf/gpuMem.so", "system/etc/bpf/subdir/gpuMem.o",
+                     "system/etc/bpf/../bpf/gpuMem.o"):
+            with self.subTest(path=path):
+                self.assertFalse(include(path, False, services=True))
+
+    def test_service_elf(self):
+        arm = bytearray(64)
+        arm[:7] = b"\x7fELF\x02\x01\x01"
+        arm[16:20] = b"\x03\0\xb7\0"
+        arm[52] = 64
+        bpf = arm.copy()
+        bpf[16:20] = b"\x01\0\xf7\0"
+        for path, header, wrong in (("system/bin/ip", arm, bpf),
+                                    ("system/etc/bpf/gpuMem.o", bpf, arm)):
+            check_service_header(path, header)
+            for bad in (wrong, header[:63], b"#!/system/bin/sh", b"\0"*64):
+                with self.assertRaises(ValueError):
+                    check_service_header(path, bad)
+            for index in (4, 5, 16, 18, 52):
+                bad = header.copy()
+                bad[index] ^= 1
+                with self.assertRaises(ValueError):
+                    check_service_header(path, bad)
+
+    def test_service_records(self):
+        records = {p: ["0", 0o755, 0, 0, {}, 64, None, ""] for p in SERVICE_BINS | BPF_OBJECTS}
+        records[BPF_DIR] = ["5", 0o755, 0, 0, {}, 0, None, ""]
+        for path in SERVICE_LINKS:
+            records[path] = ["2", 0o755, 0, 2000, {}, 0, None, "iptables"]
+        check_services(records)
+        for path in SERVICE_PATHS:
+            missing = records.copy()
+            del missing[path]
+            with self.assertRaises(ValueError):
+                check_services(missing)
+        for path, index, value in (("system/bin/ip6tables", 7, "/system/bin/sh"),
+                                   ("system/bin/storaged", 5, 0),
+                                   ("system/etc/bpf/gpuMem.o", 0, "2"), (BPF_DIR, 0, "0")):
+            bad = records.copy()
+            bad[path] = records[path].copy()
+            bad[path][index] = value
+            with self.assertRaises(ValueError):
+                check_services(bad)
 
     def test_properties(self):
         system = properties(b"ro.system.product.cpu.abilist=arm64-v8a,armeabi-v7a\n"

@@ -29,6 +29,15 @@ idmap2 idmap2d ime input installd keystore2 linker64 lmkd logcat logd logwrapper
 mediaextractor mediametrics netd odsign pm screencap service servicemanager
 settings sh surfaceflinger toolbox toybox wm
 """.split())
+# Only these paths are added to the full image by --services.
+SERVICE_BINS = {"system/bin/" + name for name in
+                "bpfloader dnsmasq ip iptables ndc sensorservice storaged tc".split()}
+SERVICE_LINKS = {"system/bin/" + name for name in
+                 "ip6tables ip6tables-restore ip6tables-save iptables-restore iptables-save".split()}
+BPF_DIR = "system/etc/bpf"
+BPF_OBJECTS = {BPF_DIR + "/" + name for name in
+               "bpfRingbufProg.o fuseMedia.o gpuMem.o gpuWork.o timeInState.o".split()}
+SERVICE_PATHS = SERVICE_BINS | SERVICE_LINKS | BPF_OBJECTS | {BPF_DIR}
 EXT_APPS = set("LineageSettingsProvider LineageParts Settings SystemUI TrebuchetQuickStep".split())
 PRIV = set("""
 BlockedNumberProvider CalendarProvider ContactsProvider CredentialManager DocumentsUI
@@ -45,13 +54,15 @@ DROP = re.compile(r"(^|/)(?:fstab[^/]*|init|bootctrl[^/]*|libboot_control[^/]*|"
                   r"[^/]*(?:setupwizard|\.updater|provisioning)[^/]*|[^/]*\.(?:rc|sh))$", re.I)
 
 
-def include(path, probe):
+def include(path, probe, services=False):
     pieces = path.split("/")
     if any(x in {"", ".", "..", "firmware", "recovery", "postinstall"} for x in pieces):
         return False
     if probe:
         return path in PROBE or any(n.startswith(path + "/") for n in PROBE)
-    if DROP.search(path) or path == "system/etc/bpf" or "arm" in pieces:
+    if path in SERVICE_PATHS:
+        return services
+    if DROP.search(path) or path.startswith(BPF_DIR + "/") or "arm" in pieces:
         return False
     if path in ROOTS:
         return True
@@ -85,17 +96,17 @@ def verified(stream, expected):
     return ExtFS(stream)
 
 
-def entries(parent, probe, base=""):
+def entries(parent, probe, base="", services=False):
     for name, node in sorted(parent.listdir().items()):
         if name in {".", ".."}:
             continue
         if not re.fullmatch(r"[A-Za-z0-9_@+,.:=()~\[\]-]+", name):
             raise ValueError(f"bad component {name!r}")
         path = base + name
-        if include(path, probe):
+        if include(path, probe, services):
             yield path, node
             if node.filetype == stat.S_IFDIR:
-                yield from entries(node, probe, path + "/")
+                yield from entries(node, probe, path + "/", services)
 
 
 def properties(src, vendor):
@@ -121,6 +132,31 @@ def properties(src, vendor):
         kept += ["ro.zygote=zygote64", "ro.vendor.product.cpu.abilist=arm64-v8a",
                  "ro.vendor.product.cpu.abilist64=arm64-v8a", "ro.vendor.product.cpu.abilist32="]
     return ("\n".join(kept)+"\n").encode()
+
+
+def check_service_header(path, data):
+    # Little-endian ELF64. Only the five named eBPF files may be ET_REL
+    # for EM_BPF. The service programs must be arm64 PIE executables.
+    expected = b"\x01\0\xf7\0" if path in BPF_OBJECTS else b"\x03\0\xb7\0"
+    if (len(data) < 64 or data[:7] != b"\x7fELF\x02\x01\x01" or
+            data[16:20] != expected or data[52:54] != b"\x40\0"):
+        raise ValueError(f"unexpected service ELF header {path}")
+
+
+def check_services(records):
+    missing = SERVICE_PATHS - records.keys()
+    if missing:
+        raise ValueError(f"missing service paths {sorted(missing)}")
+    for path in SERVICE_PATHS:
+        row = records[path]
+        if path == BPF_DIR:
+            valid = row[0] == "5"
+        elif path in SERVICE_LINKS:
+            valid = row[0] == "2" and row[7] == "iptables"
+        else:
+            valid = row[0] == "0" and row[5] >= 64
+        if not valid:
+            raise ValueError(f"wrong service entry {path}")
 
 
 def transfer(tar, path, n):
@@ -154,7 +190,9 @@ def transfer(tar, path, n):
             raise ValueError(f"short read {path}")
         if path in {"system/build.prop", "vendor/build.prop"}:
             data = properties(data, path.startswith("vendor/"))
-        if data.startswith(b"\x7fELF") and (data[4:6] != b"\x02\x01" or data[18:20] != b"\xb7\0"):
+        if path in BPF_OBJECTS or path in SERVICE_BINS:
+            check_service_header(path, data)
+        elif data.startswith(b"\x7fELF") and (data[4:6] != b"\x02\x01" or data[18:20] != b"\xb7\0"):
             raise ValueError(f"unexpected ELF architecture {path}")
         if data.startswith(b"#!") and path.split("/")[-1] not in BIN:
             raise ValueError(f"unexpected script {path}")
@@ -167,7 +205,7 @@ def transfer(tar, path, n):
     return [info.type.decode(), info.mode, info.uid, info.gid, attrs, info.size, content, info.linkname]
 
 
-def build(system, vendor, out, tool, probe):
+def build(system, vendor, out, tool, probe, services=False):
     command = [tool, "-b", "128K", "-comp", "gzip", "-processors", "3", "-mem", "128M",
                "-no-duplicates", "-no-fragments", "-no-sparse", "-Xcompression-level", "3",
                "-numeric-owner", "-repro-time", str(EPOCH), "-root-uid", "0", "-root-gid", "0",
@@ -177,7 +215,7 @@ def build(system, vendor, out, tool, probe):
     with subprocess.Popen(command, stdin=subprocess.PIPE) as task:
         try:
             with task.stdin, tarfile.open(fileobj=task.stdin, mode="w|", format=tarfile.PAX_FORMAT) as t:
-                for path, node in entries(system.get("/"), probe):
+                for path, node in entries(system.get("/"), probe, services=services):
                     manifest[path] = transfer(t, path, node)
                 if not probe:
                     manifest["vendor/build.prop"] = transfer(t, "vendor/build.prop", vendor.get("/build.prop"))
@@ -186,6 +224,8 @@ def build(system, vendor, out, tool, probe):
             raise
         if task.wait():
             raise RuntimeError("sqfstar failed")
+    if services and not probe:
+        check_services(manifest)
     if out.stat().st_size > 700 * MIB:
         raise ValueError("image exceeds RAM staging budget")
     print(out.name, "entries", len(manifest), "bytes", out.stat().st_size, flush=True)
@@ -198,7 +238,9 @@ def main():
     cli.add_argument("vendor", type=Path)
     cli.add_argument("out", type=Path, help="new private directory")
     cli.add_argument("--sqfstar", default="sqfstar")
-    cli.add_argument("--probe-only", action="store_true", help="package only the mount test")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--services", action="store_true", help="include the service tools and five BPF objects")
+    mode.add_argument("--probe-only", action="store_true", help="package only the mount test")
     args = cli.parse_args()
     os.umask(0o077)
     with args.system.open("rb") as f, args.vendor.open("rb") as v:
@@ -207,7 +249,7 @@ def main():
         for name in (("probe",) if args.probe_only else ("probe", "framework")):
             with tempfile.TemporaryDirectory(dir=args.out) as td:
                 image = Path(td) / (name + ".sqfs")
-                records = build(system, vendor, image, args.sqfstar, name == "probe")
+                records = build(system, vendor, image, args.sqfstar, name == "probe", args.services)
                 with image.open("rb") as reader:
                     fingerprint = digest(reader)
                 (args.out / (name + ".json")).write_text(json.dumps(records, sort_keys=True, indent=1))
