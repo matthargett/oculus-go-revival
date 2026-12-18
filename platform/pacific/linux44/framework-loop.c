@@ -157,6 +157,10 @@ static void run_app_checks(void) {
     vendor_root();
 #if TEST_SOFTWARE_AUDIO
     sound_mount();
+#if TEST_SOFTWARE_KEYMINT
+    // Supply the merged audio and KeyMint manifest before service discovery.
+    check(!mount("/framework-ld/keymint.xml", ROOT "/odm/etc/vintf/manifest.xml", NULL, MS_BIND, 0));
+#endif
 #endif
 #else
     bind_root("/dev");

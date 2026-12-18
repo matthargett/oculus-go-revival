@@ -79,6 +79,9 @@ static void trusted_classpath(void) {
 #endif
 #if TEST_ACTIVITIES
 #include "framework-mirrors.h"
+#if TEST_SOFTWARE_KEYMINT
+#include "framework-keystore.h"
+#endif
 #endif
 static void launch_zygote(void) {
     android_env();
@@ -247,6 +250,12 @@ static void launch_zygote(void) {
     start_hal("/linkerconfig/suspend-service",1000);
 #if TEST_RAM_VOLD
     start_hal("/linkerconfig/ram-vold",1000);
+#endif
+#if TEST_SOFTWARE_KEYMINT
+    key_service("/linkerconfig/ram-keymint","/data/misc/keystore",1017);
+    usleep(500000);
+    key_service("/system/bin/keystore2","/data/misc/keystore",1017);
+    key_service("/system/bin/gatekeeperd","/data/misc/gatekeeper",1000);
 #endif
     start_hal("/system/bin/installd",0);
     idmap_listener();
