@@ -95,3 +95,16 @@ byte 4096. Both the bootstrap and runtime linkers had the expected owner,
 mode and SELinux label. The [full mount test](FRAMEWORK.md) used 32 nested
 loops. Keep one copy of the compressed volume in tmpfs. Writable data,
 page cache, dex compilation and graphics allocations share physical RAM.
+
+## Module index for Activity Manager
+
+The service image alone leaves ModuleInfoProvider without a package.
+Android 14 then throws `Call to getInstalledModules before metadata loaded`
+from AppRestrictionController. Add `--metadata` alongside `--services` to
+both the staging and verification commands. This adds only the signed
+8,615-byte module index APK and its two parent directories.
+
+The resulting framework volume is 502,468,608 bytes, SHA-256
+`7303bcbfc2a52eb4b1aeec48806233b5190698c481784afa37820318540c3912`.
+Full readback covered 2,475 entries including the root, 2,218 regular files
+and 1,116,938,967 file bytes. Keep the derived image private.

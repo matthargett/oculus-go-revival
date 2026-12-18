@@ -54,12 +54,29 @@ DROP = re.compile(r"(^|/)(?:fstab[^/]*|init|bootctrl[^/]*|libboot_control[^/]*|"
                   r"[^/]*(?:setupwizard|\.updater|provisioning)[^/]*|[^/]*\.(?:rc|sh))$", re.I)
 
 
-def include(path, probe, services=False):
+MODULE_PARENT = "system/product/app"
+MODULE_DIR = MODULE_PARENT + "/ModuleMetadata"
+MODULE_APK = MODULE_DIR + "/ModuleMetadata.apk"
+MODULE_SHA = "f0ffbd3630f11218eb86787e4951d9ad43251e3db185b14dae53e13cd440df69"
+
+
+def check_metadata(records):
+    for name in (MODULE_PARENT, MODULE_DIR):
+        if records.get(name, [None])[0] != "5":
+            raise ValueError("missing module directory " + name)
+    row = records.get(MODULE_APK)
+    if not row or row[0] != "0" or row[5:7] != [8615, MODULE_SHA]:
+        raise ValueError("wrong Sailfish module metadata APK")
+
+
+def include(path, probe, services=False, metadata=False):
     pieces = path.split("/")
     if any(x in {"", ".", "..", "firmware", "recovery", "postinstall"} for x in pieces):
         return False
     if probe:
         return path in PROBE or any(n.startswith(path + "/") for n in PROBE)
+    if path in {MODULE_PARENT, MODULE_DIR, MODULE_APK}:
+        return services and metadata
     if path in SERVICE_PATHS:
         return services
     if DROP.search(path) or path.startswith(BPF_DIR + "/") or "arm" in pieces:
@@ -96,17 +113,17 @@ def verified(stream, expected):
     return ExtFS(stream)
 
 
-def entries(parent, probe, base="", services=False):
+def entries(parent, probe, base="", services=False, metadata=False):
     for name, node in sorted(parent.listdir().items()):
         if name in {".", ".."}:
             continue
         if not re.fullmatch(r"[A-Za-z0-9_@+,.:=()~\[\]-]+", name):
             raise ValueError(f"bad component {name!r}")
         path = base + name
-        if include(path, probe, services):
+        if include(path, probe, services, metadata):
             yield path, node
             if node.filetype == stat.S_IFDIR:
-                yield from entries(node, probe, path + "/", services)
+                yield from entries(node, probe, path + "/", services, metadata)
 
 
 def properties(src, vendor):
@@ -205,7 +222,7 @@ def transfer(tar, path, n):
     return [info.type.decode(), info.mode, info.uid, info.gid, attrs, info.size, content, info.linkname]
 
 
-def build(system, vendor, out, tool, probe, services=False):
+def build(system, vendor, out, tool, probe, services=False, metadata=False):
     command = [tool, "-b", "128K", "-comp", "gzip", "-processors", "3", "-mem", "128M",
                "-no-duplicates", "-no-fragments", "-no-sparse", "-Xcompression-level", "3",
                "-numeric-owner", "-repro-time", str(EPOCH), "-root-uid", "0", "-root-gid", "0",
@@ -215,7 +232,7 @@ def build(system, vendor, out, tool, probe, services=False):
     with subprocess.Popen(command, stdin=subprocess.PIPE) as task:
         try:
             with task.stdin, tarfile.open(fileobj=task.stdin, mode="w|", format=tarfile.PAX_FORMAT) as t:
-                for path, node in entries(system.get("/"), probe, services=services):
+                for path, node in entries(system.get("/"), probe, services=services, metadata=metadata):
                     manifest[path] = transfer(t, path, node)
                 if not probe:
                     manifest["vendor/build.prop"] = transfer(t, "vendor/build.prop", vendor.get("/build.prop"))
@@ -226,6 +243,8 @@ def build(system, vendor, out, tool, probe, services=False):
             raise RuntimeError("sqfstar failed")
     if services and not probe:
         check_services(manifest)
+        if metadata:
+            check_metadata(manifest)
     if out.stat().st_size > 700 * MIB:
         raise ValueError("image exceeds RAM staging budget")
     print(out.name, "entries", len(manifest), "bytes", out.stat().st_size, flush=True)
@@ -241,7 +260,10 @@ def main():
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--services", action="store_true", help="include the service tools and five BPF objects")
     mode.add_argument("--probe-only", action="store_true", help="package only the mount test")
+    cli.add_argument("--metadata", action="store_true", help="add the signed Lineage module index for Activity Manager")
     args = cli.parse_args()
+    if args.metadata and not args.services:
+        cli.error("--metadata requires --services")
     os.umask(0o077)
     with args.system.open("rb") as f, args.vendor.open("rb") as v:
         system, vendor = verified(f, SYSTEM), verified(v, VENDOR)
@@ -249,7 +271,7 @@ def main():
         for name in (("probe",) if args.probe_only else ("probe", "framework")):
             with tempfile.TemporaryDirectory(dir=args.out) as td:
                 image = Path(td) / (name + ".sqfs")
-                records = build(system, vendor, image, args.sqfstar, name == "probe", args.services)
+                records = build(system, vendor, image, args.sqfstar, name == "probe", args.services, args.metadata)
                 with image.open("rb") as reader:
                     fingerprint = digest(reader)
                 (args.out / (name + ".json")).write_text(json.dumps(records, sort_keys=True, indent=1))
