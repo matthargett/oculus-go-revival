@@ -135,7 +135,12 @@ def build(out, cc, backup, dest, framebuffer=False, lab=None):
                       out / "scripts/dtc/dtc", framebuffer, lab) for i in range(2)]
     kernel = (boot / "Image.gz").read_bytes() + b"".join(trees)
     ramdisk = initrd(out, cc, framebuffer) if lab is None else lab.ramdisk(out, cc)
-    require(len(kernel) < 0xff8000 and len(ramdisk) < (65536 if lab is None else 1024 * 1024), "payload outside probe limits")
+    require(len(kernel) < 0xff8000, "kernel outside probe limits")
+    if lab is not None and lab.args.native:
+        from native_lab import check_span
+        check_span(trees, len(ramdisk))
+    else:
+        require(len(ramdisk) < (65536 if lab is None else 1024 * 1024), "payload outside probe limits")
     image = package(kernel, ramdisk, fields[10])
     with dest.open("xb") as stream:
         stream.write(image)
