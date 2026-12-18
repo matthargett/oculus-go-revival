@@ -75,7 +75,7 @@ file /lab lab 0755 0 0
                     (root / "bt-peer").write_bytes(peer)
                     spec += "file /bt-peer bt-peer 0400 0 0\n"
                     inputs = HERE.parents[2] / "input"
-                    cmd += ["-DPACIFIC_HID=1", "-I", inputs, inputs/"pad.c", inputs/"gamepad.c"]
+                    cmd += ["-DPACIFIC_HID=1", "-DPACIFIC_BT_WATCH=1", "-I", inputs, inputs/"pad.c", inputs/"gamepad.c"]
                 if self.args.fast:
                     cmd.append("-DPACIFIC_BT_FAST=1")
                 for version in ("3.2", "3.0"):
@@ -90,7 +90,7 @@ file /lab lab 0755 0 0
                     spec += f"file /lib/firmware/{name} {name} 0400 0 0\n"
             subprocess.run([cc, "-Os", "-ffreestanding", "-fno-stack-protector",
                             "-nostdlib", "-static", "-Wl,-e,_start", "-Wl,--build-id=none",
-                            "-Werror", "-Wall", "-Wextra", "-DLAB_SECONDS=95",
+                            "-Werror", "-Wall", "-Wextra", "-DLAB_SECONDS=115" if self.args.pair else "-DLAB_SECONDS=95",
                             HERE / "init-probe.c", "-o", root / "init"], check=True)
             subprocess.run(cmd + ["-Wl,--wrap=arc4random_buf,--wrap=arc4random,--wrap=arc4random_uniform",
                                   HERE / "lab-random.c", HERE / "init-lab.c",

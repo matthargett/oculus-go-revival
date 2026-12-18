@@ -92,7 +92,7 @@ int main(void)
     bounded(probe_imu,6);
 #endif
 #ifdef PACIFIC_HID
-    bounded(probe_peer,85);
+    bounded(probe_peer,105);
 #elif defined(LAB_BT)
     bounded(probe_bt,25);
 #endif

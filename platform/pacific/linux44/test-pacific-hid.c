@@ -100,7 +100,7 @@ static ssize_t fake_send(int fd, const void *buf, size_t n, int flags)
         assert(c[38] == 2 && c[41] == 2 && sample_number >= 3);
         ++fade;
     } else if (c[1]) {
-        assert(fade && c[1] == 4 && !c[44] && c[45] == 56 && c[46] == 72);
+        assert(fade && c[1] == 4 && !c[44] && c[45] == 200 && c[46] == 255 && clock_ms >= 3100);
         ++led;
     } else {
         assert(!setup && !sample_number);
@@ -152,13 +152,14 @@ int main(void)
     uint8_t raw[sizeof(example)];
     memcpy(raw,example,sizeof(raw));
     raw[10]=8; raw[11]=raw[12]=0;
-    raw[35]=0; raw[36]=25;
+    raw[35]=0; raw[36]=25; raw[55]=0x17;
     seal(raw,sizeof(raw));
     assert(hid_parse(&s,raw,sizeof(raw),104));
     raw[10]|=0x20; raw[36]=40;
     seal(raw,sizeof(raw));
     assert(hid_parse(&s,raw,sizeof(raw),112));
     assert(s.contacts == 2 && s.touch_moves == 1 && s.rising == (1u<<CROSS) && s.max_gap == 8);
+    assert(s.power_state == 1 && s.battery_code == 7 && (s.held & (1u<<CROSS)));
     raw[5]^=1;
     assert(!hid_parse(&s,raw,sizeof(raw),116));
     assert(s.invalid == 1 && s.valid == 3);
