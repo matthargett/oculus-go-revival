@@ -6,6 +6,7 @@ hx=Path(os.environ['HYPERXR'])
 if hashlib.sha256((hx/'src/runtime.cpp').read_bytes()).hexdigest()!='000092268b35e00ea14bf16b469bf56f5e1f76b0bfa4615c9288a516baea315f':
     raise SystemExit('Unexpected HyperXR runtime source')
 vk=bool(int(os.environ.get('USE_VK','0')))
+imu=os.environ.get('USE_IMU')=='1'
 subprocess.run([sys.executable,'-B',root/'hyperxr.py',hx/'src/runtime.cpp','build/runtime_go.cpp'],check=True)
 def save(name,s): Path(name).write_text(s)
 def inject(s,first,end,new):
@@ -20,10 +21,25 @@ s=s.replace('all[4] = {XR_REFERENCE_SPACE_TYPE_VIEW, XR_REFERENCE_SPACE_TYPE_LOC
 s=s.replace('uint32_t n = floor ? 4 : 3;', 'uint32_t n = floor ? 3 : 2;')
 s=s.replace('case XR_REFERENCE_SPACE_TYPE_LOCAL: case XR_REFERENCE_SPACE_TYPE_STAGE: break;', 'case XR_REFERENCE_SPACE_TYPE_LOCAL: break;')
 s=s.replace(' && t != XR_REFERENCE_SPACE_TYPE_STAGE && t != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)', ' && t != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)')
+if imu:
+    s='bool pacificMotionTracked();\nbool pacificMotionSupported();\n'+s
+    s=s.replace('p->trackingProperties.orientationTracking = XR_FALSE;',
+                'p->trackingProperties.orientationTracking = pacificMotionSupported()?XR_TRUE:XR_FALSE;')
+    s=s.replace('XR_VIEW_STATE_POSITION_VALID_BIT;',
+                'XR_VIEW_STATE_POSITION_VALID_BIT;\n    if (base->type != XR_REFERENCE_SPACE_TYPE_VIEW && pacificMotionTracked()) state->viewStateFlags |= XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;')
+    s=s.replace('loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;',
+                """loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+    if (((sp->type == XR_REFERENCE_SPACE_TYPE_VIEW) != (base->type == XR_REFERENCE_SPACE_TYPE_VIEW)) &&
+        pacificMotionTracked()) loc->locationFlags |= XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;""")
+    if s.count('pacificMotionTracked()')!=3 or s.count('pacificMotionSupported()')!=2:
+        raise SystemExit('unexpected HyperXR orientation paths')
 save(p,s)
 s=(root/'adapter.cpp').read_text().replace('#include "../subrect.h"','#include "bounds.h"')
 s=s.replace('Pacific XR (HyperXR)','Pacific XR 14 (untracked display test)')
 s=s.replace('Oculus Go (pacific)','Oculus Go (untracked seated display)')
+if imu:
+    s=s.replace('untracked display test','BMI055 diagnostic')
+    s=s.replace('untracked seated display','seated IMU diagnostic')
 s=inject(s,'    XrTime previous = s->lastPredicted;', 'XRAPI_ATTR XrResult XRAPI_CALL goEndFrame', '''    return WaitFrame(h, info, state);
 }
 

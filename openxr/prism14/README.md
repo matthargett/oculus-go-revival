@@ -14,6 +14,8 @@ It needs neither Play Services nor VrApi. It does not boot the OS.
   poses have valid bits. Orientation and position tracking are reported
   unavailable. This test models a display fixed to the viewer. It omits
   sensor input, motion controllers, lens correction, and timewarp.
+  The [optional BMI055 experiment](MOTION.md) adds a separate build for
+  supervised head orientation. The default build needs no sensor service.
 * All clients select 1280 x 1440 per eye in quality(), including the
   multilayer scene, lighting and resolve. The diagnostic explicitly rejects
   reduced dimensions and sets foveation off. The renderer and shader source

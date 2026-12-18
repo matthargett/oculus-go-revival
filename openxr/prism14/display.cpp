@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Pacific Android 14 bring-up. One opaque stereo projection layer.
-// The fixed viewer has no IMU source and no tracked pose bits.
+// Orientation tracking is opt-in and requires fresh calibrated BMI055 data.
 #include "vk.h"
 #include "layers.h"
 #include <string.h>
 #include <stdlib.h>
 #include "capture-gl.h"
+#ifdef PACIFIC_IMU
+#include "pose-client.h"
+#endif
 
 namespace {
 HxSessionGfx *session;
@@ -237,6 +240,9 @@ int64_t nowNs() {
 void init(void*,void*) {}
 void trackerStart() {}
 void trackerStop() {
+#ifdef PACIFIC_IMU
+    motion::stop();
+#endif
     JNIEnv *e=env();
     if(e && activity) e->DeleteGlobalRef(activity);
     activity=nullptr; vm=nullptr;
@@ -246,16 +252,25 @@ void readInput(HxInput *i) { *i={}; }
 bool readHands(HxHandShared*,bool) { return false; }
 void haptic(int,float,int64_t) {}
 void passthroughWanted() {}
-bool headPose(int64_t,const HxConfig&,XrPosef *pose) {
+bool headPose(int64_t when,const HxConfig&,XrPosef *pose) {
     *pose=hx::identity();
-    return true; // fixed view in LOCAL coordinates; no tracked bits
+#ifdef PACIFIC_IMU
+    motion::sample(when,&pose->orientation);
+#else
+    (void)when;
+#endif
+    return true;
 }
 void loadConfig(HxConfig *c) {
     *c={}; c->ipdM=.0635f;c->fovDeg=90.f;
     c->eyeWidthPx=1280;c->eyeHeightPx=1440;
     float hz=refresh();
     c->refreshHz=(hz>29 && hz<150)?hz:60.f;
+#ifdef PACIFIC_IMU
+    LOG("BMI055 optional orientation test, IPD=63.5mm display=%.3f Hz pacing=%.3f Hz",hz,c->refreshHz);
+#else
     LOG("Fixed seated test, tracking=none IPD=63.5mm display=%.3f Hz pacing=%.3f Hz",hz,c->refreshHz);
+#endif
 }
 XrResult gfxCreateSession(const void *binding,HxSessionGfx **out) {
     if(!binding || session) return XR_ERROR_GRAPHICS_DEVICE_INVALID;

@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Diagnostic for the 4.4 RAM guest. No persistence, network or raw sensor API.
+#include <android/log.h>
+#include <stddef.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include "fusion.h"
+static void report(const char *fmt,...) {
+    va_list a;
+    va_start(a,fmt);
+    __android_log_vprint(ANDROID_LOG_INFO,"PacificIMU",fmt,a);
+    va_end(a);
+}
+#include "probe-imu.h"
+_Static_assert(sizeof(PosePacket)==48,"pose ABI");
+static volatile sig_atomic_t done;
+static void stop(int signo) { (void)signo;done=1; }
+
+static int listener(void) {
+    int fd=socket(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK|SOCK_CLOEXEC,0);
+    struct sockaddr_un addr={.sun_family=AF_UNIX,.sun_path="\0" POSE_SOCKET};
+    if(fd<0)return -1;
+    if(bind(fd,(struct sockaddr*)&addr,offsetof(struct sockaddr_un,sun_path)+sizeof(POSE_SOCKET)) ||
+       listen(fd,6)) {close(fd);return -1;}
+    return fd;
+}
+static int allow(int fd) {
+    struct ucred c;
+    socklen_t n=sizeof(c);
+    if(getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&c,&n) || n!=sizeof(c) || c.uid<10000 || c.uid>=20000)
+        return 0;
+    const char *dirs[]={"/data/user/0/org.gorevival.xr14.","/data/data/org.gorevival.xr14."};
+    const char *pkg[]={"gles","vulkan","dawn"};
+    for(int d=0;d<2;++d)for(int i=0;i<3;++i) {
+        char path[96];
+        snprintf(path,sizeof(path),"%s%s",dirs[d],pkg[i]);
+        struct stat s;
+        if(!lstat(path,&s) && S_ISDIR(s.st_mode) && s.st_uid==c.uid)return 1;
+    }
+    return 0;
+}
+static int handle(struct pollfd *fds,Fusion *f) {
+    if(fds[2].revents&POLLIN) {
+        int c=accept4(fds[2].fd,NULL,NULL,SOCK_NONBLOCK|SOCK_CLOEXEC);
+        if(c>=0) {
+            if(allow(c)) {
+                int k=3;
+                while(k<6 && fds[k].fd!=-1)++k;
+                if(k<6){fds[k].fd=c; c=-1;report("XR pose peer accepted");}
+            } else report("XR pose peer denied");
+            if(c>=0)close(c);
+        }
+    }
+    for(int i=3;i<6;++i)if(fds[i].fd>=0 && fds[i].revents) {
+        int fd=fds[i].fd;
+        unsigned char op[2];
+        if(recv(fd,op,2,MSG_DONTWAIT)!=1 || op[0]!='P' ||
+           send(fd,&f->packet,sizeof(PosePacket),MSG_NOSIGNAL|MSG_DONTWAIT)!=sizeof(PosePacket)) {
+            close(fd);fds[i].fd=-1;
+        }
+    }
+    return 0;
+}
+static int sample(int fd,int gyroInput,Fusion *f) {
+    unsigned char b[512];
+    ssize_t count=read(fd,b,sizeof(b));
+    if(count<0 && (errno==EAGAIN || errno==EINTR))return 1;
+    if(count!=sizeof(struct minisensor_event)+7)return 0;
+    struct minisensor_event event;
+    memcpy(&event,b,sizeof(event));
+    if(event.len!=7 || event.type!=minisensor_event_data || !event.timestamp || event.timestamp>imu_time())return 0;
+    int16_t v[3];
+    memcpy(v,b+sizeof(event),sizeof(v));
+    if(gyroInput) {
+        gyro(f,(Vec){v[0],v[1],v[2]},event.timestamp);
+    } else {
+        accel(f,(Vec){v[0]>>4,v[1]>>4,v[2]>>4},event.timestamp);
+    }
+    return 1;
+}
+static void announce(const Fusion *f) {
+    const char *msg[]={"hold still facing level ahead for one second",
+        "tilt nose UP 25-40 degrees and hold", "return to LEVEL and hold",
+        "turn LEFT 25-40 degrees while level and hold", "return to CENTER and hold",
+        "TRACKING active", "tracking reset, face level ahead and hold still for one second"};
+    report("XR_IMU phase=%u resets=%u %s",f->packet.phase,f->packet.resets,msg[f->packet.phase]);
+    if(f->packet.phase==TRACK) {
+        const Basis *g=&f->gyroMap,*a=&f->accelMap;
+        report("XR_IMU gyro axes %.0f %.0f %.0f / %.0f %.0f %.0f / %.0f %.0f %.0f bias %.2f %.2f %.2f",
+               g->x.x,g->x.y,g->x.z,g->y.x,g->y.y,g->y.z,g->z.x,g->z.y,g->z.z,f->bias.x,f->bias.y,f->bias.z);
+        report("XR_IMU accel right %.3f %.3f %.3f up %.3f %.3f %.3f",
+               a->x.x,a->x.y,a->x.z,a->y.x,a->y.y,a->y.z);
+    }
+}
+int main(int argc,char **argv) {
+    if(getuid()!=1000 || argc!=2 || (strcmp(argv[1],"--observe") && strcmp(argv[1],"--calibrate"))) {
+        report("Expected system UID 1000 and --observe or --calibrate");
+        return 2;
+    }
+    int observe=!strcmp(argv[1],"--observe");
+    signal(SIGTERM,stop); signal(SIGINT,stop); signal(SIGHUP,stop);
+    struct imu_device sensor[]={
+        {.name="bmi055-gyro",.id=0x0f,.start=2,.length=7,.ctrl=imu_gyro,.nctrl=8,.fd=-1},
+        {.name="bmi055-accel",.id=0xfa,.start=2,.length=7,.ctrl=imu_accel,.nctrl=8,.fd=-1}
+    };
+    struct pollfd fds[6];
+    for(int i=0;i<6;++i)fds[i]=(struct pollfd){.fd=-1,.events=POLLIN};
+    int rc=1;
+    if(!observe && (fds[2].fd=listener())<0){report("pose socket errno=%d",errno);goto out;}
+    for(int i=0;i<2;++i){
+        char path[80];
+        snprintf(path,sizeof(path),"/dev/%s",sensor[i].name);
+        sensor[i].fd=open(path,O_RDWR|O_NONBLOCK|O_CLOEXEC|O_NOFOLLOW);
+        struct stat st;
+        if(sensor[i].fd<0 || fstat(sensor[i].fd,&st) || !S_ISCHR(st.st_mode) ||
+           major(st.st_rdev)!=10 || imu_start(sensor+i)) {
+            report("%s startup failure errno=%d",sensor[i].name,errno);
+            goto out;
+        }
+        fds[i].fd=sensor[i].fd;
+    }
+    Fusion f={};
+    reset(&f,0);
+    unsigned counts[2]={};
+    uint64_t begin=imu_time(),last=begin;
+    int warm=1;
+    if(!observe)announce(&f);
+    while(!done) {
+        int result=poll(fds,6,100);
+        if(result<0 && errno==EINTR)continue;
+        if(result<0)goto out;
+        uint64_t now=imu_time();
+        unsigned old=f.packet.phase;
+        for(int i=0;i<2;++i)if(fds[i].revents) {
+            if(!(fds[i].revents&POLLIN) || !sample(fds[i].fd,!i,&f)) {
+                report("invalid IRQ or power fence, stopping");
+                goto out;
+            }
+            ++counts[i];
+        }
+        if(warm && now-begin>150000000) {
+            warm=0;reset(&f,0);
+        }
+        if(!observe && old!=f.packet.phase)announce(&f);
+        if(!observe)handle(fds,&f);
+        if(now-last>=1000000000) {
+            report("XR_IMU span_ms=%llu gyro=%u accel=%u phase=%u fresh=%d resets=%u",
+                   (unsigned long long)((now-last)/1000000),counts[0],counts[1],
+                   f.packet.phase,poseFresh(&f.packet,imu_time()),f.packet.resets);
+            if(!counts[0] || !counts[1])goto out;
+            if(observe && now-begin>=3000000000ULL)break;
+            counts[0]=counts[1]=0;last=now;
+        }
+    }
+    rc=0;
+out:
+    for(int i=2;i<6;++i)if(fds[i].fd>=0)close(fds[i].fd);
+    for(int i=1;i>=0;--i)imu_stop(sensor+i);
+    report("XR_IMU reader stopped result=%d",rc);
+    return rc;
+}
