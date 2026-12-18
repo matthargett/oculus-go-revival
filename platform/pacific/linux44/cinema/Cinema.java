@@ -2,6 +2,7 @@
 package org.gorevival.cinema14;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
@@ -48,7 +49,12 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
         lp.preferredRefreshRate=60f;
         getWindow().setAttributes(lp);
         immersive();
-        if (getIntent().getBooleanExtra("direct_surface",false)) {
+        // A launcher opens the streaming player. Preserve the explicit
+        // component-only and stream_frames controls used for comparisons.
+        Intent intent=getIntent();
+        boolean launcher=Intent.ACTION_MAIN.equals(intent.getAction()) &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER) && !intent.hasExtra("stream_frames");
+        if (intent.getBooleanExtra("direct_surface",launcher)) {
             setContentView(new DirectMovie(this));
             return;
         }

@@ -1,11 +1,34 @@
 # Go Cinema for Android 14 — bounded audio streaming
 
-[Optional SurfaceView comparison](DIRECT.md) covers direct decoder output
+[SurfaceView comparison](DIRECT.md) covers direct decoder output
 and per-frame timing on both streaming paths.
 
-[The existing static control](STATIC.md) remains the default. Both paths
+The Android launcher opens the direct SurfaceView with a 3,072-frame
+buffer, low-latency AudioTrack request and adaptive growth. This size
+avoided the early underruns seen at 2,048 frames after switching from
+Dawn. To exercise the same intent from the guest, use
+
+```sh
+component=$(cmd package resolve-activity --brief --user 0 \
+  -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+  -p org.gorevival.cinema14 | toybox tail -1)
+case "$component" in org.gorevival.cinema14/*) ;; *) exit 1 ;; esac
+cmd activity start -W --user 0 -a android.intent.action.MAIN \
+  -c android.intent.category.LAUNCHER -n "$component"
+```
+
+Resolve the launcher component first. A package-only start returned
+an unresolvable intent because the launcher filter lacks CATEGORY_DEFAULT.
+The screen also timed out during installation in one trial. If the guest
+is asleep, wake it with `cmd input keyevent 224` in its shell. Check
+window focus before accepting the launch result.
+
+A component-only start without these flags keeps the
+[existing static control](STATIC.md). An explicit `direct_surface`
+value overrides launcher detection. Supplying only `stream_frames`
+selects the TextureView comparison. Both paths
 use the same six-second [licensed stereo excerpt](assets/NOTICE.txt) and
-Activity. The optional path uses one software AAC decoder, one bounded
+Activity. Streaming uses one software AAC decoder, one bounded
 six-packet queue and a separate audio-priority writer. Only the writer
 calls AudioTrack. HEVC rendering uses a separate worker and its frame
 callbacks have a dedicated HandlerThread so delayed UI callbacks can be
