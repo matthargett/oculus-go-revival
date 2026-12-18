@@ -31,7 +31,7 @@ def parse_archive(blob):
     raise ValueError("missing archive trailer")
 
 
-def extract_init(blob, out):
+def extract_init(blob, out, framebuffer=False):
     boot = out / "arch/arm64/boot"
     ident, ksize, _, rsize, _, second, _, _, size, version, _ = struct.unpack_from("<8s10I", blob)
     require((ident, second, size, version) == (b"ANDROID!", 0, PAGE, 0), "v0 header")
@@ -45,10 +45,10 @@ def extract_init(blob, out):
     raw = dec.decompress(kernel, 128 << 20)
     require(dec.eof and raw == (boot / "Image").read_bytes(), "kernel payload")
     dtbs = b"".join(isolated((boot / f"dts/qcom/oculus-pacific-v1.{i}.dtb").read_bytes(),
-                             out / "scripts/dtc/dtc") for i in range(2))
+                             out / "scripts/dtc/dtc", framebuffer) for i in range(2))
     require(dec.unused_data == dtbs, "diagnostic DTBs")
     files = parse_archive(gzip.decompress(rd))
-    require(set(files) == {"init", "dev", "dev/console", "dev/kmsg"}, "archive contents")
+    require(set(files) == {"init", "sys", "dev", "dev/console", "dev/kmsg"}, "archive contents")
     require(files["dev/kmsg"][:3] == (0o20600, 1, 11), "kmsg device")
     require(files["dev/console"][:3] == (0o20600, 5, 1), "console device")
     require(files["init"][0] == 0o100755, "init mode")
@@ -76,8 +76,22 @@ def emulate(elf, pid=1, release=b"4.4.302-pacific", arch=b"aarch64", fail_restar
         a, b, c, d = [cpu.reg_read(UC_ARM64_REG_X0+i) for i in range(4)]
         result = 0
         if nr == 56:
-            require(cpu.mem_read(b, 10) == b"/dev/kmsg\0" and c == 1, "openat")
-            result = 3
+            if c == 1:
+                require(cpu.mem_read(b, 10) == b"/dev/kmsg\0", "only kmsg writable")
+                result = 3
+            else:
+                path = bytes(cpu.mem_read(b, 64)).split(b"\0")[0]
+                require(c == 0 and path.startswith(b"/sys/class/graphics/fb0/"), "sysfs path")
+                result = 4
+        elif nr == 40:
+            require(cpu.mem_read(a, 6) == b"sysfs\0" and cpu.mem_read(b, 5) == b"/sys\0"
+                    and cpu.mem_read(c, 6) == b"sysfs\0" and d == 15, "mount")
+        elif nr == 63:
+            require(a == 4 and 8 <= c <= 80, "read")
+            cpu.mem_write(b, b"test-fb\n")
+            result = 8
+        elif nr == 57:
+            require(a == 4, "close")
         elif nr == 172:
             result = pid
         elif nr == 160:
@@ -115,11 +129,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("image", type=Path)
+    parser.add_argument("--framebuffer", action="store_true")
     args = parser.parse_args()
-    init = extract_init(args.image.read_bytes(), args.out)
+    init = extract_init(args.image.read_bytes(), args.out, args.framebuffer)
     result, logs = emulate(init)
-    require(result == [b"bootloader"] and b"PID1 4.4.302-pacific aarch64 OK" in logs[0], "success case")
+    require(result == [b"reboot"] and b"PID1 4.4.302-pacific aarch64 OK" in logs[0], "success case")
+    require(logs.count(b"test-fb\n") == (5 if args.framebuffer else 0), "framebuffer reads")
     for wrong in (dict(pid=2), dict(release=b"3.18.31"), dict(arch=b"armv7l")):
         require(emulate(init, **wrong)[0] == [b"reboot"], "false positive")
-    require(emulate(init, fail_restart=True)[0] == [b"bootloader", b"fallback"], "restart fallback")
+    require(emulate(init, fail_restart=True)[0] == [b"reboot", b"fallback"], "restart fallback")
     print("v0, ramdisk, DTBs, and five emulated ARM64 PID 1 cases passed")

@@ -34,7 +34,13 @@ qcom,kgsl-3d0 qcom,dwc-usb3-msm oculus,minisensor
 """.split())
 
 
-def isolated(data, dtc):
+DISPLAY = set("""
+qcom,qpnp-labibb-regulator qcom,qpnp-wled qcom,mdss_mdp qcom,mdss-dsi
+qcom,mdss-dsi-ctrl qcom,mdss-fb
+""".split())
+
+
+def isolated(data, dtc, framebuffer=False):
     nodes = tree(data)
     require("oculus,enable-staged-charging" not in nodes["/"], "charger opt-in present")
     found, changes = set(), []
@@ -43,6 +49,8 @@ def isolated(data, dtc):
         matches = ISOLATE.intersection(compat)
         if matches:
             found.update(matches)
+            if framebuffer and matches <= DISPLAY:
+                continue
             node["status"] = b"disabled\0"
             changes.append('&{' + path + '} { status = "disabled"; };\n')
     require(REQUIRED <= found, f"missing nodes {REQUIRED - found}")
@@ -61,13 +69,13 @@ def isolated(data, dtc):
     return updated
 
 
-def initrd(out, cc):
+def initrd(out, cc, framebuffer=False):
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder)
         source = Path(__file__).resolve().with_name("init-probe.c")
         subprocess.run([cc, "-Os", "-ffreestanding", "-fno-stack-protector",
                         "-nostdlib", "-static", "-Wl,-e,_start", "-Wl,--build-id=none",
-                        "-Werror", "-Wall", "-Wextra", source, "-o", path / "init"], check=True)
+                        "-Werror", "-Wall", "-Wextra", f"-DCHECK_FB={int(framebuffer)}", source, "-o", path / "init"], check=True)
         elf = (path / "init").read_bytes()
         require(elf[:6] == b"\x7fELF\x02\x01" and elf[16:20] == b"\x02\x00\xb7\x00", "ARM64 executable required")
         require(b"pacific-probe:" in elf and len(elf) < 65536, "unexpected init")
@@ -77,6 +85,7 @@ def initrd(out, cc):
             kind, = struct.unpack_from("<I", elf, phoff + entsize * i)
             require(kind not in (2, 3), "init must be static")
         (path / "spec").write_text(
+            "dir /sys 0755 0 0\n"
             "dir /dev 0755 0 0\n"
             "nod /dev/console 0600 0 0 c 5 1\n"
             "nod /dev/kmsg 0600 0 0 c 1 11\n"
@@ -102,7 +111,7 @@ def package(kernel, ramdisk, os_version):
     return padded(hdr + ident.digest()) + padded(kernel) + padded(ramdisk)
 
 
-def build(out, cc, backup, dest):
+def build(out, cc, backup, dest, framebuffer=False):
     check(out, False)
     with backup.open("rb") as stream:
         stock = stream.read(PAGE)
@@ -122,9 +131,9 @@ def build(out, cc, backup, dest):
     # Leave the 2 MiB immediately preceding the observed initrd for LK's FDT.
     require(offset + size <= 0x2000000, "kernel BSS may overlap relocated tags")
     trees = [isolated((boot / f"dts/qcom/oculus-pacific-v1.{i}.dtb").read_bytes(),
-                      out / "scripts/dtc/dtc") for i in range(2)]
+                      out / "scripts/dtc/dtc", framebuffer) for i in range(2)]
     kernel = (boot / "Image.gz").read_bytes() + b"".join(trees)
-    ramdisk = initrd(out, cc)
+    ramdisk = initrd(out, cc, framebuffer)
     require(len(kernel) < 0xff8000 and len(ramdisk) < 65536, "payload outside probe limits")
     image = package(kernel, ramdisk, fields[10])
     with dest.open("xb") as stream:
@@ -138,6 +147,8 @@ if __name__ == "__main__":
     parser.add_argument("cc", type=Path, help="absolute path to NDK aarch64-linux-android25-clang")
     parser.add_argument("backup", type=Path, help="original boot backup, header read only")
     parser.add_argument("dest", type=Path, help="new diagnostic output file")
+    parser.add_argument("--framebuffer", action="store_true",
+                        help="retain MDSS and panel rails and read fb0 status from sysfs")
     args = parser.parse_args()
     build(args.out.resolve(), args.cc.absolute(),
-          args.backup, args.dest)
+          args.backup, args.dest, args.framebuffer)
