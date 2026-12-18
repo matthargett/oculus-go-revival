@@ -37,6 +37,50 @@ timeouts. These checks cannot prove brightness, panel emission, optics,
 distortion correction, motion-to-photon latency or agreement with a
 wearer's IPD. This is an alignment chart and does not run VrApi.
 
+## Optical alignment
+
+A horizontal 120.96 mm panel with 63.50 mm between the lenses puts the
+infinity marks at columns 608.04 and 1951.96. Half-panel centers introduce
+about 64 pixels of unintended crossed disparity. The nominal chart draws
+at 608 and 1952. The inner ring has another 9 pixels of inward shift per
+eye. The left and right letters are intentionally different.
+
+For lens correction add `--mesh "$MESH"`. Use the owner's original
+`/persist/calibration/distortion-mesh.bin` on this Go. We also checked
+the factory fallback in `/system/etc/calibration/`. Keep both private.
+The packager accepts the observed v6 layout and geometry, validates
+the finite, monotonic tangent coordinates and their origins, and strips
+the header. Each row has 33 left and 33 right RGB tangent pairs. The
+worker interpolates each channel at pixel centers on a 40 × 45 pixel
+lattice and clips outside the 90° field. It builds one static chart per
+refresh rate. The four electrical challenges stay in physical coordinates.
+The refresh measurements do not describe continuous rendering speed.
+
+Run these host tests without a device. Omit the last argument for
+synthetic, layout and nominal checks alone.
+
+```sh
+python3 -B test-optics.py
+cc -std=c11 -Wall -Wextra -Werror -O2 test-pacific-optics.c -o /tmp/go-optics
+/tmp/go-optics "$MESH"
+```
+
+## Optional BOE strobe trace
+
+The normal build omits per-command logging. For a separate diagnostic
+build apply `patch -d "$TREE" -p1 < trace-pulse.patch` to a prepared
+tree before Kbuild. Run the lab with the original brightness and duty
+settings. Use `python3 -B verify-scan.py --mesh --trace console-ramoops`
+to check each transmission against the vertical total, brightness,
+10% duty limit, left-link ownership, timing change and final power-down.
+To return to the standard source tree, reverse the patch with
+`patch -R -d "$TREE" -p1 < trace-pulse.patch` and rebuild.
+
+The tested BOE EVT used 5019 total rows at 60 Hz and 4183 at 72 Hz.
+The four DCS packets transferred 16 bytes for each change. Pulse width
+registers 49 and 41 program 196 and 164 rows respectively. These are
+command results. Measuring light output requires a separate optical test.
+
 ## Why the panel could stay dark
 
 The original 4.4 port could produce correct HWC scan timing while

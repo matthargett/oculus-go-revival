@@ -7,10 +7,32 @@ import re
 from check import require
 
 
-def verify(text):
+def verify_pulses(text):
+    trace = re.findall(r'pacific-pulse: link=(\d+) rows=(\d+) level=(\d+) max=(\d+) '
+                       r'start=(\d+) width=(\d+) tx=(-?\d+)|pacific-lab: vsync requested=(\d+)', text)
+    expected = [(5019, 0), (5019, 1606), 60, (4183, 1606), 72, (4183, 0)]
+    steps = []
+    for event in trace:
+        if event[-1]:
+            steps.append(int(event[-1]))
+            continue
+        link, rows, level, maximum, start, width, tx = map(int, event[:-1])
+        require(link == 0 and maximum == 4095 and tx == 16, 'incomplete left-link DCS transfer')
+        high = rows*level//(maximum*10)
+        require((start, width) == ((rows-high)//8, high//4), 'incorrect strobe register values')
+        steps.append((rows, level))
+    require(steps == expected, 'missing or misplaced BOE pulse change')
+    print('Left DSI pulse programming verified at both rates and shutdown')
+
+
+def verify(text, mesh=False, trace=False):
     require(text.count('pacific-lab: started 4.4.302-pacific') == 1, 'wrong or mixed boot')
     require('pacific-lab: return to Android' in text, 'no normal return')
     require('pacific-lab: fb 1440x2560 virt=1440x5120' in text, 'wrong geometry')
+    if mesh:
+        require(text.count("pacific-lab: optics v6-rgb centers=608/1952") == 1, "missing RGB mesh")
+    if trace:
+        verify_pulses(text)
     for hz in (60, 72):
         captures = re.findall(
             rf'pacific-lab: pattern hz={hz} quadrant=(\d) page=([01]) DSI=([0-9a-f]{{8}})/([0-9a-f]{{8}})', text)
@@ -40,4 +62,7 @@ def verify(text):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('console',type=Path)
-    verify(cli.parse_args().console.read_text(errors='replace'))
+    cli.add_argument('--mesh', action='store_true', help='require the v6 calibrated target')
+    cli.add_argument('--trace', action='store_true', help='verify BOE trace-pulse.patch output')
+    args=cli.parse_args()
+    verify(args.console.read_text(errors='replace'), args.mesh, args.trace)
