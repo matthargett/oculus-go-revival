@@ -58,13 +58,15 @@ generated tracking paths. Run `./build.sh` and `./verify.sh` without
 ## Temporary guest integration
 
 This is a dedicated RAM guest experiment. The sensor reader is separate
-from the Android sensors HAL. The source here does not change the boot image,
-guest init, boot partitions or installed OS.
+from the Android sensors HAL. The
+[Zygote guest options](../../platform/pacific/linux44/ACTIVITIES.md#optional-bmi055-reader)
+implement steps 1–3 below for a temporary image. The default profile leaves
+the reader out. No changes to the installed OS or boot partitions are required.
 
 1. Retain the two `oculus,minisensor` nodes for `bmi055-gyro@2` and
    `bmi055-accel@1` under `/soc/spi@7579000` on Pacific v1.1. They use the
    existing 4.4 minisensor SPI and miscfifo drivers. Skip other boards.
-2. Include the verified reader in the guest's read-only system payload.
+2. Stage the verified, root-owned reader under the guest's /linkerconfig.
    Give UID/GID 1000 access to `/dev/bmi055-gyro` and `/dev/bmi055-accel`
    with mode 0600. A guest with a private device namespace also needs both
    nodes mounted there. Keep raw devices inaccessible to APKs.
