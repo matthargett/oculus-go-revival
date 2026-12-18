@@ -111,7 +111,7 @@ def package(kernel, ramdisk, os_version):
     return padded(hdr + ident.digest()) + padded(kernel) + padded(ramdisk)
 
 
-def build(out, cc, backup, dest, framebuffer=False):
+def build(out, cc, backup, dest, framebuffer=False, lab=None):
     check(out, False)
     with backup.open("rb") as stream:
         stock = stream.read(PAGE)
@@ -133,8 +133,8 @@ def build(out, cc, backup, dest, framebuffer=False):
     trees = [isolated((boot / f"dts/qcom/oculus-pacific-v1.{i}.dtb").read_bytes(),
                       out / "scripts/dtc/dtc", framebuffer) for i in range(2)]
     kernel = (boot / "Image.gz").read_bytes() + b"".join(trees)
-    ramdisk = initrd(out, cc, framebuffer)
-    require(len(kernel) < 0xff8000 and len(ramdisk) < 65536, "payload outside probe limits")
+    ramdisk = initrd(out, cc, framebuffer) if lab is None else lab.ramdisk(out, cc)
+    require(len(kernel) < 0xff8000 and len(ramdisk) < (65536 if lab is None else 1024 * 1024), "payload outside probe limits")
     image = package(kernel, ramdisk, fields[10])
     with dest.open("xb") as stream:
         stream.write(image)
