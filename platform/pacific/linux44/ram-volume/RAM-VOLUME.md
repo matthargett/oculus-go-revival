@@ -49,3 +49,14 @@ The operation has no work on this single-user tmpfs. The service checks
 user zero, the property, filesystem and directory layout. It does not
 read or log the trailing secret. Other users and encrypted or non-tmpfs
 storage are rejected. This never implements encryption for persistent data.
+
+## Checkpoint completion
+
+After credential initialization, Android calls commitChanges near the end
+of startup, even when supportsCheckpoint returned false. Rejecting it
+caused a power-manager reboot with reason `Checkpoint commit failed`.
+Follow [Lineage's inactive checkpoint case](https://github.com/LineageOS/android_system_vold/blob/lineage-21.0/Checkpoint.cpp#L152-L156).
+The service cannot start a checkpoint. It confirms no work is pending
+only while the original RAM volume and directories are present. Restore,
+checkpoint creation and slot operations remain unsupported. Boot control
+is never invoked.
