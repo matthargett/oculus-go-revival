@@ -1,0 +1,262 @@
+--- a/ram/probe.cpp
++++ b/ram/probe.cpp
+@@ -3,6 +3,8 @@
+ // OpenXR entry points. Only the two final target textures belong to the probe.
+ #include "gles.cpp"
+ #include "quality.h"
++#include "gl-check.h"
++#include "preview.h"
+ #include <math.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+@@ -26,9 +28,10 @@
+
+ static bool test(GLuint target[2],uint32_t* data) {
+     Quality q;
+-    CHECK_GLES(quality(q,"","","",""));
++    CHECK_GLES(quality(q,"1280","1440","0","0"));
+     width=q.width; height=q.height;
+     inner=q.inner; innerHeight=q.innerHeight;
++    CHECK_GLES(full::dimensions(inner,innerHeight,2,2) && inner==width && innerHeight==height && q.center==1.f);
+     CHECK_GLES(initContext());
+     printf("gles version %s\n",glGetString(GL_VERSION));
+     CHECK_GLES(initScene());
+@@ -54,6 +57,7 @@
+             {{-1,1,-1,1},{-1,1,-1,1}}, {cosf(.66f*t),sinf(.66f*t),cosf(.95f*t),sinf(.95f*t)},
+             {float(inner)/width,float(innerHeight)/height,q.center,0}};
+         CHECK_GLES(draw(f,indices));
++        if(!frame) CHECK_GLES(full::readEyes("gles",gl.intermediate,target[0],target[1]));
+         uint32_t hash[2]={2166136261u,2166136261u};
+         unsigned changed=0, opaque[2]={},lit[2]={};
+         for(unsigned eye=0;eye<2;++eye) {
+@@ -70,6 +74,7 @@
+         }
+         printf("gles frame=%d hashes=%08x/%08x eye_diff=%u opaque=%u/%u lit=%u/%u\n",
+                frame,hash[0],hash[1],changed,opaque[0],opaque[1],lit[0],lit[1]);
++        if(!frame) full::preview("gles",data,true);
+         CHECK_GLES(changed>pixels/1000 && hash[0]!=hash[1]);
+         for(unsigned eye=0;eye<2;++eye) {
+             CHECK_GLES(opaque[eye]==pixels && lit[eye]>pixels/2);
+@@ -86,7 +91,7 @@
+     puts("gles begin Prism");
+     GLuint targets[2]={};
+     prism::Quality q;
+-    if(!prism::quality(q,"","","","")) return 1;
++    if(!prism::quality(q,"1280","1440","0","0")) return 1;
+     auto data=static_cast<uint32_t*>(calloc(2*q.width*q.height,sizeof(uint32_t)));
+     bool ok=data && prism::test(targets,data);
+     free(data);
+--- a/dawn/ram/gles-probe.cpp
++++ b/dawn/ram/gles-probe.cpp
+@@ -3,6 +3,8 @@
+ // OpenXR entry points. The probe supplies three GL_TEXTURE_2D targets per eye.
+ #include "renderer.cpp"
+ #include "quality.h"
++#include "gl-check.h"
++#include "preview.h"
+ #include <math.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+@@ -26,9 +28,10 @@
+
+ static bool test(GLuint target[2][count],uint32_t* data) {
+     Quality q;
+-    CHECK_GLES(quality(q,"","","",""));
++    CHECK_GLES(quality(q,"1280","1440","0","0"));
+     width=q.width; height=q.height;
+     inner=q.inner; innerHeight=q.innerHeight;
++    CHECK_GLES(full::dimensions(inner,innerHeight,2,2) && inner==width && innerHeight==height && q.center==1.f);
+     CHECK_GLES(initContext());
+     printf("gles version %s\n",glGetString(GL_VERSION));
+     GLint tex=0;
+@@ -55,6 +58,7 @@
+             {float(inner)/width,float(innerHeight)/height,q.center,0}};
+         const uint32_t indices[2]={uint32_t(frame),uint32_t(frame)};
+         CHECK_GLES(draw(f,indices));
++        if(!frame) CHECK_GLES(full::readEyes("dawn-gles",stereo::mv.texture,target[0][frame],target[1][frame]));
+         GLint saved=0;
+         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&saved);
+         glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+@@ -76,6 +80,7 @@
+         glBindFramebuffer(GL_READ_FRAMEBUFFER,saved);
+         printf("Dawn GLES frame=%d hashes=%08x/%08x eye_diff=%u opaque=%u/%u lit=%u/%u\n",
+                frame,hash[0],hash[1],changed,opaque[0],opaque[1],lit[0],lit[1]);
++        if(!frame) full::preview("dawn-gles",data,true);
+         CHECK_GLES(changed>pixels/1000 && hash[0]!=hash[1]);
+         for(unsigned eye=0;eye<2;++eye) {
+             CHECK_GLES(opaque[eye]==pixels && lit[eye]>pixels/2);
+@@ -93,7 +98,7 @@
+     puts("Dawn GLES begin Prism");
+     GLuint targets[2][prism::count]={};
+     prism::Quality q;
+-    if(!prism::quality(q,"","","","")) return 1;
++    if(!prism::quality(q,"1280","1440","0","0")) return 1;
+     auto data=static_cast<uint32_t*>(calloc(2*q.width*q.height,sizeof(uint32_t)));
+     bool ok=data && prism::test(targets,data);
+     free(data);
+--- a/ram/vk/prism.cpp
++++ b/ram/vk/prism.cpp
+@@ -64,6 +64,7 @@
+ } // namespace prism
+
+ #include "offscreen.inc"
++#include "preview.h"
+
+ namespace prism {
+ static VkDeviceSize bytes() { return VkDeviceSize(width)*height*4; }
+@@ -99,7 +100,7 @@
+         VK(vkBindImageMemory(d,output[i],local[i],0));
+     }
+     VkBufferCreateInfo buf{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+-    buf.size=2*bytes();
++    buf.size=4*bytes();
+     buf.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+     VK(vkCreateBuffer(d,&buf,nullptr,&readback));
+     vkGetBufferMemoryRequirements(d,readback,&req);
+@@ -127,10 +128,24 @@
+ }
+
+ static void copyOutput(VkCommandBuffer cmd) {
++    VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
++    b.image=vk.image[1];
++    b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
++    b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,2};
++    b.oldLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++    b.newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
++    b.srcAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
++    b.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
++    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
++                         VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&b);
++    VkBufferImageCopy lighting{};
++    lighting.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,2};
++    lighting.imageExtent={uint32_t(inner),uint32_t(innerHeight),1};
++    vkCmdCopyImageToBuffer(cmd,b.image,b.newLayout,readback,1,&lighting);
+     for (int i=0;i<2;i++) {
+         transition(cmd,output[i],true);
+         VkBufferImageCopy copy{};
+-        copy.bufferOffset=bytes()*i;
++        copy.bufferOffset=bytes()*(2+i);
+         copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+         copy.imageExtent={uint32_t(width),uint32_t(height),1};
+         vkCmdCopyImageToBuffer(cmd,output[i],VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,readback,1,&copy);
+@@ -144,11 +159,11 @@
+
+ static bool run(Driver *drv) {
+     Quality q;
+-    REQUIRE(quality(q,"","","",""));
++    REQUIRE(quality(q,"1280","1440","0","0"));
+     width=q.width; height=q.height; inner=q.inner; innerHeight=q.innerHeight;
+-    REQUIRE(width==1024 && height==1024 && inner==384 && innerHeight==384);
++    REQUIRE(full::dimensions(inner,innerHeight,2,2) && inner==width && innerHeight==height && q.center==1.f);
+     REQUIRE(init(drv));
+-    LOG("offscreen scene + bounce 384x384, resolve 1024x1024 per eye");
++    LOG("offscreen scene + bounce 1280x1440, resolve 1280x1440 per eye");
+     REQUIRE(images());
+     auto d=vk.binding.device;
+     void *mapped;
+@@ -168,6 +183,9 @@
+         VK(vkWaitForFences(d,1,vk.done,VK_TRUE,timeout));
+         VK(vkInvalidateMappedMemoryRanges(d,1,&range));
+         auto data=static_cast<const uint32_t *>(mapped);
++        REQUIRE(full::compare("vulkan",data));
++        data+=2*pixels;
++        if(!frame) full::preview("vulkan",data,false);
+         uint32_t hash[2]={2166136261u,2166136261u};
+         unsigned changed=0,opaque[2]={},lit[2]={};
+         for (size_t p=0;p<pixels;p++) {
+--- a/vulkan.cpp
++++ b/vulkan.cpp
+@@ -158,7 +158,7 @@
+     im.mipLevels=1;
+     im.arrayLayers=2;
+     im.samples=VK_SAMPLE_COUNT_1_BIT;
+-    im.usage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
++    im.usage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+     VK(vkCreateImage(d,&im,nullptr,&vk.image[i]));
+     VkMemoryRequirements req;
+     vkGetImageMemoryRequirements(d,vk.image[i],&req);
+--- a/dawn/ram/probe.cpp
++++ b/dawn/ram/probe.cpp
+@@ -100,12 +100,15 @@
+     float eye[2][4],rot[2][4],tan[2][4],anim[4],opts[4];
+ };
+ static_assert(sizeof(Frame)==128);
++#define LOG(fmt,...) printf(fmt "\n", ##__VA_ARGS__)
++#include "preview.h"
+
+ static bool prism_scene(DawnState& state,const Device& dev,const Queue& q) {
+     prism::Quality setup;
+-    CHECK(prism::quality(setup,"","","",""));
+-    unsigned side=setup.width, inner=setup.inner;
+-    CHECK(side==1024 && inner==384);
++    CHECK(prism::quality(setup,"1280","1440","0","0"));
++    unsigned w=setup.width,h=setup.height;
++    CHECK(prism::full::dimensions(setup.inner,setup.innerHeight,2,2));
++    CHECK(setup.inner==setup.width && setup.innerHeight==setup.height && setup.center==1.f);
+     constexpr auto rgba=TextureFormat::RGBA8Unorm;
+     auto shader=module(dev,prismShader);
+     CHECK(shader && !state.errors);
+@@ -119,10 +122,10 @@
+         pipelines[i]=dev.CreateRenderPipeline(&desc);
+         CHECK(pipelines[i] && !state.errors);
+     }
+-    TextureDescriptor td{.usage=TextureUsage::RenderAttachment|TextureUsage::TextureBinding,
+-                         .size={inner,inner,2},.format=rgba};
++    TextureDescriptor td{.usage=TextureUsage::RenderAttachment|TextureUsage::TextureBinding|TextureUsage::CopySrc,
++                         .size={w,h,2},.format=rgba};
+     Texture image[]={dev.CreateTexture(&td),dev.CreateTexture(&td),{}};
+-    td.size={side,side,2};
++
+     td.usage=TextureUsage::RenderAttachment|TextureUsage::CopySrc;
+     image[2]=dev.CreateTexture(&td);
+     SamplerDescriptor sampling{.magFilter=FilterMode::Linear,.minFilter=FilterMode::Linear};
+@@ -145,7 +148,9 @@
+         }
+     }
+     CHECK(!state.errors);
+-    size_t pixels=side*side, bytes=pixels*8;
++    for(auto &t:image)
++        CHECK(prism::full::dimensions(t.GetWidth(),t.GetHeight(),t.GetDepthOrArrayLayers(),2));
++    size_t pixels=w*h, bytes=pixels*16;
+     BufferDescriptor cpu{.usage=BufferUsage::MapRead|BufferUsage::CopyDst,.size=bytes};
+     auto readback=dev.CreateBuffer(&cpu);
+     uint32_t first[2]={};
+@@ -153,7 +158,7 @@
+         float t=frame==1 ? 1.f : 0.f;
+         Frame f={{{-.03175f,0,0,0},{.03175f,0,0,0}},{{0,0,0,1},{0,0,0,1}},
+             {{-1,1,-1,1},{-1,1,-1,1}}, {cosf(.66f*t),sinf(.66f*t),cosf(.95f*t),sinf(.95f*t)},
+-            {float(inner)/side,float(inner)/side,setup.center,0}};
++            {1,1,setup.center,0}};
+         auto enc=dev.CreateCommandEncoder();
+         for(unsigned eye=0;eye<2;++eye) {
+             f.opts[3]=float(eye);
+@@ -168,13 +173,19 @@
+             pass.Draw(3,1,0,i==2?0:eye);
+             pass.End();
+         }
+-        TexelCopyTextureInfo src{.texture=image[2]};
+-        TexelCopyBufferInfo dst{.layout={.bytesPerRow=side*4,.rowsPerImage=side},.buffer=readback};
++        TexelCopyTextureInfo src{.texture=image[1]};
++        TexelCopyBufferInfo dst{.layout={.bytesPerRow=w*4,.rowsPerImage=h},.buffer=readback};
++        enc.CopyTextureToBuffer(&src,&dst,&td.size);
++        src.texture=image[2];
++        dst.layout.offset=pixels*8;
+         enc.CopyTextureToBuffer(&src,&dst,&td.size);
+         submit(q,enc);
+         CHECK(map(state,readback,bytes));
+         auto data=static_cast<const uint32_t*>(readback.GetConstMappedRange());
+         CHECK(data);
++        CHECK(prism::full::compare("dawn-vulkan",data));
++        data+=2*pixels;
++        if(!frame) prism::full::preview("dawn-vulkan",data,true);
+         uint32_t hash[2]={2166136261u,2166136261u};
+         unsigned changed=0, opaque[2]={},lit[2]={};
+         for(size_t p=0;p<pixels;++p) {
+@@ -197,7 +208,7 @@
+         }
+     }
+     CHECK(!state.errors);
+-    puts("dawn Prism WGSL PASS two draws per pass 384 to 1024");
++    puts("dawn Prism WGSL PASS two draws per pass 1280x1440");
+     return true;
+ }
