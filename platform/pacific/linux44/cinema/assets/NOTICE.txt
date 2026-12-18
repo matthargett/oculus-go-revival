@@ -1,0 +1,7 @@
+Big Buck Bunny, Sunflower version
+Blender Foundation 2008, Janus Bager Kristensen 2013
+http://bbb3d.renderfarming.net/
+Licensed Creative Commons Attribution 3.0
+https://creativecommons.org/licenses/by/3.0/
+Changes for Go Cinema: excerpt 60–66 s, resized, top/bottom converted
+to padded full side-by-side, audio and video transcoded to AAC and HEVC.
