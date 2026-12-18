@@ -1,7 +1,8 @@
 # Pacific XR hardware notes
 
 One Oculus Go running Android 7.1.1, Linux 3.18.31, Adreno 530. These are
-development results. The Android 14 work is [a board and kernel audit](../platform/pacific/).
+development results. The [kernel port](../platform/pacific/linux44/)
+has reached its own PID 1 in a RAM boot.
 Keep boot, signing keys, proprietary libraries, APKs, films, device logs
 and Bluetooth captures private.
 
@@ -117,9 +118,104 @@ The two Android paths worked on the original Go kernel and OS. Neither
 requires an AHardwareBuffer allocation. The browser build is a separate
 test of that transport in Chromium.
 
-## Prism with two directional lights
+## Prism sampling and the 60 Hz limit
 
-The updated [Prism](../openxr/scene/) renders amber and blue lights,
+The checkerboard changed abruptly during pitch even at the center of an
+eye. A point sample could cross a distant tile seam in a fraction of a
+degree. [Prism](../openxr/scene/) now integrates checker coverage over
+the pixel footprint, including in reflections. Each eye keeps a central
+region of 1:1 sampling around its own forward ray. The six-tap SSGI
+gather runs at scene resolution. Vulkan, GLES and Dawn use the same
+sampling rule. The defaults are 384² shaded, 1024² submitted and a 10%
+central span. Peripheral detail is still reduced.
+
+In a 90° FoV model, stepping pitch by 0.005° across the twelfth floor
+boundary near 9.06° changed center coverage by up to 100 percentage
+points with point sampling. With the filter the maximum step was 4.52
+points at 1024². This isolates checker coverage before lighting, head
+motion prediction and optics. It needs a wearer check.
+
+### Three-minute Pixel Vulkan trials
+
+**Full shading reached 448² per eye.** At 464², stale frames rose
+from 0.450/s to 1.039/s. No uniformly supersampled
+size tested came close to sustaining 60 Hz. Each half of the physical
+panel is 1280×1440 before masking and distortion. Fully shading that
+rectangle yielded 8.75 stereo returns/s. At 1536² it fell to 6.98/s.
+
+**Foveated output reached 1824² per eye with a fixed 320² scene.** At
+1840² the stale rate rose from 0.567/s to 0.750/s. A 1536² output
+provided more margin at 0.228/s. The app keeps a smaller 1024² output
+to spend more samples on the scene itself.
+
+One stationary Go, Android 7.1.1, Adreno 530, VrApi at 60 Hz, interval
+one, dual lights, volumetric shadows, reflections and SSGI. Each row
+uses [the quiet collector](../openxr/scene/bench/SWEEP.md) with a
+10-second warm-up and at least 180 seconds of whole 60-return batches.
+The GPU column is the median of periodic busy readings. Window and slot
+percentages come from submission timestamps. Stale/s is sampled from
+VrApi. The gate requires at least 59.4 stereo returns/s, 99% of windows
+and estimated slots on target, at most 0.6 stale/s and zero sampled
+tears or throttling. It cannot count unique physical scanouts.
+
+| API | Shaded | Submitted | Seconds | Stereo/s | p99 ms | Windows % | Slots % | Stale/s | GPU busy % | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Pixel VK | 448×448 | 448×448 | 180.43 | 59.858 | 17.058 | 100.000 | 100.000 | 0.450 | 74 | pass |
+| Pixel VK | 464×464 | 464×464 | 180.43 | 59.858 | 17.024 | 100.000 | 100.000 | 1.039 | 79 | miss |
+| Pixel VK | 320×320 | 1536×1536 | 180.43 | 59.858 | 17.060 | 100.000 | 100.000 | 0.228 | 72 | pass |
+| Pixel VK | 320×320 | 1792×1792 | 180.43 | 59.858 | 17.057 | 100.000 | 100.000 | 0.550 | 83 | pass |
+| Pixel VK | 320×320 | 1824×1824 | 180.44 | 59.852 | 17.047 | 99.444 | 99.991 | 0.567 | 83 | pass |
+| Pixel VK | 320×320 | 1840×1840 | 180.43 | 59.858 | 17.018 | 100.000 | 100.000 | 0.750 | 85 | miss |
+
+At 320² the requested 16% central span is capped at 160 output pixels.
+This stresses texture import, resolve and presentation. It adds samples
+near the optical axis at the expense of the periphery. Uniform
+supersampling would require shading every output pixel above native
+resolution. These are observed cutoffs on one headset. Near the limit,
+thermal state and scheduling can change which sizes pass.
+
+### Short checks
+
+The fully shaded panel and above-panel tests saturated the GPU. Both
+ran at a median 99% busy. All three default builds showed stereo
+images in Android screen captures at different animation times. The
+other rows test startup, submitted extents and the revised defaults.
+Short trials cannot establish a sustained pass.
+
+| API | Shaded | Submitted | Seconds | Stereo/s | p99 ms | Windows % | Slots % | Stale/s | GPU busy % | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Dawn | 384×384 | 1024×1024 | 16.04 | 59.858 | 16.982 | 100.000 | 100.000 | 0.125 | 67 | short pass |
+| GLES | 384×384 | 1024×1024 | 16.04 | 59.858 | 17.014 | 100.000 | 100.000 | 0.000 | 79 | short pass |
+| Pixel VK | 448×448 | 448×448 | 24.06 | 59.858 | 16.962 | 100.000 | 100.000 | 0.625 | 73 | short miss |
+| Pixel VK | 1280×1440 | 1280×1440 | 20.58 | 8.745 | 117.356 | 0.000 | 14.610 | 44.000 | 99 | short miss |
+| Pixel VK | 1536×1536 | 1536×1536 | 25.78 | 6.983 | 150.798 | 0.000 | 11.666 | 33.333 | 99 | short miss |
+| Pixel VK | 384×384 | 1024×1024 | 16.04 | 59.858 | 17.068 | 100.000 | 100.000 | 0.125 | 68 | short pass |
+| Pixel VK | 320×320 | 1664×1664 | 25.06 | 59.858 | 17.061 | 100.000 | 100.000 | 0.360 | 76 | short pass |
+| Pixel VK | 320×320 | 1792×1792 | 24.06 | 59.858 | 17.017 | 100.000 | 100.000 | 0.583 | 84 | short pass |
+| Pixel VK | 320×320 | 1808×1808 | 16.04 | 59.857 | 17.050 | 100.000 | 100.000 | 0.562 | 82 | short pass |
+
+The first 1808² attempt failed before rendering. The original importer
+rounded height to 32 rows. The Go returned a 1856-pixel stride and
+exactly 1808 rows. An [allocation sweep](../vulkan/marlin/app/README.md#check-gralloc-geometry)
+found the requested height at every square size from 320 to 2048 in
+16-pixel steps. After correcting that check, all six shared images at
+1808² imported. The earlier successful 32-aligned trials used identical
+geometry. Only the metadata check changed.
+
+To repeat from `openxr/scene/bench`, vary the eye size and keep
+`--inner 0` for full shading or `--inner 320 --center 16` for a fixed
+scene budget. Use a separate directory for each run.
+
+```sh
+python3 -B sweep.py --quiet --api pixel --eye 1824 --inner 320 --center 16 --seconds 180 --out runs/resolve-1824
+python3 -B sweep.py --quiet --api pixel --eye 448 --inner 0 --seconds 180 --out runs/uniform-448
+python3 -B summarize.py runs/resolve-1824 runs/uniform-448
+```
+
+
+## Earlier Prism measurements with two directional lights
+
+The first dual-light [Prism](../openxr/scene/) build renders amber and blue lights,
 moving penumbrae and a one-bounce reflection with direct lighting and
 shadowing on its receiver. Four rounded shadow volumes affect the view
 ray in fog. Screen-space indirect light uses three opposed pairs of
@@ -229,23 +325,44 @@ or world anchors.
 
 The [kernel port](../platform/pacific/linux44/) builds an ARM64
 Image.gz-dtb from the LineageOS 21 Marlin tree and the original Oculus
-sources. The working test headset remained on Android 7.1.1 / 3.18.31.
-The new kernel has not been booted on the Go.
+sources. The [RAM diagnostic](../platform/pacific/linux44/PROBE.md)
+reached a static ARM64 init on an EVT headset. All four temporary tests
+left both 64 MiB boot partitions byte-identical by SHA-256. Android
+7.1.1 returned on slot B with Linux 3.18.31.
+
+### Display handoff
+
+The first return via fastboot lost the persistent log. Direct return
+to Android preserved the PID 1 marker. Enabling the display initially
+registered only 720×2560 and then panicked during splash handoff. The
+EVT tree requested a disabled MPP5 pin. Dropping that reference while
+retaining GPIO11 and handling a failed controller setup let both links
+probe. On the next RAM boot four CPUs started, fb0 registered 720 + 720
+by 2560 at 1.225 s, PID 1 ran at 1.784 s and restart began at 3.787 s.
+
+Read-only sysfs reported a 1440×5120 virtual buffer at 32 bpp. The BOE
+definition selects 72 Hz but dynamic refresh was unreadable. No pixels
+were written and physical scanout remains unverified. This test had
+no Android, Bluetooth, KGSL, storage, charging, USB or tracking stack.
+Audio pinctrl and flash LED probes still failed.
+
+### Earlier offline build
 
 The first link ended at 0x82082000 including BSS. Moving WLAN to a
 matching, signed 4.4 module brought that down to 0x81d88000 assuming the
 observed 0x80080000 start. The actual placement of the bootloader's
-device tree remains unmeasured. The new gzip plus two DTBs measured
+device tree remains unmeasured. The original gzip plus two DTBs measured
 10,897,510 bytes on the test build. The RAM diagnostic measured
 10,907,648 bytes. Its ARM64 PID 1 passed five emulated paths with
-mocked syscalls. The diagnostic disables storage, charging, USB, panel
+mocked syscalls. That isolated diagnostic disables storage, charging, USB, panel
 and sensor devices. It cannot demonstrate those drivers working.
 
 A separate source replay matched all 47 edited or imported files,
-the Kbuild configuration and both DTBs. Compared with the 3.18 boards,
+the Kbuild configuration and both DTBs before the display fix. Compared with the 3.18 boards,
 the selected hardware checks covered 91 nodes and 987 properties for
 CNC and 97 nodes and 1,034 properties for EVT. The live EVT FDT also
-passed. Both use UFS. The 2 MiB Oculus ION pool has no obvious private
+passed. The corrected EVT check compares 1,033 properties and verifies
+the deliberate MPP5 omission. Both use UFS. The 2 MiB Oculus ION pool has no obvious private
 CMA area on this Go. See the source notes before changing its size.
 
 ### Stock tracking baseline
