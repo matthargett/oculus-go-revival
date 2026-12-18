@@ -136,7 +136,7 @@ def build(out, cc, backup, dest, framebuffer=False, lab=None):
     kernel = (boot / "Image.gz").read_bytes() + b"".join(trees)
     ramdisk = initrd(out, cc, framebuffer) if lab is None else lab.ramdisk(out, cc)
     require(len(kernel) < 0xff8000, "kernel outside probe limits")
-    if lab is not None and lab.args.native:
+    if lab is not None and (lab.args.native or lab.args.adsp):
         from native_lab import check_span
         check_span(trees, len(ramdisk))
     else:
