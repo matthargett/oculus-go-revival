@@ -47,6 +47,8 @@ file /init init 0755 0 0
 file /lab lab 0755 0 0
 """
             files = {}
+            if self.args.android_abi:
+                cmd.append("-DLAB_ANDROID")
             if self.args.venus:
                 cmd.append("-DLAB_VENUS")
                 if self.args.decode_frame:
@@ -137,6 +139,7 @@ if __name__ == "__main__":
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, choices=range(0, 16), default=1,
                      help="extra seconds per refresh rate")
+    cli.add_argument("--android-abi", action="store_true", help="test Binder, shared memory and a BPF array")
     cli.add_argument("--decode-frame", action="store_true", help="verify HEVC and AVC NV12 frames")
     cli.add_argument("--venus", type=Path, help="private directory with Go Venus firmware")
     cli.add_argument("--native", type=Path, help="private standalone ARM64 bionic test directory")
@@ -149,6 +152,8 @@ if __name__ == "__main__":
     cli.add_argument("--bt-host", type=Path, help="original Go adapter address, six private HCI bytes")
     cli.add_argument("--pair", type=Path, help="pinned DualSense address, six private HCI bytes")
     args = cli.parse_args()
+    require(not args.android_abi or (args.no_display and not any((args.kgsl, args.venus, args.imu, args.bt))),
+            "--android-abi requires --no-display with no other workers")
     require(not args.decode_frame or args.venus, "--decode-frame requires --venus")
     require(not args.venus or (args.no_display and not args.kgsl and not args.imu and not args.bt),
             "--venus requires --no-display with no other workers")
@@ -160,7 +165,8 @@ if __name__ == "__main__":
             "--pair needs --bt, --bt-host, --fast and --no-display with no other probes")
     require(not args.bt_host or args.bt, "adapter needs bt")
     require(not args.fast or args.bt, "fast needs bt")
-    require(not args.no_display or args.kgsl or args.imu or args.bt or args.venus, "no active test")
+    require(not args.no_display or args.kgsl or args.imu or args.bt or args.venus or args.android_abi,
+            "no active test")
     # RAM disks can contain adapter and peer identities and private firmware.
     os.umask(0o077)
     build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, not args.no_display, Lab(args))
