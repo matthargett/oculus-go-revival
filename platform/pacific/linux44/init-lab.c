@@ -44,6 +44,17 @@ void report(const char *fmt, ...)
 
 #ifdef LAB_BT
 #include "probe-bt.h"
+#ifdef PACIFIC_HID
+static void probe_peer(void)
+{
+    uint8_t peer[7];
+    if (bt_file("/bt-peer",peer,sizeof peer)!=6 || !bt_have_local() || !memcmp(peer,bt_local,6)) {
+        report("invalid pinned peer");
+        return;
+    }
+    probe_bt_pair(peer);
+}
+#endif
 #endif
 
 static void bounded(void (*fn)(void), int seconds)
@@ -80,7 +91,9 @@ int main(void)
 #ifdef LAB_IMU
     bounded(probe_imu,6);
 #endif
-#ifdef LAB_BT
+#ifdef PACIFIC_HID
+    bounded(probe_peer,85);
+#elif defined(LAB_BT)
     bounded(probe_bt,25);
 #endif
     return 0;

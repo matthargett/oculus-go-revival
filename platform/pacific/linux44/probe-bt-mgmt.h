@@ -24,6 +24,7 @@ struct bt_mgmt {
     const uint8_t *peer;
     unsigned settings;
     int seen, incompatible, scanning, key;
+    unsigned reports, pads, reverse;
 };
 
 static int bt_valid_address(const uint8_t *addr)
@@ -76,6 +77,27 @@ static int bt_mgmt_candidate(const uint8_t *p, unsigned n)
     return 1;
 }
 
+// Diagnostic counts only. Never select a different device on the basis of
+// a gamepad class, controller name or reversed address.
+static void bt_mgmt_count(struct bt_mgmt *m, const uint8_t *p, unsigned n)
+{
+    if (!m->peer || n<14 || p[6] || bt_le16(p+12)!=n-14) return;
+    m->reports++;
+    unsigned diff=0;
+    for (unsigned i=0; i<6; i++) diff|=p[i]^m->peer[5-i];
+    if (!diff) m->reverse++;
+    for (unsigned pos=14; pos<n;) {
+        unsigned len=p[pos++];
+        if (!len || len>n-pos) break;
+        if (p[pos]==0x0d && len==4 && (p[pos+2]&31)==5 &&
+            ((p[pos+1]&60)==8 || (p[pos+1]&60)==4)) {
+            m->pads++;
+            break;
+        }
+        pos+=len;
+    }
+}
+
 // Positive means the requested event or command completed. Non-target
 // devices never receive a command. Event payloads never go into the log.
 static int bt_mgmt_event(struct bt_mgmt *m, unsigned ev, const uint8_t *p,
@@ -103,6 +125,7 @@ static int bt_mgmt_event(struct bt_mgmt *m, unsigned ev, const uint8_t *p,
         return 1;
     }
     if (ev==GO_ME_DISCOVERING && n==2 && p[0]==1) m->scanning=!!p[1];
+    if (ev==GO_ME_FOUND && m->scanning) bt_mgmt_count(m,p,n);
     if (ev==GO_ME_FOUND && target && m->scanning) {
         if (bt_mgmt_candidate(p,n)) m->seen=1;
         else m->incompatible=1;
@@ -180,7 +203,8 @@ static int bt_mgmt_discover(struct bt_mgmt *m)
         }
         if (rc<0 && rc!=-ETIMEDOUT) return rc;
     }
-    report("bt Classic scans=%d pinned=%d mismatch=%d",runs,m->seen,m->incompatible);
+    report("bt Classic scans=%d reports=%u gamepad=%u reversed=%u pinned=%d mismatch=%d",
+           runs,m->reports,m->pads,m->reverse,m->seen,m->incompatible);
     return m->seen && !m->incompatible ? 0 : -ENODEV;
 }
 
@@ -248,10 +272,14 @@ static int bt_linux_handoff(int uart, const uint8_t *peer)
 done:
     if (powered) {
         int off=bt_mgmt_issue(&m,GO_MC_POWER,0);
+        report("bt Linux HCI power-down rc=%d",off);
         if (!rc) rc=off;
     }
-    if (attached && ioctl(uart,TIOCSETD,&normal)<0 && !rc) rc=-errno;
+    if (attached) {
+        int detach=ioctl(uart,TIOCSETD,&normal)<0 ? -errno : 0;
+        report("bt Linux H4 detach rc=%d",detach);
+        if (!rc) rc=detach;
+    }
     close(m.fd);
-    report("bt Linux H4 detach rc=%d",rc);
     return rc;
 }
