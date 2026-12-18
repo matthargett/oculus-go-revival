@@ -140,3 +140,5 @@ observed transport quirks and host fixtures. Test HCI teardown with
 
 For a timed DualSense test see [HID-RAM.md](HID-RAM.md). Only that
 separate, address-pinned mode attempts a Bluetooth connection.
+
+For a headless Bionic worker after the KGSL check, see [NATIVE.md](NATIVE.md).
