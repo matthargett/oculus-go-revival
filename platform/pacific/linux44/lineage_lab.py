@@ -141,6 +141,7 @@ class Lineage:
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
+                                f"-DTEST_SOFTWARE_AUDIO={int(self.args.software_audio)}",
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
                                 HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
                 spec.append("dir /framework-ld 0755 0 0")
@@ -173,6 +174,8 @@ class Lineage:
                             "137200711c2660cd0dd317420242d7b0e4ebd2d80aeb3e852e33a7a71f64f1dc",
                             "unexpected lab volume service")
                     add("framework-ld/ram-vold", ram_vold, 0o755)
+                if self.args.software_audio:
+                    ld = b"dir.sound32 = /odm/bin/hw\n" + ld + b"\n" + (HERE/"sound-ld.config.txt").read_bytes()
                 add("framework-ld/ld.config.txt", ld, 0o444)
                 add("system/bin/fwlab", (root/"fwlab").read_bytes(), 0o755)
             if self.args.kgsl:
@@ -230,7 +233,9 @@ if __name__ == "__main__":
     cli.add_argument("--zygote", action="store_true")
     cli.add_argument("--suspend-service",type=Path)
     cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
+    cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     args = cli.parse_args()
+    require(not args.software_audio or args.ram_vold, "software audio requires --ram-vold")
     require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
     require(not args.health or args.composer, "health test requires composer")
     require(not args.composer or args.zygote, "composer requires Zygote")
