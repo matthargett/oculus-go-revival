@@ -326,7 +326,7 @@ or world anchors.
 The [kernel port](../platform/pacific/linux44/) builds an ARM64
 Image.gz-dtb from the LineageOS 21 Marlin tree and the original Oculus
 sources. The [RAM diagnostic](../platform/pacific/linux44/PROBE.md)
-reached a static ARM64 init on an EVT headset. All four temporary tests
+reached a static ARM64 init on an EVT headset. The first four temporary tests
 left both 64 MiB boot partitions byte-identical by SHA-256. Android
 7.1.1 returned on slot B with Linux 3.18.31.
 
@@ -342,9 +342,75 @@ by 2560 at 1.225 s, PID 1 ran at 1.784 s and restart began at 3.787 s.
 
 Read-only sysfs reported a 1440×5120 virtual buffer at 32 bpp. The BOE
 definition selects 72 Hz but dynamic refresh was unreadable. No pixels
-were written and physical scanout remains unverified. This test had
+were written in that initial test. That boot had
 no Android, Bluetooth, KGSL, storage, charging, USB or tracking stack.
 Audio pinctrl and flash LED probes still failed.
+
+### Active RAM diagnostics on an EVT
+
+We checked both 64 MiB boot partitions by SHA-256 before and after
+each of 18 further temporary boots. All matched. The last run ended in
+Android 7.1.1 on slot B with Linux 3.18.31 and non-root ADB. The
+[active lab](../platform/pacific/linux44/LAB.md) runs one bounded worker
+at a time under an ARM64 init. The sensors stream together. The tests
+do not measure contention under an Android compositor.
+
+#### Stereo and strobe
+
+The first display runs got regular vsync even when left-only brightness
+commands timed out. LK left synchronized command DMA enabled. Restoring
+the 3.18 host configuration at LINK_READY let the left DSI host send DCS
+on its own. Both eyes span both links, with logical left at raw rows
+0–1279. The Go's 63.50 mm lens spacing places the reticles about 32
+pixels outward from their half-panel centers. We checked both the local
+calibration mesh and factory fallback on the host and used the local
+RGB mesh on the Go.
+
+| Requested | Measured | Min–max interval | Outside ±5% | Trace pulse start / width registers |
+| --- | ---: | ---: | ---: | ---: |
+| 60 Hz | 59.943 Hz | 16,679–16,685 µs | 0/90 | 602 / 49 |
+| 72 Hz | 71.923 Hz | 13,900–13,906 µs | 0/90 | 502 / 41 |
+
+Each mode alternated pages, changed four eye/link regions independently
+and restored the original signatures. All twelve pairs of DSI signatures
+matched across the traced and untraced runs. The trace showed a 16-byte
+command transfer at each change and after switching off. The width
+register counts groups of four rows. This confirms command delivery
+to the display interface. Optical alignment, persistence and motion-to-photon latency
+still need a wearer and instrumentation.
+
+#### Adreno and sensor streams
+
+KGSL reported chip 05030004, 1 MiB GMEM, a 48-bit GPU address space
+and PM4/PFP 5ff066/5ff08a. A fixed command in a normal allocation
+retired as timestamp 1 and wrote 0x53005300 to its own page. The
+command bytes and guards were intact. GPMU still reports unknown
+header ID 6 and the bus monitor reports a transition warning. Shader
+rendering and the Android Vulkan driver on 4.4 remain untested.
+
+The 4.4 regulator path needed the fixed PM8994 LVS2 description for
+SPI. The final 1.5-second run returned no bad samples. Times below are
+microseconds from interrupt timestamp to the reader. The stock test
+below differs in duration, workload and reader arrangement.
+
+| Sensor | Samples | Median interval | Median to reader | p95 | p99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| BMI055 gyro | 1,502 | 999.2 | 94.7 | 143.2 | 159.1 | 222.1 |
+| BMI055 accelerometer | 1,494 | 1,004.2 | 91.4 | 128.2 | 154.1 | 178.2 |
+| LIS2MDL | 150 | 10,022.2 | 445.3 | 466.1 | 481.5 | 486.5 |
+
+#### Bluetooth
+
+The Rome UART accepted patch 0164 and volatile settings. At 3 Mbaud
+the final 86-byte patch transfer yielded a single extra 0x80 byte.
+The parser tolerates that byte only on this specific handoff and still
+requires the expected acknowledgement. Linux H4 powered Classic and
+SSP. An early test faulted during double unregistration. The fixed
+driver powered down and detached cleanly in subsequent tests. Three
+inquiries in 30 seconds found no matching pad. The
+[DualSense test](../platform/pacific/linux44/HID-RAM.md) has host
+coverage for controls, sensor reports, touch, light and rumble.
+A live controller remains necessary.
 
 ### Earlier offline build
 
@@ -382,6 +448,6 @@ did not prevent the three ARM64 probes from completing.
 
 The same compiler and 4.4 headers produced identical instructions for
 the original and ported 44-byte primary IRQ handlers. Actual cache
-misses, IRQ timing and display latency on 4.4 remain unmeasured. Restore
+misses and optical latency on 4.4 remain unmeasured. Restore
 and verify battery history, firmware and USB configfs setup before
 trying a full system. The board port alone cannot run Android 10 or 14.
