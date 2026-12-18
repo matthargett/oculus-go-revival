@@ -170,7 +170,7 @@ class Lineage:
                 if self.args.ram_vold:
                     ram_vold = self.args.ram_vold.read_bytes()
                     require(hashlib.sha256(ram_vold).hexdigest() ==
-                            "137200711c2660cd0dd317420242d7b0e4ebd2d80aeb3e852e33a7a71f64f1dc",
+                            "999e77af15b79adeb944cd769d67e9154f4353a1ed5447b9cf6cd679fbcbecb1",
                             "unexpected lab volume service")
                     add("framework-ld/ram-vold", ram_vold, 0o755)
                 add("framework-ld/ld.config.txt", ld, 0o444)

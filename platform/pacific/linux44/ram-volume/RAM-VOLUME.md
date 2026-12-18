@@ -37,3 +37,15 @@ the framework has completed user startup.
 The host simulation replaces transport and filesystem stat results in
 memory. The device test covers Binder traffic through the observed
 requests. Other callbacks and lifecycle transitions need live testing.
+
+## Credential initialization on unencrypted RAM
+
+After phase 600 LockSettingsService asks vold to associate the first
+synthetic password with credential-encrypted storage. The initial lab
+service returned EOPNOTSUPP for transaction 44 and system_server exited.
+The lab now follows the unencrypted branch in
+[LineageOS 21 FsCrypt.cpp](https://github.com/LineageOS/android_system_vold/blob/lineage-21.0/FsCrypt.cpp#L716-L718).
+The operation has no work on this single-user tmpfs. The service checks
+user zero, the property, filesystem and directory layout. It does not
+read or log the trailing secret. Other users and encrypted or non-tmpfs
+storage are rejected. This never implements encryption for persistent data.
