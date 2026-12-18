@@ -8,7 +8,13 @@ export USE_VK=${USE_VK:-1}
 export USE_IMU=${USE_IMU:-0}
 case "$USE_IMU" in 0|1) ;; *) echo 'USE_IMU must be 0 or 1' >&2; exit 2;; esac
 python3 -B prepare.py
-files=(adapter.cpp display.cpp)
+prefix=
+case ${XR_PERF:-0} in
+    0) ;;
+    1) python3 -B timing/runtime.py; prefix=build/profile/ ;;
+    *) echo 'XR_PERF must be 0 or 1' >&2; exit 2 ;;
+esac
+files=("${prefix}adapter.cpp" "${prefix}display.cpp")
 variant=check
 manifest=AndroidManifest.xml
 if [[ $USE_IMU = 1 ]]; then
@@ -18,7 +24,7 @@ if [[ $USE_IMU = 1 ]]; then
     sed -e 's/versionCode="15"/versionCode="16"/' -e 's/display prototype/BMI055 diagnostic/' \
         AndroidManifest.xml > "$manifest"
 fi
-if [[ $USE_VK = 1 ]]; then files+=(-DGFX_VK wsi.cpp -lvulkan); fi
+if [[ $USE_VK = 1 ]]; then files+=(-DGFX_VK "${prefix}wsi.cpp" -lvulkan); fi
 lib=build/lib/arm64-v8a/libpacificxr.so
 "$TOOL/aarch64-linux-android34-clang++" -std=c++17 -O2 -mcpu=kryo -fPIC -shared -nostdlib++ -fno-exceptions -fno-rtti \
   -fvisibility=hidden -I. -I"$HYPERXR/src" -I"$HYPERXR/include" \

@@ -5,7 +5,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 original=pacificxr14-check.apk
-if [[ ${USE_IMU:-0} == 1 ]]; then original=pacificxr14-imu.apk; fi
+manifest=AndroidManifest.xml
+if [[ ${USE_IMU:-0} == 1 ]]; then original=pacificxr14-imu.apk; manifest=build/AndroidManifest.xml; fi
 out=${original%.apk}-default.apk
 ks=${RUNTIME_KEY:-"$REPO/openxr/runtime/build/debug.keystore"}
 if [[ ! -f "$ks" ]];then ks="$PWD/prism14-local.keystore";fi
@@ -19,7 +20,7 @@ unzip -q "$original" "$so" -d "$tmp"
 cmp "build/$so" "$tmp/$so"
 sed '/<\/application>/i\
         <provider android:name=".DefaultRuntime" android:exported="true" android:authorities="org.khronos.openxr.system_runtime_broker"/>
-' AndroidManifest.xml > "$tmp/AndroidManifest.xml"
+' "$manifest" > "$tmp/AndroidManifest.xml"
 javac --release 8 -cp "$ANDROID_JAR" -d "$tmp" RuntimeService.java DefaultRuntime.java
 java -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 --min-api 34 --lib "$ANDROID_JAR" \
     --output "$tmp" "$tmp"/org/gorevival/openxr/*.class

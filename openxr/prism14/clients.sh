@@ -19,6 +19,12 @@ cp "$broker" broker.apk
 javac --release 8 -cp "$ANDROID_JAR" -d clients/classes PrismSurface.java
 java -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 --min-api 34 --lib "$ANDROID_JAR" --output clients clients/classes/org/gorevival/xr14/PrismSurface.class
 cd clients
+prefix=
+case ${XR_GPU:-0} in
+    0) ;;
+    1) python3 -B ../timing/clients.py; prefix=profile/ ;;
+    *) echo 'XR_GPU must be 0 or 1' >&2; exit 2 ;;
+esac
 python3 -B - <<'PY'
 from pathlib import Path
 p=Path('prism.cpp')
@@ -60,11 +66,11 @@ PY
     opts=(-nostdlib++ -std=c++17)
     files=(classes.dex lib/arm64-v8a/libopenxr_loader.so lib/arm64-v8a/libprism.so)
     case "$name" in
-      gles) backend=(gles.cpp -lEGL -lGLESv3);;
-      vulkan) backend=(-DPRISM_VK vulkan.cpp -lvulkan);;
+      gles) backend=("${prefix}gles.cpp" -lEGL -lGLESv3);;
+      vulkan) backend=(-DPRISM_VK "${prefix}vulkan.cpp" -lvulkan);;
       dawn)
          opts=(-std=c++20 -static-libstdc++ -ffunction-sections -fdata-sections -Wl,--gc-sections,--exclude-libs,ALL -I"$d/dawn-headers/include")
-         backend=(renderer.cpp "$d"/arm64-v8a/libwebgpu_dawn.a -lEGL -lGLESv3 -lz)
+         backend=("${prefix}renderer.cpp" "$d"/arm64-v8a/libwebgpu_dawn.a -lEGL -lGLESv3 -lz)
          mkdir -p "$name/assets/licenses"
          cp "$d/dawn-license.txt" "$name/assets/licenses/"
          files+=(assets/licenses/dawn-license.txt);;
