@@ -18,6 +18,13 @@ fake=r'''
 #include <stdbool.h>
 #include <stdlib.h>
 #include <sys/types.h>
+#define PROP_VALUE_MAX 92
+static const char *crypto="";
+static int __system_property_get(const char *name,char *result) {
+    assert(!strcmp(name,"ro.crypto.state"));
+    strcpy(result,crypto);
+    return strlen(result);
+}
 #define LOG(...) do {} while (0)
 typedef int binder_status_t,AIBinder,AIBinder_Class,AStatus;
 typedef unsigned transaction_code_t;
@@ -81,6 +88,13 @@ static int call(int op,AParcel p) {
 int main(void) {
     ram=1;
     assert(DO(monitor)==0);
+    assert(DO(setUserKeyProtection,0)==0);
+    crypto="unencrypted";
+    assert(DO(setUserKeyProtection,0)==0);
+    assert(DO(setUserKeyProtection,1)==EOPNOTSUPP);
+    crypto="encrypted";
+    assert(DO(setUserKeyProtection,0)==EOPNOTSUPP);
+    crypto="";
     assert(DO(getUnlockedUsers)==0 && out.n==3 && out.fields[1]==1 && out.fields[2]==0);
     assert(DO(getStorageSize)==0 && out.fields[1]==268435456);
     assert(DO(needsCheckpoint)==0 && !out.fields[1]);
@@ -98,6 +112,7 @@ int main(void) {
     assert(DO(monitor)==ENODEV && DO(prepareUserStorage,-1,0,0,2)==ENODEV);
     wrong=0;fs_type=2;
     assert(DO(monitor)==ENODEV && DO(getStorageSize)==ENODEV);
+    assert(DO(setUserKeyProtection,0)==EOPNOTSUPP);
     fs_type=1;
     assert(DO(mount)==EOPNOTSUPP && DO(partition)==EOPNOTSUPP && DO(bindMount)==EOPNOTSUPP);
     assert(DO(restoreCheckpoint)==EOPNOTSUPP && DO(commitChanges)==EOPNOTSUPP);
