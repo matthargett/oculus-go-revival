@@ -55,6 +55,13 @@ def isolated(data, dtc, framebuffer=False, lab=None):
             node["status"] = b"disabled\0"
             changes.append('&{' + path + '} { status = "disabled"; };\n')
     require(REQUIRED <= found, f"missing nodes {REQUIRED - found}")
+    if getattr(lab, "pacific_usb", False):
+        # The charger stays isolated. Removing extcon altogether would
+        # request host mode on this driver. Keep a vacant connector.
+        path = "/soc/ssusb@6a00000"
+        require(len(nodes[path]["extcon"]) == 4, "unexpected Pacific extcon")
+        nodes[path]["extcon"] = bytes(4)
+        changes.append('&{' + path + '} { extcon = <0>; };\n')
     for binding, count in (("qcom,pshold", 1), ("qcom,qpnp-power-on", 2),
                            ("qcom,msm-imem-restart_reason", 1), ("ramoops", 1)):
         active = [n for n in nodes.values() if binding.encode() in n.get("compatible", b"").split(b"\0")
@@ -100,11 +107,11 @@ def padded(data):
     return data + bytes(-len(data) % PAGE)
 
 
-def package(kernel, ramdisk, os_version):
+def package(kernel, ramdisk, os_version, cmd=CMD):
     k, r, s, t = GEOMETRY
     hdr = struct.pack("<8s10I", b"ANDROID!", len(kernel), k, len(ramdisk), r, 0, s,
                       t, PAGE, 0, os_version)
-    hdr += bytes(16) + CMD.ljust(512, b"\0")
+    hdr += bytes(16) + cmd.ljust(512, b"\0")
     ident = sha1()
     for block in (kernel, ramdisk, b""):
         ident.update(block)
@@ -136,12 +143,12 @@ def build(out, cc, backup, dest, framebuffer=False, lab=None):
     kernel = (boot / "Image.gz").read_bytes() + b"".join(trees)
     ramdisk = initrd(out, cc, framebuffer) if lab is None else lab.ramdisk(out, cc)
     require(len(kernel) < 0xff8000, "kernel outside probe limits")
-    if lab is not None and (lab.args.native or lab.args.adsp):
+    if lab is not None and (getattr(lab, "pacific_usb", False) or lab.args.native or lab.args.adsp):
         from native_lab import check_span
         check_span(trees, len(ramdisk))
     else:
         require(len(ramdisk) < (65536 if lab is None else 1024 * 1024), "payload outside probe limits")
-    image = package(kernel, ramdisk, fields[10])
+    image = package(kernel, ramdisk, fields[10], getattr(lab, "cmdline", CMD))
     with dest.open("xb") as stream:
         stream.write(image)
     print(f"Unsigned diagnostic {len(image)} bytes, physical kernel end {0x80000000+offset+size:#x}")

@@ -109,8 +109,24 @@ __attribute__((noreturn)) void _start(void)
 	log_line(fd, ok ? "<4>pacific-probe: PID1 4.4.302-pacific aarch64 OK\n"
 			: "<3>pacific-probe: unexpected kernel or PID\n");
 	pause_two_seconds();
-#ifdef LAB_SECONDS
-	if (ok) launch(fd);
+#ifdef LINEAGE_SECONDS
+    if (ok) {
+        // Keep an independent deadline even if Android fails to bring up
+        // properties, logd, service manager or USB. No storage is active.
+        long child = call(__NR_clone, 17, 0, 0, 0);
+        if (!child) {
+            for (int i = 0; i < LINEAGE_SECONDS/2; i++) pause_two_seconds();
+            log_line(fd, "<4>pacific-lineage: return to Android\n");
+        } else if (child > 0) {
+            static char *const args[] = {"/init", 0};
+            static char *const env[] = {"PATH=/system/bin", "ANDROID_ROOT=/system", 0};
+            log_line(fd, "<4>pacific-lineage: starting Android init\n");
+            if (fd >= 0) call(__NR_close, fd, 0, 0, 0);
+            call(__NR_execve, (long)args[0], (long)args, (long)env, 0);
+        }
+    }
+#elif defined(LAB_SECONDS)
+    if (ok) launch(fd);
 #elif CHECK_FB
 	// Read sysfs only. No device node is opened and panel state is not set.
 	if (ok && !call(__NR_mount, (long)"sysfs", (long)"/sys",
