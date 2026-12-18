@@ -80,6 +80,9 @@ static void trusted_classpath(void) {
 #include "mediasvc.h"
 #endif
 #endif
+#if TEST_ACTIVITIES
+#include "framework-mirrors.h"
+#endif
 static void launch_zygote(void) {
     android_env();
     check(!mount("tmpfs","/mnt","tmpfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,"mode=0755,size=8m"));
@@ -107,7 +110,11 @@ static void launch_zygote(void) {
     private_dir("/data/misc_ce/0/apexdata",0755,0,0);
     private_dir("/data/misc_de/0/apexdata/com.android.permission",0770,1000,1000);
     private_dir("/data/misc_ce/0/apexdata/com.android.permission",0770,1000,1000);
+#if TEST_ACTIVITIES
+    app_mirrors();
+#else
     check(!symlink("/data/user/0","/data/data"));
+#endif
     private_dir("/data/app",0771,1000,1000);
     private_dir("/data/system",0755,0,0);
     private_dir("/data/system/environ",0700,0,0);
