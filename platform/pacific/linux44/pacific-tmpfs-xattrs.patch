@@ -1,0 +1,70 @@
+--- a/mm/shmem.c
++++ b/mm/shmem.c
+@@ -132,0 +133,6 @@ shmem_mount
++
++/* Private mount state. Keep the public shmem_sb_info layout unchanged. */
++struct shmem_mount {
++	struct shmem_sb_info info;
++	bool android_xattrs;
++};
+@@ -2572 +2578,7 @@ shmem_xattr_validate
+-static int shmem_xattr_validate(const char *name)
++/*
++ * A private Android RAM /data needs small, named directory markers.
++ * Only opt-in tmpfs instances participate. Leave VFS, sticky-directory
++ * and security module permission checks in the usual xattr call paths.
++ */
++static int shmem_xattr_validate(struct super_block *sb, const char *name,
++				size_t value_size)
+@@ -2577,0 +2590 @@ shmem_xattr_validate
++	const struct shmem_mount *mount = sb->s_fs_info;
+@@ -2578,0 +2592,9 @@ shmem_xattr_validate
++
++	if (mount->android_xattrs &&
++	    (!strcmp(name, "user.serial") ||
++	     !strcmp(name, "user.default") ||
++	     !strcmp(name, "user.inode_cache") ||
++	     !strcmp(name, "user.inode_code_cache") ||
++	     !strcmp(name, "user.cache_group") ||
++	     !strcmp(name, "user.cache_tombstone")))
++		return value_size > 64 ? -E2BIG : 0;
+@@ -2605 +2627 @@ shmem_getxattr
+-	err = shmem_xattr_validate(name);
++	err = shmem_xattr_validate(dentry->d_sb, name, 0);
+@@ -2626 +2648 @@ shmem_setxattr
+-	err = shmem_xattr_validate(name);
++	err = shmem_xattr_validate(dentry->d_sb, name, size);
+@@ -2646 +2668 @@ shmem_removexattr
+-	err = shmem_xattr_validate(name);
++	err = shmem_xattr_validate(dentry->d_sb, name, 0);
+@@ -2756 +2778 @@ shmem_parse_options
+-			       bool remount)
++			       bool remount, bool *android_xattrs)
+@@ -2835,0 +2858,5 @@ shmem_parse_options
++		} else if (!strcmp(this_char, "android_xattrs")) {
++			if (!IS_ENABLED(CONFIG_TMPFS_XATTR) || remount ||
++			    !android_xattrs || strcmp(value, "1"))
++				goto bad_val;
++			*android_xattrs = true;
+@@ -2867 +2894 @@ shmem_remount_fs
+-	if (shmem_parse_options(data, &config, true))
++	if (shmem_parse_options(data, &config, true, NULL))
+@@ -2905,0 +2933,4 @@ shmem_show_options
++	const struct shmem_mount *mount = root->d_sb->s_fs_info;
++
++	if (mount->android_xattrs)
++		seq_puts(seq, ",android_xattrs=1");
+@@ -3009,0 +3041 @@ shmem_fill_super
++	struct shmem_mount *mount;
+@@ -3013 +3045 @@ shmem_fill_super
+-	sbinfo = kzalloc(max((int)sizeof(struct shmem_sb_info),
++	mount = kzalloc(max((int)sizeof(*mount),
+@@ -3015 +3047 @@ shmem_fill_super
+-	if (!sbinfo)
++	if (!mount)
+@@ -3016,0 +3049 @@ shmem_fill_super
++	sbinfo = &mount->info;
+@@ -3032 +3065,2 @@ shmem_fill_super
+-		if (shmem_parse_options(data, sbinfo, false)) {
++		if (shmem_parse_options(data, sbinfo, false,
++					&mount->android_xattrs)) {
