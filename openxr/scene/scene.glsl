@@ -52,11 +52,21 @@ void prismHit(vec3 ro, vec3 rd, vec3 pos, mat2 turn, float size, inout vec4 hit,
     }
 }
 
-vec3 tile(vec3 p, float fade) {
+// Integral of an alternating +/-1 tile row. Subtract the endpoints
+// of the ray footprint to filter across any number of cells at grazing angles.
+vec2 tileIntegral(vec2 s) {
+    return 1.-abs(2.*fract(.5*s)-1.);
+}
+vec3 tile(vec3 p, float fade, vec2 span) {
     vec2 s = p.xz*1.45;
-    float v = mod(floor(s.x)+floor(s.y),2.);
-    vec2 g = abs(fract(s)-.5);
-    float grout = 1.-smoothstep(.482,.50,max(g.x,g.y));
+    vec2 radius = .5*span;
+    vec2 rows = (tileIntegral(s+radius)-tileIntegral(s-radius))/span;
+    float v = .5-.5*rows.x*rows.y;
+    // Integrate the thin dark seams too, fading to their mean coverage.
+    vec2 edge = .5-abs(fract(s)-.5);
+    vec2 line = clamp((radius+.009-edge)/span,0.,1.)-clamp((radius-.009-edge)/span,0.,1.);
+    line = mix(line,vec2(.018),smoothstep(vec2(.3),vec2(1.),span));
+    float grout = (1.-line.x)*(1.-line.y);
     float check = mix(.48, mix(.08,.92,v)*(.55+.45*grout), fade);
     return mix(vec3(.003,.014,.048),vec3(.42,.52,.58),check);
 }
@@ -194,8 +204,16 @@ vec3 beam(vec3 l, vec3 ro, vec3 rd, vec3 r, float endT,
 
 vec4 shade(vec2 uv, int view) {
     vec2 q = 2.0*uv-1.0;
-    q *= opts.y+(1.-opts.y)*abs(q);
     vec4 t = tanEye[view];
+    // Center on this eye's forward ray before rotating into tracking space.
+    // The plateau is 1:1. A quadratic shoulder reaches the unit boundary.
+    if (opts.x<1.) {
+        vec2 c = -(t.xz+t.yw)/(t.yw-t.xz);
+        vec2 d = q-c;
+        vec2 side = 1.-sign(d)*c;
+        vec2 x = max(abs(d)-opts.z*side,vec2(0.))/(1.-opts.z);
+        q = c+opts.xy*d+sign(d)*(1.-opts.xy)*x*x/side;
+    }
     vec2 slope = mix(t.xz,t.yw,q*.5+.5);
     vec3 ro = eye[view].xyz;
     vec3 rd = normalize(rotate(rot[view],vec3(slope,-1)));
@@ -238,6 +256,9 @@ vec4 shade(vec2 uv, int view) {
         normal = other.xyz;
         material = mat;
     }
+    // Evaluate derivatives after ray paths reconverge and before material
+    // branches, for both a directly visible floor and its mirror image.
+    vec2 span = max(vec2(.0001),1.45*fwidth(surface.xz));
     float endT = min(hit.w,5.5);
     vec3 key = beam(sun,ro,rd,r,endT,surface,normal,material,c0,c1,c2,c3,o0,o1,o2,a,b);
     vec3 fill = beam(blue,ro,rd,r,endT,surface,normal,material,c0,c1,c2,c3,o0,o1,o2,a,b);
@@ -250,11 +271,11 @@ vec4 shade(vec2 uv, int view) {
     } else if (id==0.) {
         float fade=1.-smoothstep(7.,24.,hit.w);
         float occlusion=1.-.17/(.24+dot(p-c0,p-c0))-.155/(.23+dot(p-c1,p-c1));
-        col=tile(p,fade)*radiance*max(.26,occlusion);
+        col=tile(p,fade,span)*radiance*max(.26,occlusion);
         col=mix(env,col+.29*rim*env,fade);
     } else if (id==1.) {
         vec3 refl=env;
-        if (r.y<-.01) refl=mix(env,tile(surface,1.)*radiance,smoothstep(.05,.22,-r.y));
+        if (r.y<-.01) refl=mix(env,tile(surface,1.,span)*radiance,smoothstep(.05,.22,-r.y));
         if (material==2.) refl=jade*radiance;
         float bevel=max(0.,1.-abs(n.y));
         col=mix(vec3(1.,.62,.28),vec3(1.,.95,.84),.29+rim*.61)

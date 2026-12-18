@@ -77,11 +77,19 @@ fn prismHit(ro:vec3f,rd:vec3f,pos:vec3f,turn:mat2x2f,size:f32,hit:Hit) -> Hit {
     }
     return hit;
 }
-fn tile(p:vec3f,fade:f32) -> vec3f {
+// Box-filter the checker and its seams across the projected ray footprint.
+fn tileIntegral(s:vec2f) -> vec2f {
+    return 1.-abs(2.*fract(.5*s)-1.);
+}
+fn tile(p:vec3f,fade:f32,span:vec2f) -> vec3f {
     let s=p.xz*1.45;
-    let v=2.*fract(.5*(floor(s.x)+floor(s.y)));
-    let g=abs(fract(s)-.5);
-    let grout=1.-smoothstep(.482,.50,max(g.x,g.y));
+    let radius=.5*span;
+    let rows=(tileIntegral(s+radius)-tileIntegral(s-radius))/span;
+    let v=.5-.5*rows.x*rows.y;
+    let edge=.5-abs(fract(s)-.5);
+    let line0=saturate((radius+.009-edge)/span)-saturate((radius-.009-edge)/span);
+    let line=mix(line0,vec2f(.018),smoothstep(vec2f(.3),vec2f(1.),span));
+    let grout=(1.-line.x)*(1.-line.y);
     let check=mix(.48,mix(.08,.92,v)*(.55+.45*grout),fade);
     return mix(vec3f(.003,.014,.048),vec3f(.42,.52,.58),check);
 }
@@ -213,8 +221,14 @@ fn beam(l:vec3f, ro:vec3f, rd:vec3f, r:vec3f, endT:f32,
 
 @fragment fn shade(v:Vertex) -> @location(0) vec4f {
     var q=2.*v.uv-1.;
-    q*=u.opts.y+(1.-u.opts.y)*abs(q);
     let t=u.tanEye[v.eye];
+    if (u.opts.x<1.) {
+        let c= -(t.xz+t.yw)/(t.yw-t.xz);
+        let d=q-c;
+        let side=1.-sign(d)*c;
+        let x=max(abs(d)-u.opts.z*side,vec2f(0.))/(1.-u.opts.z);
+        q=c+u.opts.xy*d+sign(d)*(1.-u.opts.xy)*x*x/side;
+    }
     let slope=mix(t.xz,t.yw,q*.5+.5);
     let ro=u.eye[v.eye].xyz;
     let rd=normalize(rotate(u.rot[v.eye],vec3f(slope,-1)));
@@ -257,6 +271,7 @@ fn beam(l:vec3f, ro:vec3f, rd:vec3f, r:vec3f, endT:f32,
         normal = other.n;
         material=f32(other.id);
     }
+    let span=max(vec2f(.0001),1.45*fwidth(surface.xz));
     let endT:f32=min(hit.t,5.5);
     let key:vec3f=beam(sun,ro,rd,r,endT,surface,normal,material,c0,c1,c2,c3,o0,o1,o2,a,b);
     let fill:vec3f=beam(blue,ro,rd,r,endT,surface,normal,material,c0,c1,c2,c3,o0,o1,o2,a,b);
@@ -269,11 +284,11 @@ fn beam(l:vec3f, ro:vec3f, rd:vec3f, r:vec3f, endT:f32,
     } else if (id==0.) {
         let fade:f32=1.-smoothstep(7.,24.,hit.t);
         let occlusion:f32=1.-.17/(.24+dot(p-c0,p-c0))-.155/(.23+dot(p-c1,p-c1));
-        col=tile(p,fade)*radiance*max(.26,occlusion);
+        col=tile(p,fade,span)*radiance*max(.26,occlusion);
         col=mix(env,col+.29*rim*env,fade);
     } else if (id==1.) {
         var refl:vec3f=env;
-        if (r.y < -.01) { refl=mix(env,tile(surface,1.)*radiance,smoothstep(.05,.22,-r.y)); }
+        if (r.y < -.01) { refl=mix(env,tile(surface,1.,span)*radiance,smoothstep(.05,.22,-r.y)); }
         if (material==2.) { refl=jade*radiance; }
         let bevel:f32=max(0.,1.-abs(n.y));
         col=mix(vec3f(1.,.62,.28),vec3f(1.,.95,.84),.29+rim*.61)
@@ -299,9 +314,9 @@ fn beam(l:vec3f, ro:vec3f, rd:vec3f, r:vec3f, endT:f32,
 // locally flat surface their signed slopes cancel. At a concavity the
 // nearer horizon contributes radiance and hides some of the ambient sky.
 // Alpha encodes radial range in units of 10 m. RGB is display-compressed.
-fn horizon(at:vec2f, off:vec2f, radius:f32, depth:f32) -> vec4f {
-    let a:vec4f=textureSampleLevel(scene,linearFilter,at+off,i32(u.opts.w),0.);
-    let b:vec4f=textureSampleLevel(scene,linearFilter,at-off,i32(u.opts.w),0.);
+fn horizon(view:u32, at:vec2f, off:vec2f, radius:f32, depth:f32) -> vec4f {
+    let a:vec4f=textureSampleLevel(scene,linearFilter,at+off,i32(view),0.);
+    let b:vec4f=textureSampleLevel(scene,linearFilter,at-off,i32(view),0.);
     let rise:vec2f=depth-vec2f(a.a,b.a);
     let sine:vec2f=rise*inverseSqrt(rise*rise+vec2f(radius*radius));
     let range:vec2f=1.-smoothstep(vec2f(.035),vec2f(.155),abs(rise));
@@ -310,25 +325,47 @@ fn horizon(at:vec2f, off:vec2f, radius:f32, depth:f32) -> vec4f {
     return vec4f(a.rgb*a.rgb*w.x+b.rgb*b.rgb*w.y,w.x+w.y);
 }
 
-@fragment fn resolve(v:Vertex) -> @location(0) vec4f {
-    let uv=v.uv;
-    let d:vec2f=2.*uv-1.;
-    let a:f32=u.opts.y;
-    let derivative:vec2f=sqrt(a*a+4.*(1.-a)*abs(d));
-    let at:vec2f=.5+d/(a+derivative);
-    let p:vec4f=textureSample(scene,linearFilter,at,i32(u.opts.w));
-    // Skip the six scene reads for sky and distant tiles. Fade the
-    // effect out before the cut to avoid a visible ring on the floor.
+@fragment fn bounceAt(v:Vertex) -> @location(0) vec4f {
+    let at=v.uv;
+    let p:vec4f=textureSample(scene,linearFilter,at,i32(v.eye));
     if (p.a>=.68) { return vec4f(p.rgb,1.); }
+    var deriv=vec2f(1.);
+    if (u.opts.x<1.) {
+        let t=u.tanEye[v.eye];
+        let c= -(t.xz+t.yw)/(t.yw-t.xz);
+        let d=2.*at-1.-c;
+        let side=1.-sign(d)*c;
+        let x=max(abs(d)/side-u.opts.z,vec2f(0.));
+        deriv=u.opts.xy+2.*(1.-u.opts.xy)*x/((1.-u.opts.z)*(1.-u.opts.z));
+    }
     // Invert the local density derivative so equally distant samples
     // cover a consistent angle across the foveated image.
-    let stepUV:vec2f=1./derivative;
+    let stepUV:vec2f=1./deriv;
     let z:f32=max(.08,p.a);
-    var bounce:vec4f=horizon(at,stepUV*vec2f(.017,.003),.035*z,p.a)
-               +horizon(at,stepUV*vec2f(-.013,.028),.062*z,p.a)
-               +horizon(at,stepUV*vec2f(.034,.047),.116*z,p.a);
+    var bounce:vec4f=horizon(v.eye,at,stepUV*vec2f(.017,.003),.035*z,p.a)
+               +horizon(v.eye,at,stepUV*vec2f(-.013,.028),.062*z,p.a)
+               +horizon(v.eye,at,stepUV*vec2f(.034,.047),.116*z,p.a);
     bounce*=1.-smoothstep(.49,.68,p.a);
     let albedo:vec3f=p.rgb*p.rgb;
     let lit:vec3f=albedo*(1.-.105*bounce.a)+(.034+.36*albedo)*bounce.rgb;
     return vec4f(sqrt(lit),1.);
+}
+
+@fragment fn resolve(v:Vertex) -> @location(0) vec4f {
+    let uv=v.uv;
+    var at=uv;
+    var deriv=vec2f(1.);
+    if (u.opts.x<1.) {
+        let t=u.tanEye[v.eye];
+        let c= -(t.xz+t.yw)/(t.yw-t.xz);
+        let a=u.opts.xy;
+        let d=2.*uv-1.-c;
+        let side=1.-sign(d)*c;
+        let extra=max(abs(d)-a*u.opts.z*side,vec2f(0.));
+        let b=(1.-a)/(side*(1.-u.opts.z)*(1.-u.opts.z));
+        deriv=sqrt(a*a+4.*b*extra);
+        let mapped=(abs(d)-extra)/a+2.*extra/(a+deriv);
+        at=.5+.5*(c+sign(d)*mapped);
+    }
+    return textureSample(scene,linearFilter,at,i32(v.eye));
 }

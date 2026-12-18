@@ -39,8 +39,9 @@ adb install -r openxr/scene/build/prism-pixel.apk
 
 Use `openxr/scene/build.sh gles` to build only GLES without the private
 libraries. Use `pixel` to build Vulkan only. The offline test expects both
-APKs. It checks SPIR-V multiview declarations and push constant offsets,
-the density map's center, monotonicity and inverse, and APK library sets.
+APKs and a host C++17 compiler (`CXX` or `c++`). It checks the actual
+extent parser, SPIR-V multiview declarations and push constant offsets,
+eye-local map and inverse, checker coverage and APK library sets.
 
 ## Compare on the headset
 
@@ -52,7 +53,10 @@ pkg=org.gorevival.prism.gles
 # For Pixel Vulkan use pkg=org.gorevival.prism
 adb shell am force-stop "$pkg"
 adb shell setprop debug.go.hz 60
-adb shell setprop debug.go.ffr 1
+adb shell setprop debug.go.eye 1024
+adb shell 'setprop debug.go.eye_height ""'
+adb shell setprop debug.go.ffr 384
+adb shell setprop debug.go.center 10
 adb shell am start -W -n "$pkg/android.app.NativeActivity"
 adb logcat -s Prism:I PacificXR:I GoPace:I VrApi:I
 ```
@@ -74,6 +78,9 @@ process ID to distinguish resume from a new launch.
 Restore any original debug values. If initially unset, clear them with
 
 ```sh
+adb shell 'setprop debug.go.eye ""'
+adb shell 'setprop debug.go.eye_height ""'
+adb shell 'setprop debug.go.center ""'
 adb shell 'setprop debug.go.ffr ""'
 adb shell 'setprop debug.go.hz ""'
 ```
@@ -100,7 +107,7 @@ adb shell 'setprop debug.go.hz ""'
   or 5.5 m. Rounded caster proxies, overlapping chord lengths and a single
   scattering term keep this fast. Spheres cast surface shadows only.
   Reflected rays reuse direct lighting and skip a second fog integral.
-* [resolve.glsl](resolve.glsl) gathers a single screen-space diffuse bounce
+* [bounce.glsl](bounce.glsl) gathers a single screen-space diffuse bounce
   using six samples on three axes. Estimate the horizon from opposing
   radial depth slopes to suppress flat surfaces. Use the nearer emitter's
   color and reduce ambient light in concavities. Sample the current eye
@@ -108,40 +115,80 @@ adb shell 'setprop debug.go.hz ""'
   RGBA8 texture holds display-compressed color and 8-bit depth to 10 m.
   This approximates indirect light using visible surfaces. Missing
   off-screen emitters, edge bleed and subpixel shimmer are possible.
-* The resolve draws one full-screen triangle per eye to two ordinary
-  1024×1024 OpenXR swapchain images. The shared Vulkan path uses the
+  This second multiview pass runs at the shaded scene extent. Keeping
+  the six taps here avoids multiplying their cost by the final eye area.
+  Both intermediate arrays use bilinear filtering and clamp at the edges.
+* [resolve.glsl](resolve.glsl) draws one full-screen triangle per eye to two
+  OpenXR swapchain images (1024×1024 by default). The shader performs
+  one bilinear lookup per output pixel. The shared Vulkan path uses the
   runtime's EGL aliases for those final images. There is an intermediate
   GPU render and resample, with no application pixel readback. Projection
   and vertical conventions stay consistent between APIs. VrApi retains
   responsibility for lens distortion and asynchronous reprojection.
 
-### Fixed foveation
+### Per-eye resolution
 
-This is shader-based, fixed-center foveation. It needs no hardware
-fragment density map. For each axis of the intermediate image, map the
-normalized coordinate `x` in [−1, 1] to ray coordinate
-`y = x (a + (1 − a) |x|)`, with `a = inner / 1024`. The resolve applies
-the analytic inverse to sample the intermediate image. At the center,
-one scene texel spans one output pixel. Density gradually falls toward
-the edges and corners. Foveation reduces scene shader work while the
-resolve still runs at full resolution.
+The three apps read these debug properties at process startup. Change
+one setting at a time and use `am start -S` to force a fresh process.
 
-| `debug.go.ffr` | Scene per eye | Scene fragments relative to full | Linear density at the edge |
-| --- | --- | --- | --- |
-| `1`, `320` or unset | 320×320 | 9.8% | 18.5% |
-| `352` | 352×352 | 11.8% | 20.8% |
-| `384` | 384×384 | 14.1% | 23.1% |
-| `416` | 416×416 | 16.5% | 25.5% |
-| `448` | 448×448 | 19.1% | 28.0% |
-| `512` | 512×512 | 25.0% | 33.3% |
-| `640` | 640×640 | 39.1% | 45.5% |
-| `768` | 768×768 | 56.3% | 60.0% |
-| `0` | 1024×1024 | 100% | 100% |
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `debug.go.eye` | 1024 | Width submitted to OpenXR, from 320 to 2560 in steps of 16 |
+| `debug.go.eye_height` | same as width | Height submitted to OpenXR, same valid range |
+| `debug.go.ffr` | 384 | Scene width, capped by the output width when unset. Set 0 to shade every output pixel, 1 for 320, or use a multiple of 16 from 320 through the eye width. Height scales proportionally. |
+| `debug.go.center` | 10 | Requested full-density span, in percent of each output axis, from 0 to 80. Ignored when the scene and eye extents match. |
 
-The default prioritizes frame pacing at 72 Hz. At 320, the center
-still has one input texel per output pixel along each axis. Textures
-near the periphery and straight edges lose visible detail. Try 384 or
-448 at 60 Hz for higher quality and check the compositor stale count.
+The startup `Prism` line `eye=WxH source=WxH center=F` reports the
+submitted extent, shaded extent and effective horizontal full-density
+fraction. Invalid requests stop startup. Check for stereo submission and
+the corresponding runtime texture sizes. Old shared Vulkan runtimes
+accept only 1024×1024. Higher sizes need a runtime and device supporting
+those exact swapchains. The input range alone says nothing about
+allocation success, throughput or compositor behavior.
+
+To test genuine supersampling, set `debug.go.ffr` to 0 and vary
+`debug.go.eye`. Keep `debug.go.eye_height` empty for square images.
+1440² exceeds the runtime's usual 1024² eye texture and covers both
+dimensions of the raw 1280×1440 half-panel. Set 1280 and 1440 explicitly
+for the latter. Pixel counts alone do not account for lens distortion.
+The application preserves the OpenXR FoV at all sizes. VrApi resamples
+the submitted eye images during distortion and timewarp. A 320×320
+scene reconstructed at 1440×1440 is an upscale.
+
+### Fixed foveation and checker filtering
+
+The scene and inverse passes derive the forward-ray center separately
+from each eye's tangent bounds, before applying the predicted head
+rotation. For Vulkan the inverse pass also accounts for the flipped
+vertical axis. On each half-axis, let `x` be the positive distance from
+that center normalized to the edge, `a` the source-to-output ratio and
+`r` the full-density radius in source coordinates. The ray distance is
+
+```
+a*x + (1-a) * (max(x-r, 0)/(1-r))²
+```
+
+The central region is linear at one source texel per output pixel.
+A quadratic shoulder matches both its position and derivative. The
+resolve uses the analytic inverse. The GI pass uses the reciprocal
+of the forward derivative to space its taps.
+The full-density region uses up to half the source samples along each
+axis, leaving the rest for the periphery. At 384 → 1024 the default
+span is about 102 pixels wide. Increasing the scene width raises
+peripheral detail. The outermost linear density is
+`a / (a + 2*(1-a)/(1-r))`. At the default it is about 18%. A 320 → 1440
+reconstruction with a requested 16% center has only 6.7% at the edge.
+The wider output can therefore amplify stair-steps on distant geometry.
+Setting center to 0 restores the old quadratic falloff around the
+eye's forward ray. Full shading bypasses the warp entirely.
+
+The checker used to test one point per source pixel. At a grazing angle
+one pixel can cover many alternating tiles. Both shaders now take the
+projected footprint after floor and mirror rays reconverge. They integrate
+the alternating rows analytically and filter the grout lines. This keeps
+small head rotations from toggling unresolved tiles at full contrast.
+No motion history or cross-eye blending is used. Look up and down with
+the floor crossing the middle of each lens and compare with full shading.
 
 The test exercises application-side multiview. The current Pacific XR
 binding still presents two single-layer color swapchains. No runtime

@@ -20,14 +20,19 @@ From the repository root, run
 openxr/scene/dawn/build.sh demo
 adb install -r openxr/scene/dawn/build/prism-dawn.apk
 adb shell setprop debug.go.hz 60
-adb shell setprop debug.go.ffr 1
+adb shell setprop debug.go.eye 1024
+adb shell 'setprop debug.go.eye_height ""'
+adb shell setprop debug.go.ffr 384
+adb shell setprop debug.go.center 10
 adb shell am start -S -n org.gorevival.prism.dawn/android.app.NativeActivity
 adb logcat -s GoDawn Prism Dawn PacificXR VrApi
 ```
 
 Use the same [scene size, refresh rate and warm-up](../README.md) for
-each comparison. The default 320×320 stereo pass uses the same fixed
-density map and full 1024×1024 resolve as the GLSL renderer. The common
+each comparison. The default 384×384 stereo pass uses the same fixed
+density map, filtered checker and 1024×1024 resolve as the GLSL renderer.
+Set `debug.go.ffr` to 0 for a fully shaded resolution test. Each
+imported EGLImage uses the actual OpenXR swapchain dimensions. The common
 OpenXR loop submits two projection views. Pacific XR then presents through
 VrApi, which handles asynchronous timewarp. The application does no CPU
 copy or readback during rendering.
@@ -42,11 +47,11 @@ copy or readback during rendering.
    sibling imported into Dawn using `WrapExternalEGLImage`. This lets the
    resolve pass render into the actual swapchain storage.
 3. WebGPU in this release lacks a multiview command. The app supplies a
-   private GL proc table to its own Dawn device. It redirects the one
-   scene vertex shader's generated `gl_InstanceID` input to `gl_ViewID_OVR`
-   and attaches the two-layer intermediate with
-   `glFramebufferTextureMultiviewOVR`. Only the scene draw uses that
-   array attachment. Both layers are explicitly initialized beforehand.
+   private GL proc table to its own Dawn device. It redirects the shared
+   stereo vertex shader's generated `gl_InstanceID` input to `gl_ViewID_OVR`
+   and attaches both two-layer intermediates with
+   `glFramebufferTextureMultiviewOVR`. The scene and six-tap GI passes
+   use these arrays. Both layers are explicitly initialized beforehand.
    The draw fails if translation is missing or the attachment query
    does not report a complete framebuffer with two views.
 4. Each full-resolution resolve samples the corresponding array layer.
@@ -54,7 +59,7 @@ copy or readback during rendering.
    or new public WebGPU features are installed.
 
 This adapter is scoped to the pinned Tint code generation and this scene's
-single intermediate. A Dawn upgrade needs fresh hardware verification.
+two intermediates. A Dawn upgrade needs fresh hardware verification.
 Watch for `stereo vertex translated=1`, six EGLImage imports,
 `numViews=2` and increasing `stereo=` frame counts.
 

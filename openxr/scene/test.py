@@ -2,6 +2,9 @@
 import math
 from pathlib import Path
 import struct
+import os
+import subprocess
+import tempfile
 import zipfile
 
 root = Path(__file__).resolve().parent / 'build'
@@ -24,34 +27,110 @@ def shaders():
     # SPIR-V OpCapability MultiView and OpDecorate BuiltIn ViewIndex.
     assert (17, (4439,)) in vertex
     assert any(op == 71 and w[1:] == (11, 4440) for op, w in vertex)
-    for stage in ("scene", "resolve"):
+    for stage in ("scene", "bounce", "resolve"):
         frag = instructions("vk_" + stage + "_frag.frag.spv")
         # OpMemberDecorate Offset must agree with the 128-byte C++ Frame.
         offsets = {w[1]: w[3] for op, w in frag if op == 72 and w[2] == 35}
         assert offsets == {0: 0, 1: 32, 2: 64, 3: 96, 4: 112}
+    for api, suffix in (("gl",".vert"), ("vk",".vert.spv")):
+        # Both passes use the same multiview vertex program.
+        assert (root/(api+"_scene_vert"+suffix)).read_bytes()==(root/(api+"_bounce_vert"+suffix)).read_bytes()
     assert "gl_ViewID_OVR" in (root / "gl_scene_vert.vert").read_text()
 
 
+def quality():
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(tmp) / "quality"
+        subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra",
+                        "-Werror", root.parent / "test_quality.cpp", "-o", exe], check=True)
+        subprocess.run([exe], check=True)
+
+
 def warp():
-    for side in (320, 352, 384, 416, 448, 512, 640, 768, 1024):
-        a = side / 1024
+    # Test both eyes, asymmetric frusta and the inverted Vulkan y axis.
+    for side, output in ((320,1024), (384,1024), (320,1280), (360,1440),
+                         (512,1024), (768,1024), (1536,1536), (320,2560)):
+        a = side/output
+        for center in (-.094, 0., .107):
+            for radius in (0., min(.10/a, .5), .5):
+                def encode(x, c=center):
+                    d = x-c
+                    s = math.copysign(1., d)
+                    edge = 1-s*c
+                    z = max(abs(d)-radius*edge, 0)/(1-radius)
+                    return c+a*d+s*(1-a)*z*z/edge
 
-        def encode(x):
-            return x * (a + (1 - a) * abs(x))
+                def decode(x):
+                    d = x-center
+                    s = math.copysign(1., d)
+                    edge = 1-s*center
+                    extra = max(abs(d)-a*radius*edge, 0)
+                    b = (1-a)/(edge*(1-radius)**2)
+                    deriv = math.sqrt(a*a+4*b*extra)
+                    return center+s*((abs(d)-extra)/a+2*extra/(a+deriv)), deriv
 
-        def decode(x):
-            return 2 * x / (a + math.sqrt(a*a + 4*(1-a)*abs(x)))
+                expected = output if a==1 else side*radius
+                lo, hi = [encode(center+sign*(1-sign*center)*radius) for sign in (-1,1)]
+                if a!=1:
+                    assert math.isclose((hi-lo)*output/2, expected, abs_tol=1e-9)
+                last = -2
+                for i in range(output+1):
+                    x = 2*i/output-1
+                    d, deriv = decode(x)
+                    assert abs(d)<=1+1e-12 and d>last
+                    assert abs(encode(d)-x)<1e-12
+                    # Bounce offsets use the forward slope at the source.
+                    delta=d-center
+                    distance=abs(delta)/(1-math.copysign(1.,delta)*center)
+                    slope=a+2*(1-a)*max(distance-radius,0)/(1-radius)**2
+                    assert math.isclose(slope,deriv,abs_tol=1e-12)
+                    assert abs(encode(-d, -center)+x)<1e-12
+                    assert abs((encode(d+1e-6)-encode(d-1e-6))/2e-6-deriv)<1e-5
+                    if lo<x<hi or a==1:
+                        assert math.isclose(deriv, a, abs_tol=1e-12)
+                    last=d
 
-        # One source texel corresponds to one output pixel at the center.
-        assert abs(encode(1e-7)*1024 / 1e-7 - side) < 1e-4
-        last = -2
-        for i in range(1025):
-            x = 2*i/1024 - 1
-            d = decode(x)
-            assert -1 <= d <= 1 and d > last
-            assert abs(encode(d) - x) < 1e-12
-            assert abs(d + decode(-x)) < 1e-12
-            last = d
+
+def checker():
+    # Numerical integration across tile boundaries and the horizon.
+    def triangle(x):
+        return 1-abs(x%2-1)
+
+    def average(x,w):
+        return (triangle(x+.5*w)-triangle(x-.5*w))/w
+
+    for x in (-17.3, -1., -.25, -.001, 0., .47, 1., 1.01, 1.5):
+        for w in (.0001,.01,.15,.78,1.,2.,5.1):
+            n = 2048
+            approx = sum((-1)**int(math.floor(x+w*((i+.5)/n-.5))) for i in range(n))/n
+            assert abs(average(x,w)-approx)<.004
+            assert abs(average(x,w)+average(x+1,w))<1.e-9
+    for path in ("scene.glsl","dawn/prism.wgsl"):
+        text=(root.parent/path).read_text()
+        assert text.count("fwidth(surface.xz)")==1
+        assert "tileIntegral(s+radius)-tileIntegral(s-radius)" in text
+    # A subpixel camera shift around a checker edge should transition
+    # gradually instead of flipping the entire source pixel.
+    sweep=[average(i*.001,.04) for i in range(-40,41)]
+    assert max(abs(a-b) for a,b in zip(sweep,sweep[1:]))<.051
+
+    # Reproduce the reported center-of-lens pitch artifact. Sweep across
+    # the twelfth tile boundary at a 90-degree FoV inside the 1:1 plateau.
+    # This is an idealized coverage calculation, before shading and optics.
+    pitch = math.atan(1.32*1.45/12)
+    for side in (1024, 1440):
+        point, filtered = [], []
+        for i in range(-20,21):
+            tilt = pitch+math.radians(i*.005)
+            def floor_z(v):
+                c, s = math.cos(tilt), math.sin(tilt)
+                return -1.32*1.45*(c+v*s)/(s-v*c)
+            z = floor_z(0.)
+            span = abs(floor_z(1./side)-floor_z(-1./side))
+            point.append(math.floor(z)%2)
+            filtered.append(.5-.5*average(z,span))
+        assert max(abs(a-b) for a,b in zip(point,point[1:]))==1
+        assert max(abs(a-b) for a,b in zip(filtered,filtered[1:]))<.07
 
 
 def lighting():
@@ -110,10 +189,14 @@ def lighting():
     # integrating the same number of per-eye horizon samples.
     for path in ('scene.glsl', 'dawn/prism.wgsl'):
         text = (root.parent / path).read_text()
-        assert all(text.count(t) == 1 for t in ('beam(blue,', 'beam(sun,', 'tile(surface,1.)*radiance'))
+        assert all(text.count(t) == 1 for t in ('beam(blue,', 'beam(sun,', 'tile(surface,1.,span)*radiance'))
         assert text.count('chord(') == 5
-    for path in ('resolve.glsl', 'dawn/prism.wgsl'):
-        assert (root.parent / path).read_text().count('horizon(at,') == 3
+    for path in ('bounce.glsl', 'dawn/prism.wgsl'):
+        text=(root.parent/path).read_text()
+        assert text.count('horizon(')==4
+        assert 'bounceAt(' in text
+    resolve=(root.parent/'resolve.glsl').read_text()
+    assert 'horizon(' not in resolve and resolve.count('texture(')==1
 
 
 def packages():
@@ -129,7 +212,9 @@ def packages():
 
 if __name__ == "__main__":
     shaders()
+    quality()
     warp()
+    checker()
     lighting()
     packages()
-    print("Prism lighting, shader, warp and ARM64 package checks passed.")
+    print("Prism lighting, shader, extents, stereo warp, checker filter and ARM64 package checks passed.")
