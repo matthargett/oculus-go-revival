@@ -8,7 +8,7 @@ test "$($t id -u)" = 2000
 test "$($t uname -r)" = 4.4.302-pacific
 test "$(getprop ro.build.version.sdk)" = 34
 window() {
-    $t timeout -s KILL 3 dumpsys window | $t grep 'mCurrentFocus=' | $t head -1
+    $t timeout -s KILL 3 dumpsys window displays | $t grep 'mCurrentFocus=' | $t head -1
 }
 focus=$(window)
 case "$focus" in

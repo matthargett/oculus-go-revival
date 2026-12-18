@@ -27,7 +27,7 @@ toybox() {
 dumpsys() {
     case "$1" in
         power) echo "  mWakefulness=$(cat power)" ;;
-        window) echo "  mCurrentFocus=Window{aa u0 $FOCUS/Activity}" ;;
+        window) test "$2" = displays || exit 92; echo "  mCurrentFocus=Window{aa u0 $FOCUS/Activity}" ;;
         *) exit 91 ;;
     esac
 }
