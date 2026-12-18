@@ -57,12 +57,7 @@ bool complete() {
 
 const void *binding() { return &gl.egl; }
 
-bool init(XrInstance xr, XrSystemId id) {
-    PFN_xrGetOpenGLESGraphicsRequirementsKHR requirements;
-    XR(xrGetInstanceProcAddr(xr,"xrGetOpenGLESGraphicsRequirementsKHR",
-        reinterpret_cast<PFN_xrVoidFunction*>(&requirements)));
-    XrGraphicsRequirementsOpenGLESKHR limits{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
-    XR(requirements(xr,id,&limits));
+static bool initContext() {
     auto &e=gl.egl;
     e.type=XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR;
     e.display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -85,7 +80,16 @@ bool init(XrInstance xr, XrSystemId id) {
     return true;
 }
 
-bool images(XrSwapchain eyes[2]) {
+bool init(XrInstance xr, XrSystemId id) {
+    PFN_xrGetOpenGLESGraphicsRequirementsKHR requirements;
+    XR(xrGetInstanceProcAddr(xr,"xrGetOpenGLESGraphicsRequirementsKHR",
+        reinterpret_cast<PFN_xrVoidFunction*>(&requirements)));
+    XrGraphicsRequirementsOpenGLESKHR limits{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
+    XR(requirements(xr,id,&limits));
+    return initContext();
+}
+
+static bool initScene() {
     auto multiview=(PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC)eglGetProcAddress("glFramebufferTextureMultiviewOVR");
     if (!multiview) return false;
     gl.scene=program(gl_scene_vert,gl_scene_frag);
@@ -107,6 +111,11 @@ bool images(XrSwapchain eyes[2]) {
         multiview(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,gl.intermediate[i],0,0,2);
         if (!complete()) return false;
     }
+    return true;
+}
+
+bool images(XrSwapchain eyes[2]) {
+    if (!initScene()) return false;
     for (int i=0;i<2;++i) {
         XrSwapchainImageOpenGLESKHR set[count]{};
         for (auto &im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
