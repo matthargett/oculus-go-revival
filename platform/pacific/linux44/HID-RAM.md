@@ -45,6 +45,47 @@ channels. The initial build received 661 valid full reports over 833 ms,
 gap was 3 ms. The wearer felt the rumble. The socket reset after 855 ms,
 before button or touch activity was recorded. The wearer did not see cyan.
 
+## Power comparison on one Go EVT
+
+The same RAM image was used for both runs. The last CRC-valid battery
+report placed the controller in the lowest capacity band in both. The
+[Linux PlayStation driver](https://codebrowser.dev/linux/linux/drivers/hid/hid-playstation.c.html#1594)
+interprets step 0 as 0–9%. Power state changed from discharging (0)
+to charging (1) when external USB power was connected. Input still
+traveled over Bluetooth in both tests.
+
+| Observation | Battery alone | External power |
+| --- | ---: | ---: |
+| Time to open both encrypted HID channels after pairing | 81 ms | 78 ms |
+| Time in the input loop | 1,578 ms | 12,000 ms |
+| First to last full report | 1,555 ms | 11,977 ms |
+| Valid full reports | 1,212 | 9,384 |
+| Invalid reports | 0 | 0 |
+| Advancing sensor timestamps | 1,211 | 9,383 |
+| Longest delivery gap | 3 ms | 30 ms |
+| Touch contacts / motion samples | 0 / 0 | 345 / 89 |
+
+On battery, Cross, the left stick and gyro registered before the pad
+ended the connection. The observer saw [HCI reason 0x13](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-61/out/en/architecture%2C-change-history%2C-and-conventions/controller-error-codes.html)
+before radio shutdown and no accepted host disconnect command. That
+code identifies remote termination. It does not specify a battery fault.
+The reset preceded the first scheduled light or vibration request.
+
+On external power, Cross, D-pad, both sticks, both analog triggers,
+touchpad motion and gyro registered. The wearer confirmed cyan light and
+rumble. The loop finished normally. No disconnect was observed before
+the diagnostic powered the radio off. Neither run received a host
+Device ID request. Both runs validated the calibration response.
+
+Check the controller charge before troubleshooting short connections.
+This single comparison still needs a charged, unplugged repeat to isolate
+the effect of battery level. It does not establish long-term reliability,
+Android launcher input or reconnection after a reboot.
+
+The display-disabled pairing image logged `mdss_mdp_clk: status stuck on`
+during kernel startup in both trials, before Bluetooth initialization.
+Both returned to Android with the two boot partition hashes unchanged.
+
 ## Interpretation
 
 * The worker first accepts controller-initiated connections, then attempts
