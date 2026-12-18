@@ -1,0 +1,28 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+export PATH=/system/bin
+d=/data/local/tmp/motion
+[ "$(/system/bin/toybox id -u)" = 2000 ]
+for name in vulkan gles dawn-gles; do
+    for i in 0 1 2; do
+        for ext in ok raw ppm; do
+            [ ! -e "$d/$name-$i.$ext" ] || exit 11
+        done
+    done
+done
+(
+    for name in vulkan gles dawn-gles; do
+        /system/bin/sh "$d/run" "$name"
+    done
+) >"$d/composition.txt" 2>&1 &
+pid=$!
+status=0
+/system/bin/sh /data/local/tmp/apptest/entry --render || status=$?
+if [ "$status" = 0 ]; then
+    wait "$pid" || status=$?
+else
+    kill "$pid" 2>/dev/null || true
+fi
+/system/bin/toybox cat "$d/composition.txt"
+exit "$status"
