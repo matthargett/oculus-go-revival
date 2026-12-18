@@ -1,0 +1,25 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+export PATH=/system/bin
+export ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_ASSETS=/system/app ANDROID_STORAGE=/storage
+export ANDROID_ART_ROOT=/apex/com.android.art ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
+export ANDROID_I18N_ROOT=/apex/com.android.i18n ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
+export ANDROID_CONSCRYPT_ROOT=/apex/com.android.conscrypt
+export TMPDIR=/data/local/tmp HOME=/data/local/tmp CLASSPATH=/data/local/tmp/latency.dex
+t=/system/bin/toybox
+[ "$($t id -u)" = 2000 ] && [ "$($t uname -r)" = 4.4.302-pacific ] || exit 3
+[ ! -e /dev/snd ] && [ -r /odm/lib/hw/audio.r_submix.default.so ] || exit 4
+cpfile=/data/local/tmp/latency-classpath-$$
+/apex/com.android.sdkext/bin/derive_classpath "$cpfile"
+while read -r word name value extra; do
+    [ "$word" = export ] && [ -z "$extra" ] || exit 5
+    case "$name" in
+        BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|STANDALONE_SYSTEMSERVER_JARS)
+            export "$name=$value" ;;
+        *) exit 6 ;;
+    esac
+done <"$cpfile"
+: "${BOOTCLASSPATH:?missing bootclasspath}" "${DEX2OATBOOTCLASSPATH:?missing dex2oat}"
+exec "$t" timeout -s KILL 24 /system/bin/app_process64 -Xnoimage-dex2oat \
+    -Ximage:/data/local/tmp/boot.art -Djava.io.tmpdir=/data/local/tmp /system/bin Latency "${1:-960}"
