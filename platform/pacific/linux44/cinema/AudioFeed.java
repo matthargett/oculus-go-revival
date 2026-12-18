@@ -10,7 +10,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import static org.gorevival.cinema14.Cinema.*;
 
-// Decode ahead by at most six AAC packets. Binder decoder work is never
+// Keep a bounded decoded reserve. Binder decoder work is never
 // performed on the audio-priority thread that feeds the software mixer.
 final class AudioFeed implements AutoCloseable {
     static final int MAX=4104;
@@ -19,7 +19,8 @@ final class AudioFeed implements AutoCloseable {
     final int request;
     final boolean low,adaptive;
     final MovieClock clock=new MovieClock();
-    final ArrayBlockingQueue<short[]> packets=new ArrayBlockingQueue<>(6);
+    final ArrayBlockingQueue<short[]> packets=new ArrayBlockingQueue<>(48);
+    final CountDownLatch reserve=new CountDownLatch(1);
     final CountDownLatch primed=new CountDownLatch(1), begin=new CountDownLatch(1),
                          started=new CountDownLatch(1), drained=new CountDownLatch(1);
     final Thread decoder,writer;
@@ -57,6 +58,8 @@ final class AudioFeed implements AutoCloseable {
     }
     void start() throws Exception {
         await(primed);
+        await(reserve);
+        log("preroll decoded=%d written=%d pending=%d",decoded,written,packets.size());
         begin.countDown();
         await(started);
     }
@@ -83,11 +86,14 @@ final class AudioFeed implements AutoCloseable {
                     for (short v:block) sum+=(long)v*v;
                     decoded+=block.length/2;
                     put(block);
+                    if (MovieClock.reserved(decoded,written,packets.remainingCapacity()))
+                        reserve.countDown();
                 }
             }
         }
         rms=Math.sqrt(sum/(double)Math.max(1,2*decoded));
         check(decoded>=286000 && decoded<=291000 && rms>50,"bad streaming PCM");
+        reserve.countDown();
         put(EOS);
     }
     private static int mode(AudioTrack t) throws Exception {
@@ -109,7 +115,8 @@ final class AudioFeed implements AutoCloseable {
         try {
             check(t.getState()==AudioTrack.STATE_INITIALIZED && t.getSampleRate()==RATE && t.getChannelCount()==2,
                     "expected stereo 48 kHz output");
-            check(t.setBufferSizeInFrames(request)>0,"setBufferSizeInFrames");
+            int target=MovieClock.initial(request,mode(t),minBytes,t.getBufferCapacityInFrames());
+            check(t.setBufferSizeInFrames(target)>0,"setBufferSizeInFrames");
             effective=t.getBufferSizeInFrames();
             int threshold=(Integer)AudioTrack.class.getMethod("setStartThresholdInFrames",int.class)
                     .invoke(t,effective);
@@ -122,12 +129,14 @@ final class AudioFeed implements AutoCloseable {
     void feed(AudioTrack t) throws Exception {
         short[] block=null;
         int index=0,lastUnders=0;
-        long lastSample=0,lastGrow=0;
+        long lastSample=0,lastGrow=0,lastPoll=0,maxGap=0;
+        int emptyPolls=0;
         AudioTimestamp ts=new AudioTimestamp();
         while (true) {
             healthy();
             if (block==null) {
                 block=packets.poll(2,TimeUnit.MILLISECONDS);
+                if (block==null && playNs!=0) emptyPolls++;
                 index=0;
             }
             boolean idle=true;
@@ -148,6 +157,8 @@ final class AudioFeed implements AutoCloseable {
                 started.countDown();
             }
             long now=System.nanoTime();
+            if (lastPoll!=0 && block!=EOS) maxGap=Math.max(maxGap,now-lastPoll);
+            lastPoll=now;
             if (now-lastSample>=10000000L) {
                 head=Math.max(head,t.getPlaybackHeadPosition());
                 if (head>0 && firstHeadNs==0) firstHeadNs=now;
@@ -170,6 +181,7 @@ final class AudioFeed implements AutoCloseable {
                     // Do not turn an intentional end of stream into a steady-state xrun.
                     long end=System.nanoTime()+120000000L;
                     while (!closed && System.nanoTime()<end) Thread.sleep(4);
+                    log("writer max_gap_us=%d empty_polls=%d",maxGap/1000,emptyPolls);
                     drained.countDown();
                     return;
                 }

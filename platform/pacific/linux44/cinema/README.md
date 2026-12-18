@@ -36,11 +36,23 @@ value overrides launcher detection. Supplying only `stream_frames`
 selects the TextureView comparison. Both paths
 use the same six-second [licensed stereo excerpt](assets/NOTICE.txt) and
 Activity. Streaming uses one software AAC decoder, one bounded
-six-packet queue and a separate audio-priority writer. Only the writer
+48-packet queue and a separate audio-priority writer. Only the writer
 calls AudioTrack. HEVC rendering uses a separate worker and its frame
 callbacks have a dedicated HandlerThread so delayed UI callbacks can be
 distinguished from decoder stalls. TextureView updates still run on the UI
 thread. No microphone or storage permission is requested.
+
+The decoder tries to reserve 32,768 stereo frames ahead of the writer
+before playback starts. A full queue or end of stream also releases the
+wait. At 48 kHz the target covers 683 ms of decoder starvation. The queue
+uses 192 KiB with typical 1,024-frame packets and at most 768 KiB for the
+largest accepted blocks. This can add startup time. Compare ready_ms and
+preroll with the writer's maximum poll gap and empty queue count.
+
+On a fast output the writer keeps the requested buffer. A normal-mode
+fallback uses at least the reported stereo minimum, capped by capacity.
+Keep these measurements separate. A reserve cannot cover a writer thread
+that is itself descheduled for longer than the output buffer.
 
 ## Build and check
 
