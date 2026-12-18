@@ -62,6 +62,16 @@ def isolated(data, dtc, framebuffer=False, lab=None):
         require(len(nodes[path]["extcon"]) == 4, "unexpected Pacific extcon")
         nodes[path]["extcon"] = bytes(4)
         changes.append('&{' + path + '} { extcon = <0>; };\n')
+    if getattr(getattr(lab, "args", None), "composer", False):
+        # Pacific's long vertical blanking pushes a single full-width
+        # source pipe past the clock ceiling. Request one per DSI link.
+        path = "/soc/qcom,mdss_mdp@900000"
+        key = "qcom,max-pipe-width"
+        require(framebuffer and nodes[path].get(key) == (2560).to_bytes(4, "big")
+                and "qcom,mdss-has-source-split" in nodes[path],
+                "unexpected Pacific source pipe configuration")
+        nodes[path][key] = (720).to_bytes(4, "big")
+        changes.append('&{' + path + '} { qcom,max-pipe-width = <720>; };\n')
     for binding, count in (("qcom,pshold", 1), ("qcom,qpnp-power-on", 2),
                            ("qcom,msm-imem-restart_reason", 1), ("ramoops", 1)):
         active = [n for n in nodes.values() if binding.encode() in n.get("compatible", b"").split(b"\0")
