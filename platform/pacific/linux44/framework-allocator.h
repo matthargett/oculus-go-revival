@@ -1,17 +1,32 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Only trusted recovery and signed framework files can reach this code.
 static void vendor_root(void) {
-    int fd=stage("/data/local/tmp/display.sqfs",11538432,
-                 "7dc1f7bc792bfb8b2eb6a483bbf57b1394299611aa218ae0136c89a1824d457c");
+#if TEST_COMPOSER
+    const int bytes=11563008;
+    const char *hash="179d4e0c78c5f87a4eb92c41144814f678eaeda1b18dad07e7e65c2feef8aa24";
+#else
+    const int bytes=11538432;
+    const char *hash="7dc1f7bc792bfb8b2eb6a483bbf57b1394299611aa218ae0136c89a1824d457c";
+#endif
+    int fd=stage("/data/local/tmp/display.sqfs",bytes,hash);
     check(fd>=0);
     check(!mkdir("/mnt/graphics",0755));
-    mount_loop(fd,"/mnt/graphics","squashfs",33,0,11538432);
+    mount_loop(fd,"/mnt/graphics","squashfs",33,0,bytes);
     close(fd);
     check(!mount("/mnt/graphics/vendor",ROOT "/vendor",NULL,MS_BIND,0));
     // A fresh tmpfs gives the guest only the devices it needs. No raw
-    // partitions, input, video, panel, kmsg or unrelated device nodes.
+    // partitions, input, video, kmsg or unrelated device nodes.
     check(!mount("tmpfs",ROOT "/dev","tmpfs",MS_NOSUID,"size=2m,mode=0755"));
-    const char* nodes[]={"null","zero","urandom","random","binder","hwbinder",
+#if TEST_COMPOSER
+    // Never share display ownership with a shell framebuffer test.
+    check(!mkdir(ROOT "/dev/graphics",0755) && !chmod(ROOT "/dev/graphics",0755));
+    check(!chown("/dev/graphics/fb0",1000,1003) && !chmod("/dev/graphics/fb0",0660));
+#endif
+    const char* nodes[]={
+#if TEST_COMPOSER
+                         "graphics/fb0","vndbinder",
+#endif
+                         "null","zero","urandom","random","binder","hwbinder",
                          "ashmem","ion","kgsl-3d0","socket/property_service",NULL};
     check(!mkdir(ROOT "/dev/socket",0755));
     check(!chmod(ROOT "/dev/socket",0755));
@@ -37,15 +52,20 @@ static void start_hal(const char *bin,int uid) {
     pid_t p=fork();
     check(p>=0);
     if (!p) {
-        gid_t group=1003;
-        if (setgroups(uid==1000?1:0,&group) || setgid(uid) || setuid(uid) ||
+        gid_t groups[]={1003,3009,1026};
+        int vendor_manager=!strcmp(bin,"/vendor/bin/vndservicemanager");
+        int compositor=!strcmp(bin,"/system/bin/surfaceflinger") ||
+                       !strcmp(bin,"/vendor/bin/hw/android.hardware.graphics.composer@2.1-service");
+        int n=uid!=1000?0:(vendor_manager?2:(compositor?3:1));
+        if (setgroups(n,groups) || setgid(uid) || setuid(uid) ||
             prctl(PR_SET_NO_NEW_PRIVS,1UL,0UL,0UL,0UL)) _exit(6);
         clearenv();
         setenv("ANDROID_ROOT","/system",1);
         setenv("ANDROID_DATA","/data",1);
         setenv("ASEC_MOUNTPOINT","/mnt/asec",1);
         for (int i=3;i<1024;i++) close(i);
-        execl(bin,bin,(char*)NULL);
+        if (vendor_manager) execl(bin,bin,"/dev/vndbinder",(char*)NULL);
+        else execl(bin,bin,(char*)NULL);
         _exit(127);
     }
     usleep(800000);
