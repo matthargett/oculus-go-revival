@@ -5,9 +5,9 @@ from result import result
 class Check(unittest.TestCase):
     def test_identity_size_and_posts(self):
         log = ('ActivityManager Start proc 99:org.gorevival.xr14.dawn/u0a10\n'
-               'XR_RGB Vulkan PASS window=1440x2560 eyes=1280x1440x2 released=12345678/99999999 '
+               'XR_RGB GLES PASS window=1440x2560 eyes=1280x1440x2 released=12345678/99999999 '
                'presentedBuffer=12345678/99999999 mismatch=0/0 total=3686400\n'
-               'SF post Vulkan frame=1\nSF post Vulkan frame=4\n')
+               'SF post GLES frame=1\nSF post GLES frame=4\n')
         self.assertEqual(result(log, 'dawn')['lastPost'],4)
         for old,new in [('1440x2560','720x1280'),('1280x1440','960x1080'),('0/0','1/0'),
                         ('99999999','12345678'),('presentedBuffer=1','presentedBuffer=2'),
