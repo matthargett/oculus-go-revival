@@ -24,7 +24,7 @@
 
 _Static_assert(sizeof(void *) == 8 && sizeof(struct minisensor_event) == 20 &&
                sizeof(struct lis2mdl_event) == 16, "native ARM64 sensor ABI");
-enum { IMU_HZ_MS = 1000, IMU_MS = 1500, IMU_MAX = 2048 };
+enum { IMU_MS = 1500, IMU_MAX = 2048 };
 struct imu_reg { uint8_t addr, value, mask; };
 struct imu_device {
     const char *name;
@@ -207,7 +207,9 @@ static void imu_event(const struct imu_device *d, struct imu_stats *s,
     // Both chips and the host use little-endian XYZ. The accelerometer
     // stores 12-bit values in the high bits. Discard the new-data flags.
     int16_t xyz[3];
-    memcpy(xyz, buf + hdr, sizeof(xyz));
+    // LIS2MDL's stock ten-byte burst starts at 0x64. Skip threshold,
+    // interrupt source and status. OUTX_L through OUTZ_H occupy 0x68..0x6d.
+    memcpy(xyz, buf + hdr + (d->id == 0x40 ? 4 : 0), sizeof(xyz));
     for (unsigned i = 0; i < 3; ++i) {
         if (d->id == 0xfa) xyz[i] >>= 4;
         s->sums[i] += xyz[i];

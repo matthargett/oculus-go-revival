@@ -1,0 +1,31 @@
+--- a/drivers/regulator/rpm-smd-regulator.c
++++ b/drivers/regulator/rpm-smd-regulator.c
+@@ -1681,10 +1681,26 @@
+ 	reg->always_send_current
+ 		= of_property_read_bool(node, "qcom,always-send-current");
+ 
+-	if (regulator_type == RPM_REGULATOR_TYPE_VS)
++	if (regulator_type == RPM_REGULATOR_TYPE_VS) {
+ 		reg->rdesc.n_voltages = 0;
+-	else
++		/*
++		 * Pacific's LVS1/LVS2 switches supply a fixed 1.8 V. Restore
++		 * the 3.18 board property so the core can validate consumer
++		 * ranges. No voltage vote or new regulator op is involved.
++		 */
++		if (IS_ENABLED(CONFIG_PACIFIC_BOARD) &&
++		    of_find_property(node, "fixed-voltage", NULL)) {
++			rc = of_property_read_u32(node, "fixed-voltage", &val);
++			if (rc || !val || val > INT_MAX) {
++				rc = -EINVAL;
++				goto fail_free_reg;
++			}
++			reg->rdesc.n_voltages = 1;
++			reg->rdesc.fixed_uV = val;
++		}
++	} else {
+ 		reg->rdesc.n_voltages = 2;
++	}
+ 
+ 	rc = of_property_read_u32(node, "qcom,set", &val);
+ 	if (rc) {

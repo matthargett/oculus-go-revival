@@ -122,7 +122,8 @@ static void exercise(struct imu_device d)
     imu_event(&d,&stats,buf,len,6000000,5500000);
     assert(!stats.n && !stats.bad);
     int16_t xyz[3]={-160,0,320};
-    memcpy(buf+h,xyz,sizeof(xyz));
+    if (mag) memset(buf+h,0xee,4);
+    memcpy(buf+h+(mag ? 4 : 0),xyz,sizeof(xyz));
     imu_event(&d,&stats,buf,len,5500000,1);
     assert(stats.n == 1 && stats.age[0] == 500000);
     assert(stats.xyz[0] == (d.id == 0xfa ? -10 : -160));

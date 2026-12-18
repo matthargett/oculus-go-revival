@@ -24,6 +24,22 @@ on a BMI055 board is expected. This diagnostic does not implement an
 LSM6DSL configuration. The BMI055 gyro and accelerometer use separate
 SPI chip selects and interrupt lines. The LIS2MDL uses I²C.
 
+## Power and data alignment
+
+The stock PM8994 LVS2 switch has a fixed 1.8 V input, within the
+1.71–3.60 V sensor supply range. The initial Marlin kernel ignored the
+Oculus `fixed-voltage` property. The regulator core rejected all three
+SPI probes with `-EINVAL` before reading a chip ID. Restoring the fixed
+voltage in the RPM switch descriptor lets the regulator core verify
+the consumer's voltage range. The switch exposes no voltage-setting
+operation and the patch sends no voltage change to the PMIC.
+
+LIS2MDL's ten-byte read begins at 0x64. The first four bytes are
+threshold, interrupt source and status. Decode XYZ as three signed
+little-endian samples at offsets 4, 6 and 8 (registers 0x68–0x6d).
+Treating the first six bytes as XYZ can create a false Y count of
+3840 (status 0x0f shifted left by eight).
+
 ## Reading a run
 
 The RAM worker obtains the dynamic misc minor for each sensor, refuses
@@ -50,6 +66,7 @@ From this directory with `TREE` pointing to the patched 4.4 source and
 `CC25` to the NDK ARM64 API 25 compiler, run the following.
 
 ```sh
+sh test-pacific-lvs.sh "$TREE"
 sh test-pacific-imu.sh "$TREE"
 "$CC25" -std=gnu11 -O2 -mcpu=kryo -Wall -Wextra -Werror \
     -I"$TREE/include/uapi/linux/oculus" imu-settings.c -o /tmp/imu-settings
