@@ -4,6 +4,14 @@ package org.gorevival.cinema14;
 public final class TestMovieClock {
     static void must(boolean ok) { if (!ok) throw new AssertionError(); }
     public static void main(String[] args) {
+        must(!MovieClock.reserved(35839,3072,1));
+        must(MovieClock.reserved(35840,3072,1));
+        must(MovieClock.reserved(12000,3072,0));
+        must(MovieClock.initial(3072,1,7696,4104)==3072);
+        must(MovieClock.initial(2048,1,16416,4104)==2048);
+        must(MovieClock.initial(3072,0,16416,4104)==4104);
+        must(MovieClock.initial(3072,0,7696,4104)==3072);
+        must(MovieClock.initial(3072,0,17000,4104)==4104);
         MovieClock c=new MovieClock();
         long origin=1000000000L;
         // A smooth synthetic 48 kHz clock with 20 ms mixer lead, 40 ms queue,

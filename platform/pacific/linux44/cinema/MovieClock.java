@@ -9,6 +9,15 @@ final class MovieClock {
     static final long NO_TIME=Long.MIN_VALUE;
     static final long FRESH=80000000L;
     static long nanos(long frames) { return frames*1000000000L/48000L; }
+    // The decoder reserve sits upstream of AudioTrack. If the queue has
+    // filled with small packets the decoder cannot make any further progress.
+    static boolean reserved(int decoded,int written,int remaining) {
+        return decoded-written>=32768 || remaining==0;
+    }
+    static int initial(int request,int mode,int minBytes,int capacity) {
+        // The submix denies fast mode and can report a higher minimum.
+        return mode==1 ? request : Math.min(capacity,Math.max(request,(minBytes+3)/4));
+    }
     static int larger(int size) { return size<3072?3072:4104; }
     static final class Values {
         final long[] samples=new long[1024];
