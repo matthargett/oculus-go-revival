@@ -111,7 +111,16 @@ file /lab lab 0755 0 0
             cpio = subprocess.check_output([out/"usr/gen_init_cpio", "-t", "0", "spec"], cwd=root)
             require(len(cpio) < (native_lab.MAX_RAW if self.args.native else 2*1024*1024) and elf in cpio and b"TRAILER!!!" in cpio,
                     "bad or oversized cpio")
-            return gzip.compress(cpio, mtime=0)
+            packed = gzip.compress(cpio, mtime=0)
+            if self.args.native and len(packed) > native_lab.MAX_PACKED:
+                # The complete Dawn GLES worker and both GL stacks exceed
+                # the gzip budget. Keep the same physical placement checks.
+                import lzma
+                require("CONFIG_RD_XZ=y" in (out / ".config").read_text().splitlines(),
+                        "native payload needs an XZ-capable kernel")
+                packed = lzma.compress(cpio, format=lzma.FORMAT_XZ,
+                                       check=lzma.CHECK_CRC32, preset=1)
+            return packed
 
 
 if __name__ == "__main__":
