@@ -235,6 +235,9 @@ static void launch_zygote(void) {
     free(paths);
     logmsg("apexd %s and boot class path present\n",state);
     start_hal("/linkerconfig/suspend-service",1000);
+#if TEST_RAM_VOLD
+    start_hal("/linkerconfig/ram-vold",1000);
+#endif
     start_hal("/system/bin/installd",0);
     idmap_listener();
 #if TEST_COMPOSER
