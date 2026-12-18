@@ -60,7 +60,7 @@ static int pull(ANativeWindow *w, AppNative **out, int *fence) {
     assert(q->state==3);
     if (fail_at==NO_BUFFER) return -ENODEV;
     q->state=4;
-    int rows=(q->height+31)&~31;
+    int rows=q->height;
     q->data=(GoLayout){
         .header={12,2,17}, .fd=9, .meta=10, .magic=0x676d736d, .flags=0x4100288,
         .size=(uint32_t)(q->stride*rows*4), .width=q->stride, .height=rows, .format=1
@@ -69,7 +69,7 @@ static int pull(ANativeWindow *w, AppNative **out, int *fence) {
     if (fail_at==WRONG_ALLOC_WIDTH) q->data.width+=32;
     if (fail_at==WRONG_ALLOC_HEIGHT) {
         // An internally consistent allocation can still have the wrong row count.
-        q->data.height+=32;
+        q->data.height+=16;
         q->data.size=(uint32_t)(q->stride*q->data.height*4);
     }
     if (fail_at==SHORT_ALLOC) q->data.size-=4;
@@ -159,7 +159,7 @@ static Buffer *accept_extent(int w, int h, int stride) {
     const MarlinLayout *layout=(const MarlinLayout*)AHardwareBuffer_getNativeHandle(b);
     assert((Handle)layout!=original && layout->fd==((const GoLayout*)original)->fd);
     assert(layout->requested_width==w && layout->requested_height==h);
-    assert(layout->width==stride && layout->height==((h+31)&~31));
+    assert(layout->width==stride && layout->height==h);
     assert(layout->size==(uint32_t)(stride*layout->height*4));
     AHardwareBuffer_acquire(b);
     AHardwareBuffer_release(b);
@@ -193,6 +193,7 @@ int main(void) {
     static const int cases[][3]={
         {320,320,320}, {1024,1024,1024}, {1024,1024,1280},
         {1280,1440,1536}, {1296,1456,1312}, {1440,1280,1440},
+        {1808,1808,1856}, {1824,1824,1856}, {1840,1840,1856},
         {1536,1536,2048}, {2048,2048,2048}, {2560,2560,2560}
     };
     for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
