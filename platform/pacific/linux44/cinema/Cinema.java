@@ -46,8 +46,18 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
         main=new Handler();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowManager.LayoutParams lp=getWindow().getAttributes();
-        lp.preferredRefreshRate=60f;
-        getWindow().setAttributes(lp);
+        Display display=getWindowManager().getDefaultDisplay();
+        Display.Mode current=display.getMode();
+        for (Display.Mode mode:display.getSupportedModes()) {
+            if (mode.getPhysicalWidth()!=current.getPhysicalWidth() ||
+                mode.getPhysicalHeight()!=current.getPhysicalHeight() ||
+                !FrameReport.matches(FrameReport.FPS,mode.getRefreshRate())) continue;
+            lp.preferredDisplayModeId=mode.getModeId();
+            getWindow().setAttributes(lp);
+            break;
+        }
+        log("cadence fps=%d active=%.3f preferred_mode=%d",FrameReport.FPS,
+            current.getRefreshRate(),lp.preferredDisplayModeId);
         immersive();
         // A launcher opens the streaming player. Preserve the explicit
         // component-only and stream_frames controls used for comparisons.
@@ -80,7 +90,7 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
         m.setScale(span/w,span*9f/(32f*h),w/2f,h/2f);
         if (w<h) m.postRotate(90,w/2f,h/2f);
         screen.setTransform(m);
-        log("window=%dx%d turn=%d hz=%.2f requested=60",w,h,w<h?90:0,
+        log("window=%dx%d turn=%d hz=%.2f",w,h,w<h?90:0,
             getWindowManager().getDefaultDisplay().getRefreshRate());
     }
     public void onSurfaceTextureSizeChanged(SurfaceTexture st,int w,int h) { fit(w,h); }

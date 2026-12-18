@@ -28,6 +28,9 @@ final class TestFrameReport {
         return f;
     }
     public static void main(String[] a) {
+        check(FrameReport.matches(24,72.00001f) && FrameReport.matches(30,59.94f));
+        check(!FrameReport.matches(30,72f) && !FrameReport.matches(24,60f));
+        check(!FrameReport.matches(25,60f) && !FrameReport.matches(30,Float.NaN));
         bounds(1440,2560,360,0,720,2560,90);
         bounds(2560,1440,0,360,2560,720,0);
         bounds(720,2560,0,0,720,2560,90);
