@@ -1,66 +1,93 @@
-# Go Cinema Android 14 software playback probe
+# Go Cinema for Android 14 — bounded audio streaming
 
-The original Cinema player relies on VrApi surfaces on Android 7.1. This
-Android 14 diagnostic uses a regular Activity, one HEVC MediaCodec output
-Surface feeding a TextureView, and an AudioTrack containing the decoded
-six-second PCM clip. It requests 60 Hz for 30 fps. It is a fixed stereo
-screen with no lens distortion correction, head tracking, asynchronous
-reprojection or external file picker.
+[The existing static control](STATIC.md) remains the default. Both paths
+use the same six-second [licensed stereo excerpt](assets/NOTICE.txt) and
+Activity. The optional path uses one software AAC decoder, one bounded
+six-packet queue and a separate audio-priority writer. Only the writer
+calls AudioTrack. HEVC rendering uses a separate worker and its frame
+callbacks have a dedicated HandlerThread so delayed UI callbacks can be
+distinguished from decoder stalls. TextureView updates still run on the UI
+thread. No microphone or storage permission is requested.
 
-## Private offline build
+## Build and check
 
-Use the signed Android 14 software guest with the software media profile.
-The APK requests no permissions. It checks for the Pacific lab kernel,
-the default audio stub and no physical PCM device. Keep generated movie
-files and APKs out of source control.
+Use the private local source and dependencies described in STATIC.md.
+Run `bash clip.sh "$SOURCE"` only if the bundled clip is absent. Then run
+`bash build.sh` and `bash test.sh`. The host tests exercise timestamp
+alignment, delayed callbacks, missing and stale timestamps, underrun
+deltas, buffer growth, content checks, APK signing and alignment. They do
+not simulate the Android mixer.
 
-Use a local copy of the Sunflower 1080p30 stereo above/below MP4 named
-`bbb_sunflower_1080p_30fps_stereo_abl.mp4` in the original distribution.
-The script checks the source digest. The film places the left eye on top.
-See [the source and license notice](assets/NOTICE.txt) for attribution.
-This excerpt is 60 to 66 seconds. Each 320 × 180 eye has 32 horizontal
-and 18 vertical pixels of padding per side. The packed 768 × 216 image
-maps to one 16:9 video per eye, with the left eye first. The Activity
-rotates the whole packed frame clockwise on the portrait Go panel.
-
-Set JAVA_HOME, ANDROID_JAR and D8_JAR, put Android build tools and zip
-on PATH, and use FFmpeg 7.1 with libx265 and AAC. Override FFMPEG if needed.
-Run the following commands in this directory.
-
-```sh
-bash clip.sh "$SOURCE"
-python3 -B verify.py
-bash build.sh
-aapt dump permissions cinema.apk
-```
-
-Builds use a new disposable signing key. Install on a fresh RAM guest.
-Stage the APK in the guest and use its UID 2000 command runner.
+Install this APK **once on a fresh RAM guest**. Each new build has a fresh
+local test key. Use the UID 2000 guest command runner, distinct from the
+recovery shell. Wait for install success before launching. A package
+frozen during optimization may log a launch attempt without starting
+the process.
 
 ```sh
 cmd package install --user 0 /data/local/tmp/cinema.apk
-cmd activity start -W --user 0 -n org.gorevival.cinema14/.Cinema
+cmd activity start -W --user 0 -n org.gorevival.cinema14/.Cinema --ei stream_frames 3072
 ```
 
-## What to check
+Wait for the final `PacificCinema` result and allow the Activity to exit
+before each additional run. If the main thread stalls, inspect both
+Activity and framework logs. A launch response alone is insufficient.
 
-The Activity logs under `PacificCinema` once per 30 queued frames, then
-finishes. The host check decodes 180 frames, checks that the eyes differ
-and move, and checks both audio channels. Device counters distinguish
-codec output submission, frame-render callbacks and TextureView updates.
+| Test | Extra arguments to the same start command |
+|---|---|
+| Static, full predecode control | none |
+| Conservative streaming reference | `--ei stream_frames 4104 --ez adaptive false` |
+| Default trial with recovery | `--ei stream_frames 3072` |
+| Lower buffer trial with recovery | `--ei stream_frames 2048` |
+| Fixed-size trial | add `--ez adaptive false` |
+| Normal performance mode request | add `--ez low_latency false` |
 
-The AudioTrack playback head paces timed video release. When a valid
-AudioTimestamp is available, the app estimates video PTS minus the
-audio position extrapolated to the codec callback's monotonic timestamp.
-Positive values indicate video ahead. `first_head_ms` measures time from
-AudioTrack.play to first observed progress, including polling delay.
-`late` counts submissions more than one frame behind the playback head.
-Neither quantity measures acoustic latency. This guest has a software
-sink. A missing timestamp is logged as unavailable. The six-second
-prebuffer avoids concurrent AAC decoding and cannot establish sustained
-playback at movie resolution.
+The stream runs at 48 kHz stereo PCM16. Requested 2,048 and 3,072 frames
+correspond to 42.67 and 64 ms of PCM respectively. They are buffer sizes,
+not measured output delays. The writer primes the negotiated buffer
+before starting the playback clock. It requests Android's low-latency
+performance mode unless disabled. Check the actual mode (1 = low latency,
+0 = normal), capacity, threshold and buffer size in the log. On an underrun
+it can grow from 2,048 to 3,072 then 4,104 frames with a 250 ms cooldown.
+No buffer shrink takes place mid-clip.
 
-PASS requires all 180 frames submitted, at least 170 renderer callbacks,
-160 TextureView updates and 285,000 playback-head frames. It does not
-prove physical scanout. Check MDP counters and the through-lens image
-independently. The app stops on pause and starts fresh on a new launch.
+## Interpret results
+
+* `underruns_steady` is the change in AudioTrack's underrun count between
+  playback-head positions 24,000 and 264,000. It reports -1 when either
+  edge lacks a sample within 100 ms. Startup and drain are excluded.
+  `underruns_before_drain` includes startup. Check `resize` events, `grows`
+  and `final` before attributing a run to the requested size.
+* `tail_us` estimates time remaining to present the newest submitted
+  sample at the software sink. It subtracts the AudioTimestamp position
+  extrapolated to observation time from the total frames accepted by
+  AudioTrack. `head_lag_us` instead compares the playback head with that
+  software timestamp. `queue_frames` is accepted frames minus the head.
+  No acoustic or physical-output measurement is implied.
+* The video clock uses AudioTimestamp when available and falls back to
+  playback-head progress. `ts_paced` counts submissions using the former.
+  `av_n` counts frame-render events from 0.5 to 5.5 seconds with a valid
+  audio timestamp no more than 80 ms away. Timestamps are matched by the
+  original monotonic event time even when callback delivery is delayed.
+  Positive `video_minus_audio_us_p50` means video leads the software
+  presentation clock. Check `av_abs_us_p95` for jitter and reject sparse
+  coverage. With no valid samples the output is `n/a`. The static control
+  logs a raw instantaneous estimate which can be stale after UI stalls.
+* Streaming PASS requires all 180 submissions, at least 170 render callbacks
+  and 160 TextureView updates, the entire decoded PCM stream accepted and
+  drained, at least 285,000 playback-head frames and zero steady underruns.
+  This does not establish A/V precision. Check `av_n`, `av_abs_us_p95`,
+  `late`, and independent MDP scanout evidence. When comparing configurations
+  require stable video and zero underruns first. Compare delays only for
+  runs with matching actual mode, fixed effective size and good timestamp
+  coverage. Repeat before selecting an operational setting.
+
+## Prior measurements
+
+On boot 149 the original static control decoded 288,768 stereo frames.
+It submitted 180 video frames but observed just 127 renderer callbacks
+and six texture updates. That run was incomplete. A separate remote
+submix loopback run had zero underruns at 4,104 frames but 155 at 960.
+The submix includes an input path and cannot establish this app's output
+delay. On boot 150 Package Manager rejected Cinema startup as frozen.
+Neither boot establishes the performance of this new streaming APK.
