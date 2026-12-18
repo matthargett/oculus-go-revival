@@ -20,6 +20,9 @@ class Lab:
         self.args = args
 
     def retain(self, path, matches):
+        if (getattr(self.args, "adsp", None) and path == "/soc/qcom,lpass@9300000"
+                and matches == {"qcom,pil-tz-generic"}):
+            return True
         if self.args.venus and path == "/soc/qcom,venus@ce0000" and matches == {"qcom,pil-tz-generic"}:
             return True
         if self.args.imu and matches <= {"oculus,minisensor", "oculus,lis2mdl"}:
@@ -47,6 +50,13 @@ file /init init 0755 0 0
 file /lab lab 0755 0 0
 """
             files = {}
+            if self.args.adsp:
+                import adsp_lab
+                config = (out / ".config").read_text().splitlines()
+                require("CONFIG_MSM_ADSP_LOADER=y" in config and "CONFIG_HTC_AUDIO_DEBUG=y" not in config,
+                        "unexpected ADSP loader configuration")
+                spec += adsp_lab.stage(self.args.adsp, root)
+                cmd.append("-DLAB_ADSP")
             if self.args.android_abi:
                 cmd.append("-DLAB_ANDROID")
             if self.args.venus:
@@ -119,7 +129,8 @@ file /lab lab 0755 0 0
                 require(kind not in (2, 3), "init must be static")
             (root/"spec").write_text(spec)
             cpio = subprocess.check_output([out/"usr/gen_init_cpio", "-t", "0", "spec"], cwd=root)
-            require(len(cpio) < (native_lab.MAX_RAW if self.args.native else 2*1024*1024) and elf in cpio and b"TRAILER!!!" in cpio,
+            limit = native_lab.MAX_RAW if self.args.native else (12 if self.args.adsp else 2)*1024*1024
+            require(len(cpio) < limit and elf in cpio and b"TRAILER!!!" in cpio,
                     "bad or oversized cpio")
             packed = gzip.compress(cpio, mtime=0)
             if self.args.native and len(packed) > native_lab.MAX_PACKED:
@@ -139,6 +150,7 @@ if __name__ == "__main__":
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, choices=range(0, 16), default=1,
                      help="extra seconds per refresh rate")
+    cli.add_argument("--adsp", type=Path, help="private Go vendor firmware directory for isolated LPASS")
     cli.add_argument("--android-abi", action="store_true", help="test Binder, shared memory and a BPF array")
     cli.add_argument("--decode-frame", action="store_true", help="verify HEVC and AVC NV12 frames")
     cli.add_argument("--venus", type=Path, help="private directory with Go Venus firmware")
@@ -152,6 +164,8 @@ if __name__ == "__main__":
     cli.add_argument("--bt-host", type=Path, help="original Go adapter address, six private HCI bytes")
     cli.add_argument("--pair", type=Path, help="pinned DualSense address, six private HCI bytes")
     args = cli.parse_args()
+    require(not args.adsp or (args.no_display and not any((args.kgsl, args.venus, args.imu, args.bt, args.android_abi))),
+            "--adsp requires --no-display with no other workers")
     require(not args.android_abi or (args.no_display and not any((args.kgsl, args.venus, args.imu, args.bt))),
             "--android-abi requires --no-display with no other workers")
     require(not args.decode_frame or args.venus, "--decode-frame requires --venus")
@@ -165,7 +179,7 @@ if __name__ == "__main__":
             "--pair needs --bt, --bt-host, --fast and --no-display with no other probes")
     require(not args.bt_host or args.bt, "adapter needs bt")
     require(not args.fast or args.bt, "fast needs bt")
-    require(not args.no_display or args.kgsl or args.imu or args.bt or args.venus or args.android_abi,
+    require(not args.no_display or args.kgsl or args.imu or args.bt or args.venus or args.android_abi or args.adsp,
             "no active test")
     # RAM disks can contain adapter and peer identities and private firmware.
     os.umask(0o077)
