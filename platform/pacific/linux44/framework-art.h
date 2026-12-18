@@ -16,8 +16,27 @@ static void start_art_daemon(void) {
             check(!prctl(PR_CAP_AMBIENT,PR_CAP_AMBIENT_RAISE,c,0,0));
         check(!prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0));
         for(int i=3;i<1024;i++) close(i);
+#if TEST_ACTIVITIES
+        // Binder unregisters the lazy service after its last reference.
+        // Recovery init cannot restart a service in this private namespace.
+        for (int run=0;run<20;run++) {
+            pid_t daemon=fork();
+            if (daemon<0) _exit(126);
+            if (!daemon) {
+                execl("/apex/com.android.art/bin/artd","artd",(char*)NULL);
+                _exit(127);
+            }
+            int status;
+            pid_t result;
+            do result=waitpid(daemon,&status,0); while (result<0 && errno==EINTR);
+            if (result!=daemon || !WIFEXITED(status) || WEXITSTATUS(status)) _exit(1);
+            usleep(150000);
+        }
+        _exit(0);
+#else
         execl("/apex/com.android.art/bin/artd","artd",(char*)NULL);
         _exit(127);
+#endif
     }
     logmsg("artd pid=%d\n",pid);
 }
