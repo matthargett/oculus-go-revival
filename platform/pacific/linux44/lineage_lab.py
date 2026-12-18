@@ -97,6 +97,8 @@ class Lineage:
                         rc = (HERE/'lineage.rc').read_bytes()
                         if self.args.kgsl:
                             rc += (HERE/'lineage-gpu.rc').read_bytes()
+                        if self.args.panel:
+                            rc += (HERE/'lineage-panel.rc').read_bytes()
                         if self.args.framework == "full":
                             # Recovery Binder uses the RECO wire tag. Start the matching
                             # SYST context manager inside the verified image instead.
@@ -178,7 +180,8 @@ if __name__ == "__main__":
     cli.add_argument("--framework", choices=["probe", "full"])
     cli.add_argument("--kgsl", type=Path)
     cli.add_argument("--egl", type=Path)
+    cli.add_argument("--panel", action="store_true", help="enable a shell framebuffer test on the Go")
     args = cli.parse_args()
     require(not args.egl or args.kgsl, "EGL requires KGSL")
     os.umask(0o077)
-    build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, False, Lineage(args))
+    build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, args.panel, Lineage(args))
