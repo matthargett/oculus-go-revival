@@ -349,7 +349,7 @@ Audio pinctrl and flash LED probes still failed.
 ### Active RAM diagnostics on an EVT
 
 We checked both 64 MiB boot partitions by SHA-256 before and after
-each of 21 further temporary boots. All matched. The last run ended in
+each of 23 further temporary boots. All matched. The last run ended in
 Android 7.1.1 on slot B with Linux 3.18.31 and non-root ADB. The
 [active lab](../platform/pacific/linux44/LAB.md) runs one bounded worker
 at a time under an ARM64 init. The sensors stream together. The tests
@@ -426,7 +426,21 @@ This reproduces a short connection without Android's Bluetooth service.
 The initial socket error cannot identify the side that ended the link.
 The updated test includes an event-only HCI observer, a limited host
 Device ID responder and a three-second delay before light and motor
-commands. Sustained interaction remains unverified.
+commands.
+
+The [same-image comparison](../platform/pacific/linux44/HID-RAM.md#power-comparison-on-one-go-evt)
+then captured a remote termination (0x13) on battery after 1.578 s,
+before the effects began. The pad was discharging in the 0–9% band.
+It delivered 1,212 valid reports including Cross, left stick and gyro.
+With external power connected, the pad reported charging in the same
+band and completed all 12 seconds. The Go received 9,384 valid reports,
+zero invalid reports and a maximum 30 ms gap. Cross, D-pad, both sticks,
+both triggers, touch motion and gyro registered. The wearer confirmed
+cyan light and rumble. There was no disconnect before the scheduled
+Bluetooth shutdown. The charged, unplugged case remains open.
+
+Both display-disabled boots logged a startup warning that the MDSS
+display clock stayed on. The warning preceded radio initialization.
 
 ### Earlier offline build
 
