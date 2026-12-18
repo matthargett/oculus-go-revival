@@ -87,3 +87,33 @@ The system Binder client sent a SYST header to the recovery service
 manager, which expected RECO. A compatible service manager and a real
 permission service are required for that route. The lighter modes run
 different framework APIs and never substitute a permission response.
+
+## Run the actual GPU code on Android 14
+
+Use the [verified allocator lab](../ALLOCATOR.md) and
+[renderer providers](../../../../openxr/scene/full-eyes/apk/README.md).
+Supply the existing Pixel and GLES APKs and the updated Dawn APK containing
+the robust EGL fallback. Export the same build variables as above plus
+ANDROID_NDK_HOME, HYPERXR and SCENE (the openxr/scene directory). Use
+`bash build-render.sh "$PRISM" "$PRIVATE/apptest"` instead of build.sh.
+Set check-native, run-vulkan and run-gles to mode 0555 in the RAM stage.
+Keep other inputs read-only. Upload display.sqfs first, then framework.sqfs.
+Use the [framework supervisor](../FRAMEWORK-LOOP.md).
+
+The generated launcher requests --render. In a shell-UID Android 14
+app_process64, Android's framework reads the package manifests and verifies
+the entry points. For each package it extracts a private set of libraries,
+executes the renderer in a fresh API 34 child with an 18-second deadline
+and deletes the extraction. The Vulkan provider resolves system Vulkan
+before the APK's legacy compatibility dependency. All GPU dispatch uses
+the system and vendor libraries in the two verified images.
+
+Run `python3 -B verify-framework-app.py "$PRIVATE/log-1" --render`.
+Retrieve the first frames named prism-full-apk-vulkan.ppm,
+prism-full-apk-gles.ppm and prism-full-apk-dawn-gles.ppm from
+/data/local/tmp. Each should be 2560×1440 with the left eye first.
+All three matched the independent references byte for byte.
+
+This test exercises renderers directly. The normal Android activity
+lifecycle, launcher, input routing, real XR session and scanout require
+separate tests.

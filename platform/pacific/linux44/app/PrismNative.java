@@ -29,7 +29,7 @@ final class PrismNative {
         Os.chmod(dest.getPath(),0444);
     }
 
-    static void check(File apkFile, boolean pixel) throws Exception {
+    static void check(File apkFile, boolean pixel, boolean render) throws Exception {
         File dir=new File("/data/local/tmp","prism-"+Long.toHexString(System.nanoTime()));
         if (!dir.mkdir()) throw new IOException("cannot create private directory");
         File prism=new File(dir,"libprism.so");
@@ -57,6 +57,23 @@ final class PrismNative {
             int status=process.waitFor();
             if (status!=0) throw new IOException("native probe failed status="+status);
             System.out.println("pacific-native linked " + apkFile.getName());
+            if (render) {
+                String exe=pixel?"run-vulkan":"run-gles";
+                String soDir=dir.getAbsolutePath();
+                ProcessBuilder renderer=new ProcessBuilder("/system/bin/toybox","timeout","-s","KILL","18",
+                    new File(apkFile.getParentFile(),exe).getAbsolutePath());
+                renderer.environment().clear();
+                renderer.environment().put("ANDROID_ROOT","/system");
+                renderer.environment().put("ANDROID_DATA","/data");
+                renderer.environment().put("TMPDIR","/data/local/tmp");
+                renderer.environment().put("LD_LIBRARY_PATH",soDir);
+                Process gpu=renderer.redirectErrorStream(true).start();
+                try (BufferedReader reader=new BufferedReader(new InputStreamReader(gpu.getInputStream()))) {
+                    for (String line;(line=reader.readLine())!=null;) System.out.println(line);
+                }
+                if (gpu.waitFor()!=0) throw new IOException("renderer failed " + apkFile.getName());
+                System.out.println("pacific-native rendered " + apkFile.getName());
+            }
         } finally {
             prism.delete(); xr.delete(); vk.delete();
             if (!dir.delete()) throw new IOException("native cleanup");
