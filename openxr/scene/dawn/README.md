@@ -129,3 +129,17 @@ python3 openxr/scene/dawn/checks/verify.py --pixel dawn.log
 
 Omit `--pixel` for a GLES-only log. The verifier selects the last process
 for each backend and rejects missing subcase groups and incomplete logs.
+
+### Context creation with the Sailfish driver
+
+On the Go running Android 14 system EGL, Adreno V@384.0 accepted
+the adapter context but rejected Dawn's device with EGL_BAD_ATTRIBUTE.
+A trace narrowed this to the EGL 1.5 robust-access attribute (0x31b2).
+The fallback retries only when robustness was requested and the driver
+advertises EGL_EXT_create_context_robustness. It substitutes 0x30bf with
+the same true value. Check GL_CONTEXT_ROBUST_ACCESS_EXT on the resulting
+context and stop if this guarantee is missing.
+
+The ARM64 APK renderer then imported six EGLImages and reproduced its
+1280×1440 per-eye reference frame. This is a private Dawn EGL resolver.
+Other apps and the system driver are unchanged.
