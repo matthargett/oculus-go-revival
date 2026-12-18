@@ -26,6 +26,7 @@ qcom,mdss-fb qcom,kgsl-3d0 oculus,minisensor oculus,lis2mdl
 qcom,cnss qcom,pil-tz-generic qcom,pil-q6v55-mss qcom,android-usb
 qcom,dwc-usb3-msm snps,dwc3 qcom,usb-bam-msm qcom,usb-ssphy-qmp-v2
 qcom,qusb2phy qcom,usb-audio-qmi-dev qcom,usb-dbm-1p5
+qcom,msm8996-asoc-snd-tasha
 """.split())
 REQUIRED = set("""
 qcom,ufshc qcom,sdhci-msm qcom,pci-msm qcom,qpnp-smbcharger qcom,qpnp-fg
