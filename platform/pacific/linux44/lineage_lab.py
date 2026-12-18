@@ -23,6 +23,10 @@ USB = {
     "/soc/ssphy@7410000": "qcom,usb-ssphy-qmp-v2",
     "/soc/dbm@6af8000": "qcom,usb-dbm-1p5",
 }
+GPU = {"/soc/qcom,kgsl-3d0@b00000": "qcom,kgsl-3d0",
+       "/soc/qcom,kgsl-hyp": "qcom,pil-tz-generic"}
+FIRMWARE = ("a530_pm4.fw", "a530_pfp.fw", "a530v3_gpmu.fw2", "a530v3_seq.fw2",
+            "a530_zap.mdt", "a530_zap.b00", "a530_zap.b01", "a530_zap.b02")
 PROGRAMS = {"sh", "linker64", "init", "adbd", "servicemanager", "toolbox", "toybox"}
 
 
@@ -61,7 +65,8 @@ class Lineage:
         self.args = args
 
     def retain(self, path, matches):
-        return path in USB and matches == {USB[path]}
+        return ((path in USB and matches == {USB[path]}) or
+                (self.args.kgsl and path in GPU and matches == {GPU[path]}))
 
     def ramdisk(self, out, cc):
         with tempfile.TemporaryDirectory() as folder:
@@ -89,13 +94,50 @@ class Lineage:
                     elif name.startswith("system/bin/") and name[11:] in PROGRAMS:
                         add(name, data, 0o755)
                     elif name == "system/etc/init/hw/init.rc":
-                        add(name, (HERE/'lineage.rc').read_bytes(), 0o644)
+                        rc = (HERE/'lineage.rc').read_bytes()
+                        if self.args.kgsl:
+                            rc += (HERE/'lineage-gpu.rc').read_bytes()
+                        add(name, rc, 0o644)
+                    elif name == "system/etc/ld.config.txt":
+                        data = b"dir.artlab = /data/local/tmp/art/bin\n" + data
+                        data += (b"\n[artlab]\nnamespace.default.isolated = false\n"
+                                 b"namespace.default.visible = true\n"
+                                 b"namespace.default.search.paths = /system/${LIB}:/data/local/tmp/art/${LIB}\n")
+                        add(name, data, 0o644)
                     elif (name.startswith("system/lib64/") or name in (
                             "system/etc/cgroups.json", "system/etc/ld.config.txt",
                             "system/etc/ramdisk/build.prop", "system/etc/ueventd.rc",
                             "system/etc/mkshrc", "system/etc/init/servicemanager.recovery.rc",
                             "prop.default", "sepolicy") or name.endswith("_contexts")):
                         add(name, data, 0o644)
+            if self.args.kgsl:
+                spec.extend(["dir /lib 0755 0 0", "dir /vendor/firmware 0755 0 0",
+                             "slink /lib/firmware /vendor/firmware 0777 0 0"])
+                for name in FIRMWARE:
+                    f = self.args.kgsl / name
+                    require(f.is_file() and not f.is_symlink() and 0 < f.stat().st_size < 262144,
+                            "missing graphics firmware " + name)
+                    add("vendor/firmware/" + name, f.read_bytes(), 0o444)
+            if self.args.egl:
+                spec.extend(["dir /vendor/lib64 0755 0 0", "dir /vendor/lib64/egl 0755 0 0",
+                             "slink /system/vendor /vendor 0777 0 0", "dir /system/lib64/hw 0755 0 0"])
+                # The API 25 EGL dispatch library dlopens these wrappers by
+                # absolute path even when received through LD_LIBRARY_PATH.
+                for name in ("libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so"):
+                    path = self.args.egl / name
+                    require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size < 2 << 20,
+                            "missing GLES wrapper " + name)
+                    add("system/lib64/" + name, path.read_bytes(), 0o644)
+                for name in ("libEGL_adreno.so", "libGLESv2_adreno.so", "libGLESv1_CM_adreno.so",
+                             "eglSubDriverAndroid.so", "gralloc.msm8996.so"):
+                    f = self.args.egl / name
+                    require(f.is_file() and not f.is_symlink() and 0 < f.stat().st_size < 18 << 20,
+                            "missing driver " + name)
+                    if name.startswith("gralloc"):
+                        add("system/lib64/hw/gralloc.default.so", f.read_bytes(), 0o644)
+                        add("system/lib64/hw/"+name, f.read_bytes(), 0o644)
+                    else:
+                        add("vendor/lib64/egl/"+name, f.read_bytes(), 0o644)
             spec.append("nod /dev/kmsg 0600 0 0 c 1 11")
             add("adb_keys", public_key(self.args.pubkey), 0o644)
             subprocess.run([cc, "-Os", "-ffreestanding", "-fno-stack-protector",
@@ -114,6 +156,9 @@ if __name__ == "__main__":
     for field in ("out", "cc", "backup", "donor", "pubkey", "dest"):
         cli.add_argument(field, type=Path)
     cli.add_argument("--hold", type=int, default=40, choices=range(20, 181, 2))
+    cli.add_argument("--kgsl", type=Path)
+    cli.add_argument("--egl", type=Path)
     args = cli.parse_args()
+    require(not args.egl or args.kgsl, "EGL requires KGSL")
     os.umask(0o077)
     build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest, False, Lineage(args))
