@@ -68,6 +68,12 @@ static void trusted_classpath(void) {
     check(count==4);
 }
 #include "idmap-bridge.h"
+#if TEST_SERVICES
+#include "framework-art.h"
+#include "framework-memory.h"
+#include "framework-net.h"
+#include "framework-stats.h"
+#endif
 static void launch_zygote(void) {
     android_env();
     check(!mount("tmpfs","/mnt","tmpfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,"mode=0755,size=8m"));
@@ -161,7 +167,7 @@ static void launch_zygote(void) {
         for(int i=3;i<1024;i++)if(i!=out && i!=rx)close(i);
         char b[4097];
         int total=0;
-        while(total<3*1024*1024) {
+        while(total<6*1024*1024) {
             int n=read(rx,b,sizeof(b)-1);
             if(n<0)_exit(0);
             if(n<14 || b[0]==2 || b[0]==5 || b[11]<4) continue;
@@ -239,7 +245,15 @@ static void launch_zygote(void) {
 #if TEST_HEALTH
     start_hal("/vendor/bin/hw/android.hardware.health@2.0-service.marlin",1000);
     private_dir("/data/misc/apexdata/com.android.art",0771,1082,1082);
+#if TEST_SERVICES
+    start_statistics();
+    start_art_daemon();
+    start_memory_services();
+    private_dir("/data/misc/net",0770,0,3005);
+    isolated_netd();
+#else
     start_hal("/apex/com.android.art/bin/artd",1082);
+#endif
 #endif
     pid_t p=fork();
     check(p>=0);
