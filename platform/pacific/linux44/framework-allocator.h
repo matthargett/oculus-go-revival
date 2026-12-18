@@ -61,6 +61,9 @@ static void start_hal(const char *bin,int uid) {
                        !strcmp(bin,"/vendor/bin/hw/android.hardware.graphics.composer@2.1-service");
         int n=uid!=1000?0:(vendor_manager?2:(compositor?3:1));
         if (!strcmp(bin,"/vendor/bin/hw/android.hardware.health@2.0-service.marlin")) n=0;
+#if TEST_RAM_VOLD
+        if (!strcmp(bin,"/linkerconfig/ram-vold")) n=0;
+#endif
         if (setgroups(n,groups) || setgid(uid) || setuid(uid) ||
             prctl(PR_SET_NO_NEW_PRIVS,1UL,0UL,0UL,0UL)) _exit(6);
         // artd needs the four signed, SDK-filtered classpaths prepared

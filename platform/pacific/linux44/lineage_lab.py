@@ -140,6 +140,7 @@ class Lineage:
                                 f"-DTEST_HEALTH={int(self.args.health)}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
+                                f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
                                 HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
                 spec.append("dir /framework-ld 0755 0 0")
@@ -166,6 +167,12 @@ class Lineage:
                     if self.args.framework == "services":
                         ld=b"dir.framework = /apex/com.android.tethering/bin\ndir.framework = /apex/com.android.os.statsd/bin\n"+ld
                     ld=b"dir.framework = /linkerconfig\n"+ld
+                if self.args.ram_vold:
+                    ram_vold = self.args.ram_vold.read_bytes()
+                    require(hashlib.sha256(ram_vold).hexdigest() ==
+                            "137200711c2660cd0dd317420242d7b0e4ebd2d80aeb3e852e33a7a71f64f1dc",
+                            "unexpected lab volume service")
+                    add("framework-ld/ram-vold", ram_vold, 0o755)
                 add("framework-ld/ld.config.txt", ld, 0o444)
                 add("system/bin/fwlab", (root/"fwlab").read_bytes(), 0o755)
             if self.args.kgsl:
@@ -222,7 +229,9 @@ if __name__ == "__main__":
     cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
     cli.add_argument("--zygote", action="store_true")
     cli.add_argument("--suspend-service",type=Path)
+    cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
     args = cli.parse_args()
+    require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
     require(not args.health or args.composer, "health test requires composer")
     require(not args.composer or args.zygote, "composer requires Zygote")
     require(not args.zygote or (args.allocator and args.suspend_service), "zygote requires allocator lab and signed suspend binary")
