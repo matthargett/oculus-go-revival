@@ -61,3 +61,23 @@ and reconciled 145 without app-data creation failures. The system server
 stopped at BatteryService because the default IHealth service was absent.
 The display services remained available. No APK was installed or launched
 through Activity Manager during this test.
+
+## Go display clock budget
+
+On BOE hardware, the phone composer sent a single 1440-wide source pipe
+for the entire portrait framebuffer. Capturing the Android layer worked
+even as the panel driver rejected pipe 64 with E2BIG. The vendor service
+logged MSMFB_ATOMIC_COMMIT error 7 and invalid present fences.
+
+The BOE timing includes 4,183 vertical lines at 72 Hz. The kernel computes
+1440 × 4183 × 72 × 1.05 = 455,378,112 Hz, above the 412,500,000 Hz MDP
+limit. Advertising a 720-wide maximum to the composer's
+[split routine](https://github.com/LineageOS/android_hardware_qcom_display/blob/lineage-21.0/msm8996/sdm/libs/core/resource_default.cpp#L426-L448)
+asks it to divide the portrait framebuffer along the DSI link boundary.
+Each pipe now needs 227,689,056 Hz. Each eye still spans **both** links.
+
+The change is limited to the temporary composer profile. Check that the
+kernel and both DTBs are unchanged apart from qcom,max-pipe-width on the
+display node. Capture frame completion counters, the actual stereo layer
+and any MDSS validation failures. A mode list or vsync alone cannot
+establish visible output.
