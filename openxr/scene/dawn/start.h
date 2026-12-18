@@ -16,6 +16,10 @@ struct DawnState {
     WGPUQueue queue{};
     bool adapted=false, created=false;
     std::atomic<int> errors{0};
+#ifdef PRISM_DAWN_VULKAN_ONLY
+    // Fold the unselected backend away in the standalone probe. No libEGL is loaded.
+    __attribute__((always_inline))
+#endif
     bool start(WGPUBackendType backend, dawn::native::opengl::EGLGetProcProc get=eglGetProcAddress) {
         DAWNLOG("Dawn begin backend %d", backend);
         instance = wgpuCreateInstance(nullptr);
@@ -25,8 +29,8 @@ struct DawnState {
         o.featureLevel=WGPUFeatureLevel_Compatibility;
         dawn::native::opengl::RequestAdapterOptionsGetGLProc gl;
         gl.getProc = get;
-        gl.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if (backend==WGPUBackendType_OpenGLES) {
+            gl.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
             if (!eglInitialize(gl.display, nullptr, nullptr)) return false;
             o.nextInChain=reinterpret_cast<WGPUChainedStruct*>(&gl);
         }

@@ -59,11 +59,7 @@ void pass(const wgpu::CommandEncoder& enc,const wgpu::TextureView& view,
 }
 } // namespace
 const void *binding(){return &egl;}
-bool init(XrInstance xr,XrSystemId id){
-    PFN_xrGetOpenGLESGraphicsRequirementsKHR req=nullptr;
-    XR(xrGetInstanceProcAddr(xr,"xrGetOpenGLESGraphicsRequirementsKHR",reinterpret_cast<PFN_xrVoidFunction*>(&req)));
-    XrGraphicsRequirementsOpenGLESKHR limits{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
-    XR(req(xr,id,&limits));
+static bool initContext(){
     state=std::make_unique<DawnState>();
     if(!state->start(WGPUBackendType_OpenGLES,stereo::resolve)) return false;
     egl.type=XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR;
@@ -84,7 +80,15 @@ bool init(XrInstance xr,XrSystemId id){
     LOG("Dawn EGL context=%p config=%d",egl.context,configID);
     return ext && strstr(ext,"GL_OVR_multiview2") && stereo::mv.attach;
 }
-bool images(XrSwapchain eyes[2]){
+bool init(XrInstance xr,XrSystemId id){
+    PFN_xrGetOpenGLESGraphicsRequirementsKHR req=nullptr;
+    XR(xrGetInstanceProcAddr(xr,"xrGetOpenGLESGraphicsRequirementsKHR",reinterpret_cast<PFN_xrVoidFunction*>(&req)));
+    XrGraphicsRequirementsOpenGLESKHR limits{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
+    XR(req(xr,id,&limits));
+    return initContext();
+}
+
+static bool initScene(const GLuint textures[2][count]){
     wgpu::Device dev(state->device);
     wgpu::ShaderSourceWGSL source;
     source.code=prismShader;
@@ -130,13 +134,8 @@ bool images(XrSwapchain eyes[2]){
         entries[1].textureView=lit;
         wgpu::BindGroupDescriptor warp{.layout=r.warp.GetBindGroupLayout(0),.entryCount=3,.entries=entries};
         r.bindWarp[eye]=dev.CreateBindGroup(&warp);
-        XrSwapchainImageOpenGLESKHR set[count]{};
-        for(auto& im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
-        uint32_t n=0;
-        XR(xrEnumerateSwapchainImages(eyes[eye],count,&n,reinterpret_cast<XrSwapchainImageBaseHeader*>(set)));
-        if(n!=count) return false;
         for(int j=0;j<count;++j)
-            if(!wrap(dev,set[j].image,r.out[eye][j])) return false;
+            if(!wrap(dev,textures[eye][j],r.out[eye][j])) return false;
     }
     // Mark both layers initialized in Dawn before the scoped multiview pass.
     auto enc=dev.CreateCommandEncoder();
@@ -146,6 +145,18 @@ bool images(XrSwapchain eyes[2]){
     wgpu::Queue(state->queue).Submit(1,&cb);
     LOG("Dawn ready, stereo array=%u, imported six EGLImages",stereo::mv.texture[0]);
     return !state->errors;
+}
+bool images(XrSwapchain eyes[2]){
+    GLuint textures[2][count];
+    for (int eye=0;eye<2;++eye){
+        XrSwapchainImageOpenGLESKHR set[count]{};
+        for(auto& im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
+        uint32_t n=0;
+        XR(xrEnumerateSwapchainImages(eyes[eye],count,&n,reinterpret_cast<XrSwapchainImageBaseHeader*>(set)));
+        if(n!=count) return false;
+        for(int j=0;j<count;++j) textures[eye][j]=set[j].image;
+    }
+    return initScene(textures);
 }
 bool draw(const Frame &frame,const uint32_t indices[2]){
     wgpu::Device dev(state->device);
