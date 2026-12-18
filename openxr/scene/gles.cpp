@@ -9,7 +9,7 @@ namespace {
 struct {
     XrGraphicsBindingOpenGLESAndroidKHR egl;
     EGLSurface surface;
-    GLuint scene,resolve,intermediate,stereo,output[2][count];
+    GLuint scene,bounce,resolve,intermediate[2],stereo[2],output[2][count];
 } gl;
 
 GLuint shader(GLenum type,const char *text) {
@@ -91,18 +91,22 @@ bool images(XrSwapchain eyes[2]) {
     gl.scene=program(gl_scene_vert,gl_scene_frag);
     gl.resolve=program(gl_resolve_vert,gl_resolve_frag);
     if (!gl.scene || !gl.resolve) return false;
-    glGenTextures(1,&gl.intermediate);
-    glBindTexture(GL_TEXTURE_2D_ARRAY,gl.intermediate);
-    glTexStorage3D(GL_TEXTURE_2D_ARRAY,1,GL_RGBA8,inner,inner,2);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-    glBindTexture(GL_TEXTURE_2D_ARRAY,0);
-    glGenFramebuffers(1,&gl.stereo);
-    glBindFramebuffer(GL_FRAMEBUFFER,gl.stereo);
-    multiview(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,gl.intermediate,0,0,2);
-    if (!complete()) return false;
+    gl.bounce=program(gl_bounce_vert,gl_bounce_frag);
+    if (!gl.bounce) return false;
+    for(int i=0;i<2;++i) {
+        glGenTextures(1,&gl.intermediate[i]);
+        glBindTexture(GL_TEXTURE_2D_ARRAY,gl.intermediate[i]);
+        glTexStorage3D(GL_TEXTURE_2D_ARRAY,1,GL_RGBA8,inner,innerHeight,2);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D_ARRAY,0);
+        glGenFramebuffers(1,&gl.stereo[i]);
+        glBindFramebuffer(GL_FRAMEBUFFER,gl.stereo[i]);
+        multiview(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,gl.intermediate[i],0,0,2);
+        if (!complete()) return false;
+    }
     for (int i=0;i<2;++i) {
         XrSwapchainImageOpenGLESKHR set[count]{};
         for (auto &im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
@@ -121,8 +125,8 @@ bool images(XrSwapchain eyes[2]) {
 }
 
 bool draw(const Frame &f,const uint32_t indices[2]) {
-    glBindFramebuffer(GL_FRAMEBUFFER,gl.stereo);
-    glViewport(0,0,inner,inner);
+    glBindFramebuffer(GL_FRAMEBUFFER,gl.stereo[0]);
+    glViewport(0,0,inner,innerHeight);
     glUseProgram(gl.scene);
     glUniform4fv(glGetUniformLocation(gl.scene,"eye"),2,&f.eye[0][0]);
     glUniform4fv(glGetUniformLocation(gl.scene,"rot"),2,&f.rot[0][0]);
@@ -130,9 +134,16 @@ bool draw(const Frame &f,const uint32_t indices[2]) {
     glUniform4fv(glGetUniformLocation(gl.scene,"anim"),1,f.anim);
     glUniform4fv(glGetUniformLocation(gl.scene,"opts"),1,f.opts);
     glDrawArrays(GL_TRIANGLES,0,3);
+    glBindFramebuffer(GL_FRAMEBUFFER,gl.stereo[1]);
+    glBindTexture(GL_TEXTURE_2D_ARRAY,gl.intermediate[0]);
+    glUseProgram(gl.bounce);
+    glUniform4fv(glGetUniformLocation(gl.bounce,"tanEye"),2,&f.tan[0][0]);
+    glUniform4fv(glGetUniformLocation(gl.bounce,"opts"),1,f.opts);
+    glDrawArrays(GL_TRIANGLES,0,3);
     glUseProgram(gl.resolve);
-    glViewport(0,0,width,width);
-    glBindTexture(GL_TEXTURE_2D_ARRAY,gl.intermediate);
+    glViewport(0,0,width,height);
+    glUniform4fv(glGetUniformLocation(gl.resolve,"tanEye"),2,&f.tan[0][0]);
+    glBindTexture(GL_TEXTURE_2D_ARRAY,gl.intermediate[1]);
     for (int i=0;i<2;++i) {
         glBindFramebuffer(GL_FRAMEBUFFER,gl.output[i][indices[i]]);
         glUniform4f(glGetUniformLocation(gl.resolve,"opts"),f.opts[0],f.opts[1],f.opts[2],float(i));
@@ -150,10 +161,11 @@ void shutdownImages() {
     glFinish();
     glUseProgram(0);
     for (auto &row:gl.output) glDeleteFramebuffers(count,row);
-    glDeleteFramebuffers(1,&gl.stereo);
-    glDeleteTextures(1,&gl.intermediate);
+    glDeleteFramebuffers(2,gl.stereo);
+    glDeleteTextures(2,gl.intermediate);
     glDeleteProgram(gl.scene);
     glDeleteProgram(gl.resolve);
+    glDeleteProgram(gl.bounce);
 }
 
 void shutdown() {

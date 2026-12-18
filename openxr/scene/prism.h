@@ -19,13 +19,13 @@
     ERR("%s failed %d", #expr, r_); return false; } } while (0)
 
 namespace prism {
-constexpr int width = 1024;
+extern int width, height;
 constexpr int count = 3;
 struct Frame {
     float eye[2][4], rot[2][4], tan[2][4], anim[4], opts[4];
 };
 static_assert(sizeof(Frame) == 128);
-extern int inner;
+extern int inner, innerHeight;
 bool init(XrInstance, XrSystemId);
 const void *binding();
 bool images(XrSwapchain eyes[2]);

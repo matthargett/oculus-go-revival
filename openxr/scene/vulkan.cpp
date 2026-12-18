@@ -30,12 +30,12 @@ struct {
     VkPipelineLayout layout;
     VkDescriptorSetLayout setLayout;
     VkDescriptorPool descriptors;
-    VkDescriptorSet set;
+    VkDescriptorSet set[2];
     VkSampler sampler;
-    Pipeline scene, resolve;
-    VkImage image;
-    VkDeviceMemory memory;
-    Target stereo, eyes[2][count];
+    Pipeline scene, bounce, resolve;
+    VkImage image[2];
+    VkDeviceMemory memory[2];
+    Target stereo[2], eyes[2][count];
 #define DECLARE(n) PFN_vk##n n;
     EXTRA(DECLARE)
 #undef DECLARE
@@ -55,7 +55,8 @@ bool target(Target &out, VkImage image, bool multi) {
     fb.renderPass=(multi?vk.scene:vk.resolve).pass;
     fb.attachmentCount=1;
     fb.pAttachments=&out.view;
-    fb.width=fb.height=multi?inner:width;
+    fb.width=multi?inner:width;
+    fb.height=multi?innerHeight:height;
     fb.layers=1;
     VK(vkCreateFramebuffer(d,&fb,nullptr,&out.fb));
     return true;
@@ -104,16 +105,19 @@ bool pipeline(Pipeline &p, bool multi) {
         stages[i].stage=i?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;
     }
     if (!(multi?shader(vk_scene_vert,stages[0].module):shader(vk_resolve_vert,stages[0].module))) return false;
-    if (!(multi?shader(vk_scene_frag,stages[1].module):shader(vk_resolve_frag,stages[1].module))) {
+    bool compiled = &p==&vk.bounce ? shader(vk_bounce_frag, stages[1].module) :
+                    multi ? shader(vk_scene_frag,stages[1].module) :
+                            shader(vk_resolve_frag,stages[1].module);
+    if (!compiled) {
         vkDestroyShaderModule(d,stages[0].module,nullptr);
         return false;
     }
     VkPipelineVertexInputStateCreateInfo vertex{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     assembly.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    uint32_t n=multi?inner:width;
-    VkViewport port{0,0,float(n),float(n),0,1};
-    VkRect2D rect{{0,0},{n,n}};
+    uint32_t n=multi?inner:width, h=multi?innerHeight:height;
+    VkViewport port{0,0,float(n),float(h),0,1};
+    VkRect2D rect{{0,0},{n,h}};
     VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     viewport.viewportCount=viewport.scissorCount=1;
     viewport.pViewports=&port;
@@ -145,19 +149,19 @@ bool pipeline(Pipeline &p, bool multi) {
     return true;
 }
 
-bool stereoImage() {
+bool stereoImage(int i) {
     const auto d=vk.binding.device;
     VkImageCreateInfo im{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     im.imageType=VK_IMAGE_TYPE_2D;
     im.format=format;
-    im.extent={uint32_t(inner),uint32_t(inner),1};
+    im.extent={uint32_t(inner),uint32_t(innerHeight),1};
     im.mipLevels=1;
     im.arrayLayers=2;
     im.samples=VK_SAMPLE_COUNT_1_BIT;
     im.usage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
-    VK(vkCreateImage(d,&im,nullptr,&vk.image));
+    VK(vkCreateImage(d,&im,nullptr,&vk.image[i]));
     VkMemoryRequirements req;
-    vkGetImageMemoryRequirements(d,vk.image,&req);
+    vkGetImageMemoryRequirements(d,vk.image[i],&req);
     VkPhysicalDeviceMemoryProperties props;
     vkGetPhysicalDeviceMemoryProperties(vk.binding.physicalDevice,&props);
     uint32_t index=0;
@@ -167,26 +171,17 @@ bool stereoImage() {
     VkMemoryAllocateInfo mem{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     mem.memoryTypeIndex=index;
     mem.allocationSize=req.size;
-    VK(vkAllocateMemory(d,&mem,nullptr,&vk.memory));
-    VK(vkBindImageMemory(d,vk.image,vk.memory,0));
-    if (!target(vk.stereo,vk.image,true)) return false;
-    VkSamplerCreateInfo samp{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    samp.magFilter=samp.minFilter=VK_FILTER_LINEAR;
-    samp.addressModeU=samp.addressModeV=samp.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    VK(vk.CreateSampler(d,&samp,nullptr,&vk.sampler));
-    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1};
-    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets=pool.poolSizeCount=1;
-    pool.pPoolSizes=&size;
-    VK(vk.CreateDescriptorPool(d,&pool,nullptr,&vk.descriptors));
+    VK(vkAllocateMemory(d,&mem,nullptr,&vk.memory[i]));
+    VK(vkBindImageMemory(d,vk.image[i],vk.memory[i],0));
+    if (!target(vk.stereo[i],vk.image[i],true)) return false;
     VkDescriptorSetAllocateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     set.descriptorPool=vk.descriptors;
     set.descriptorSetCount=1;
     set.pSetLayouts=&vk.setLayout;
-    VK(vk.AllocateDescriptorSets(d,&set,&vk.set));
-    VkDescriptorImageInfo info{vk.sampler,vk.stereo.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VK(vk.AllocateDescriptorSets(d,&set,&vk.set[i]));
+    VkDescriptorImageInfo info{vk.sampler,vk.stereo[i].view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet=vk.set;
+    write.dstSet=vk.set[i];
     write.descriptorCount=1;
     write.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     write.pImageInfo=&info;
@@ -292,7 +287,17 @@ bool images(XrSwapchain eyes[2]) {
     layout.pSetLayouts=&vk.setLayout;
     layout.pPushConstantRanges=&push;
     VK(vkCreatePipelineLayout(d,&layout,nullptr,&vk.layout));
-    if (!pipeline(vk.scene,true) || !pipeline(vk.resolve,false) || !stereoImage()) return false;
+    VkSamplerCreateInfo samp{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    samp.magFilter=samp.minFilter=VK_FILTER_LINEAR;
+    samp.addressModeU=samp.addressModeV=samp.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    VK(vk.CreateSampler(d,&samp,nullptr,&vk.sampler));
+    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,2};
+    VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    dp.maxSets=2; dp.poolSizeCount=1;
+    dp.pPoolSizes=&size;
+    VK(vk.CreateDescriptorPool(d,&dp,nullptr,&vk.descriptors));
+    if (!pipeline(vk.scene,true) || !pipeline(vk.bounce,true) || !pipeline(vk.resolve,false) ||
+        !stereoImage(0) || !stereoImage(1)) return false;
     for (int i=0;i<2;++i) {
         XrSwapchainImageVulkanKHR set[count]{};
         for (auto &im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR;
@@ -316,40 +321,42 @@ bool draw(const Frame &f,const uint32_t indices[2]) {
     bi.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     VK(vkBeginCommandBuffer(cmd,&bi));
 
-    // Discard both layers after previous resolve sampling has completed.
-    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-    barrier.image=vk.image;
-    barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,2};
-    barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
-    barrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
-    barrier.newLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    barrier.dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        0,0,nullptr,0,nullptr,1,&barrier);
-
     auto pass=[&](Pipeline p,Target target,uint32_t size,int eye) {
         VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         begin.renderPass=p.pass;
         begin.framebuffer=target.fb;
-        begin.renderArea.extent={size,size};
+        begin.renderArea.extent={size,uint32_t(eye<0?innerHeight:height)};
         vkCmdBeginRenderPass(cmd,&begin,VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,p.pipe);
         Frame constants=f;
-        if (eye>=0) {
+        if (p.pipe!=vk.scene.pipe) {
             constants.opts[3]=float(eye);
-            vk.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,vk.layout,0,1,&vk.set,0,nullptr);
+            vk.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,vk.layout,0,1,&vk.set[eye>=0?1:0],0,nullptr);
         }
         vkCmdPushConstants(cmd,vk.layout,VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(constants),&constants);
         vk.CmdDraw(cmd,3,1,0,0);
         vkCmdEndRenderPass(cmd);
     };
-    pass(vk.scene,vk.stereo,inner,-1);
-    barrier.oldLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    barrier.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    barrier.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    barrier.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
-    vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        0,0,nullptr,0,nullptr,1,&barrier);
+    for (int i=0;i<2;++i) {
+        // Discard both layers after previous resolve sampling has completed.
+        VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        barrier.image=vk.image[i];
+        barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,2};
+        barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+        barrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+        barrier.newLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            0,0,nullptr,0,nullptr,1,&barrier);
+
+        pass(i?vk.bounce:vk.scene, vk.stereo[i], inner, -1);
+        barrier.oldLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barrier.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        barrier.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0,0,nullptr,0,nullptr,1,&barrier);
+    }
     for (int i=0;i<2;++i) pass(vk.resolve,vk.eyes[i][indices[i]],width,i);
     VK(vkEndCommandBuffer(cmd));
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -372,10 +379,12 @@ void shutdownImages() {
         if (target.view) vkDestroyImageView(d,target.view,nullptr);
     };
     for (auto &row:vk.eyes) for (auto target:row) release(target);
-    release(vk.stereo);
-    if (vk.image) vkDestroyImage(d,vk.image,nullptr);
-    if (vk.memory) vkFreeMemory(d,vk.memory,nullptr);
-    const Pipeline *passes[]={&vk.scene,&vk.resolve};
+    for (int i=0;i<2;++i) {
+        release(vk.stereo[i]);
+        if (vk.image[i]) vkDestroyImage(d,vk.image[i],nullptr);
+        if (vk.memory[i]) vkFreeMemory(d,vk.memory[i],nullptr);
+    }
+    const Pipeline *passes[]={&vk.scene,&vk.bounce,&vk.resolve};
     for (auto pipeline:passes) {
         if (pipeline->pipe) vkDestroyPipeline(d,pipeline->pipe,nullptr);
         if (pipeline->pass) vkDestroyRenderPass(d,pipeline->pass,nullptr);

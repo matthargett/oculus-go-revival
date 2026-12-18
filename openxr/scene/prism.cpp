@@ -2,13 +2,14 @@
 #include <android/window.h>
 #include <android_native_app_glue.h>
 #include <math.h>
-#include <initializer_list>
+#include "quality.h"
 #include <stdio.h>
 #include <sys/system_properties.h>
 #include <string.h>
 
 namespace prism {
-int inner;
+int width, height, inner, innerHeight;
+static float center;
 namespace {
 constexpr auto stereo = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
 struct App {
@@ -21,17 +22,21 @@ struct App {
     XrTime epoch;
 
     bool open(ANativeActivity *activity) {
-        char value[PROP_VALUE_MAX] = {};
-        __system_property_get("debug.go.ffr", value);
-        inner = 320;
-        if (!strcmp(value,"0")) inner = width;
-        for (int side : {352, 384, 416, 448, 512, 640, 768}) {
-            char name[8];
-            snprintf(name,sizeof(name),"%d",side);
-            if (!strcmp(value,name)) inner=side;
+        char w[PROP_VALUE_MAX]{}, h[PROP_VALUE_MAX]{}, ffr[PROP_VALUE_MAX]{}, c[PROP_VALUE_MAX]{};
+        __system_property_get("debug.go.eye",w);
+        __system_property_get("debug.go.eye_height",h);
+        __system_property_get("debug.go.ffr",ffr);
+        __system_property_get("debug.go.center",c);
+        Quality q;
+        if (!quality(q,w,h,ffr,c)) {
+            ERR("invalid Prism eye, eye_height, ffr or center setting");
+            return false;
         }
+        width=q.width; height=q.height;
+        inner=q.inner; innerHeight=q.innerHeight; center=q.center;
         LOG("lighting=dual ssgi=6 volume=analytic");
-        LOG("render=%dx%dx2 resolve=%d FFR=%d", inner,inner,width,inner!=width);
+        LOG("render=%dx%dx2 resolve=%d FFR=%d", inner,innerHeight,width,inner!=width);
+        LOG("eye=%dx%d source=%dx%d center=%.3f",width,height,inner,innerHeight,center*inner/width);
         PFN_xrInitializeLoaderKHR loader;
         XR(xrGetInstanceProcAddr(XR_NULL_HANDLE,"xrInitializeLoaderKHR",
             reinterpret_cast<PFN_xrVoidFunction*>(&loader)));
@@ -76,7 +81,7 @@ struct App {
 #else
         swap.format=0x8058; // GL_RGBA8
 #endif
-        swap.width=swap.height=width;
+        swap.width=width; swap.height=height;
         swap.sampleCount=swap.faceCount=swap.arraySize=swap.mipCount=1;
         for (auto &eye:eyes) XR(xrCreateSwapchain(session,&swap,&eye));
         return images(eyes);
@@ -112,7 +117,7 @@ struct App {
         Frame f{};
         f.anim[0]=cosf(.66f*t); f.anim[1]=sinf(.66f*t);
         f.anim[2]=cosf(.95f*t); f.anim[3]=sinf(.95f*t);
-        f.opts[0]=t; f.opts[1]=float(inner)/width; f.opts[2]=float(inner);
+        f.opts[0]=float(inner)/width; f.opts[1]=float(innerHeight)/height; f.opts[2]=center;
         uint32_t indices[2];
         XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
         wait.timeout=XR_INFINITE_DURATION;
@@ -128,7 +133,7 @@ struct App {
             out[i].pose=v.pose;
             out[i].fov=v.fov;
             out[i].subImage.swapchain=eyes[i];
-            out[i].subImage.imageRect.extent={width,width};
+            out[i].subImage.imageRect.extent={width,height};
             XR(xrAcquireSwapchainImage(eyes[i],nullptr,&indices[i]));
             XR(xrWaitSwapchainImage(eyes[i],&wait));
             if (indices[i]>=count) return false;
