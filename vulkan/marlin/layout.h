@@ -44,7 +44,8 @@ static int marlin_layout(MarlinLayout *out, const Desc *d, Handle h) {
     if (src.magic != 0x676d736d || src.fd < 0 || src.meta < 0 || src.offset || src.meta_offset ||
             src.format != 1 || d->format != 1 || d->usage != 0x300 || d->layers != 1 ||
             (!small && !large && !xr) || src.width != (int32_t)d->stride ||
-            src.height != (small ? 64 : xr ? (int32_t)((d->height + 31) & ~31u) : 736) || src.size != d->stride * (uint32_t)src.height * 4 ||
+            src.height != (small ? 64 : xr ? (int32_t)d->height : 736) ||
+            src.size != d->stride * (uint32_t)src.height * 4 ||
             !(src.flags & 0x08) || (src.flags & 0x0b004400)) {
         fprintf(stderr, "share.unsupported_gralloc magic=%x flags=%x format=%d %dx%d size=%u\n",
                 src.magic, src.flags, src.format, src.width, src.height, src.size);

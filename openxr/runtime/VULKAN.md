@@ -138,7 +138,7 @@ and sampled usage. The private path recommends **1024×1024** per eye.
 For resolution tests it accepts dimensions from 320 through 2560 in
 steps of 16. The maximum is a request bound. The allocator can reject a
 particular size or run out of memory. Gralloc must supply a compatible
-RGBA8 allocation with the expected flags, stride, padded height and
+RGBA8 allocation with the expected flags, padded stride, requested height and
 byte count. A rejected layout never reaches the shared importer.
 A larger submitted texture only adds scene detail where the application
 also increases its shading rate.

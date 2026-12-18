@@ -101,11 +101,31 @@ pixels back to the CPU.
   attachment per call. Each dimension must be 320–2560 in steps of 16.
   The gralloc stride must cover the width, be a multiple of 32 and add
   at most 512 pixels. The handle must have flags `0x4100288`, height
-  rounded up to 32 rows and exactly four bytes per padded pixel. Client code must return ownership to the foreign
+  equal to the requested height and exactly four bytes per padded pixel.
+  A queue probe on one EVT Go found unchanged heights for all 109 square
+  sizes from 320 to 2048 in steps of 16. At 1808² it returned 1856×1808.
+  Rounding the row count up to 1824 rejected a valid allocation.
+  Client code must return ownership to the foreign
   queue family and synchronize access. Stop compositor use and release
   textures and Vulkan views before calling go_marlin_destroy. Destroy all
   imported images before device teardown. Only the final reference
   returns the original handle to its queue.
+
+## Check gralloc geometry
+
+On a dedicated development Go, run the optional ARM64 probe from this
+directory between timing trials. It checks 109 private queues one at a
+time. The CSV omits handles and addresses. A successful row validates
+metadata only. Stereo and pacing require separate rendering tests.
+
+```sh
+bin=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
+"${bin[0]}"/aarch64-linux-android25-clang -O2 -mcpu=kryo -std=c11 \
+    extent-probe.c -lmediandk -llog -o /tmp/go-extent-probe
+adb push /tmp/go-extent-probe /data/local/tmp/go-extent-probe
+adb shell 'chmod 700 /data/local/tmp/go-extent-probe && /data/local/tmp/go-extent-probe'
+adb shell rm -f /data/local/tmp/go-extent-probe
+```
 
 ## Dispatch limits
 
