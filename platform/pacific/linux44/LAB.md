@@ -36,3 +36,18 @@ correctly, 90 hardware vsync intervals per rate, and no DSI command
 timeouts. These checks cannot prove brightness, panel emission, optics,
 distortion correction, motion-to-photon latency or agreement with a
 wearer's IPD. This is an alignment chart and does not run VrApi.
+
+## Why the panel could stay dark
+
+The original 4.4 port could produce correct HWC scan timing while
+DSI0 timed out on the backlight command ending at register 0x67.
+On the BOE EVT, LK left the command DMA control at 0x94000000 on both
+links. Bit 31 requests a synchronized trigger, but the panel only
+sends DCS on its left link. Restoring the stock host-mode setup at
+LINK_READY changed this to 0x14000000 on both links and eliminated
+the timeouts. The fix requires the Pacific duty-cycle properties,
+left-only DCS and a video panel. Test with
+`sh test-pacific-dsi.sh "$TREE"` on the prepared source.
+
+To exercise the static C library compatibility path on the host, run
+`cc -std=c11 -O2 -Wall -Wextra -Werror test-lab-random.c -o /tmp/test-lab-random && /tmp/test-lab-random`.

@@ -1,0 +1,20 @@
+diff --git a/drivers/video/fbdev/msm/mdss_dsi.c b/drivers/video/fbdev/msm/mdss_dsi.c
+--- a/drivers/video/fbdev/msm/mdss_dsi.c
++++ b/drivers/video/fbdev/msm/mdss_dsi.c
+@@ -2969,6 +2969,16 @@
+ 				ctrl_pdata->update_phy_timing);
+ 
+ 		rc = mdss_dsi_on(pdata);
++#ifdef CONFIG_PACIFIC_BOARD
++		/*
++		 * Continuous splash skips host setup. LK leaves command DMA
++		 * waiting for a second trigger, but Pacific sends DCS on the
++		 * left link only. Restore both hosts as in the 3.18 driver.
++		 */
++		if (!rc && pinfo->pacific_bl.denom && pinfo->dcs_cmd_by_left &&
++		    pinfo->mipi.mode == DSI_VIDEO_MODE)
++			mdss_dsi_op_mode_config(pinfo->mipi.mode, pdata);
++#endif
+ 		break;
+ 	case MDSS_EVENT_UNBLANK:
+ 		if (ctrl_pdata->on_cmds.link_state == DSI_LP_MODE)

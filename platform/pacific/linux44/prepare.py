@@ -29,6 +29,7 @@ SERIES = [
     "pacific-charge-fault.patch",
     "pacific-layer-color.patch",
     "pacific-split-probe.patch",
+    "pacific-dsi-link-ready.patch",
 ]
 
 
