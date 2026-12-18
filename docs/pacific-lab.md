@@ -668,8 +668,8 @@ Cinema command reported success with no focused window. The IMU
 stream, previously close to 1 kHz per sensor, stopped after sleep.
 The reader exited and the runtime reported peer=0 and tracked=0 on
 wake. The [launcher test](../openxr/prism14/CAPTURE.md#launching-from-a-clean-guest)
-now includes a temporary screen timeout option. The timeout option
-has only been host-tested.
+now includes a temporary screen timeout option. Boot 155 verified the
+change and restoration in the disposable user.
 
 The working procedure was to wake the guest, resolve each installed
 launcher component with MAIN + LAUNCHER and pass that component to
@@ -696,6 +696,30 @@ app focus. It does not exercise selecting a tile with a controller.
   Duplicated and swapped controls failed for each. This run also
   recorded 43 invalid present-fence warnings around startup and sleep.
   These results do not establish seamless display suspend or resume.
+
+#### Memory pressure during launcher handoffs
+
+Boot 155 changed the temporary user's 60-second timeout to five minutes
+and restored it before reboot. User 0 was unlocked, the framework was
+booted and 214 services were registered. The IMU reader delivered samples
+but reset several times. It did not finish calibration. GLES and Vulkan
+passed the full eye checks with 76 and 67 positive blocks respectively
+and no reversed blocks.
+
+Zygote reported four failed forks with ENOMEM at the next handoff.
+Activity Manager reported success for Dawn, but Vulkan retained focus.
+No Dawn process reached its renderer on this run. The previous demos had
+entered IDLE with no teardown records. Each can hold 42.19 MiB of eye
+images plus the renderer's working images. Three screenshots, a copy of
+the sealed audio volume and staged packages occupied another 61.5 MiB of
+tmpfs. These are possible contributors. The log does not identify which
+allocation or limit failed.
+
+Both six-second Cinema launches reached 180 callbacks. The first had one
+audio underrun and 20 late video releases. The second had four underruns
+and 96 late releases. Full window dumps during playback held Android's
+window manager lock for up to 870 ms. DisplayManager logged 35 rejected
+60 Hz requests. A successful codec count alone misses these failures.
 
 #### Updating the same stereo layer
 
