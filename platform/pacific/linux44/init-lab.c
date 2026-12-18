@@ -38,6 +38,10 @@ void report(const char *fmt, ...)
 #include "probe-kgsl.h"
 #endif
 
+#ifdef LAB_IMU
+#include "probe-imu.h"
+#endif
+
 static void bounded(void (*fn)(void), int seconds)
 {
     pid_t task=fork();
@@ -68,6 +72,9 @@ int main(void)
 #endif
 #ifdef LAB_KGSL
     bounded(probe_kgsl,10);
+#endif
+#ifdef LAB_IMU
+    bounded(probe_imu,6);
 #endif
     return 0;
 }
