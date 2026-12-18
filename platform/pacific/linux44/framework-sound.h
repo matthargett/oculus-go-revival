@@ -4,9 +4,15 @@
 #pragma once
 
 static void sound_mount(void) {
+#if TEST_SOFTWARE_MEDIA
+    const size_t size=11878400;
+    int fd=stage("/data/local/tmp/sound32.sqfs",size,
+        "28c11abc486ce032c6725af93e30be7c06ba8c5120ca68c5af95552e06528a6c");
+#else
     const size_t size=1028096;
     int fd=stage("/data/local/tmp/sound32.sqfs",size,
         "4eb4e8ac2bc0ee998c290c34b2e3d8930273a119998a245fe2221d95f55450d2");
+#endif
     check(fd>=0);
     // 0..33 are framework, APEX and display. 34..65 are reserved for apexd.
     mount_loop(fd,ROOT "/odm","squashfs",66,0,size);
