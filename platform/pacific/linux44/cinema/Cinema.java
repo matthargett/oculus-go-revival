@@ -8,6 +8,7 @@ import android.graphics.SurfaceTexture;
 import android.media.*;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.system.Os;
 import android.util.Log;
 import android.view.*;
@@ -84,7 +85,10 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                     check(Os.uname().release.equals("4.4.302-pacific") &&
                             new File("/odm/lib/hw/audio.primary.default.so").isFile() &&
                             !new File("/dev/snd").exists(),"requires Pacific software sink");
-                    play(surface);
+                    int frames=getIntent().getIntExtra("stream_frames",0);
+                    if (frames==0) play(surface);
+                    else stream(surface,frames,getIntent().getBooleanExtra("low_latency",true),
+                            getIntent().getBooleanExtra("adaptive",true));
                 } catch (Exception e) {
                     if (!stopped) Log.e(TAG,"FAIL",e);
                     else log("cancelled");
@@ -103,6 +107,9 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
         MediaCodec codec;
         boolean endIn,endOut;
         Stream(String name,Surface surface) throws Exception {
+            this(name,surface,main,null);
+        }
+        Stream(String name,Surface surface,Handler callback,MovieClock clock) throws Exception {
             try (AssetFileDescriptor fd=getAssets().openFd("cinema.mp4")) {
                 ex.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
                 String mime=surface==null?"audio/mp4a-latm":"video/hevc";
@@ -118,10 +125,11 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                             if (pts>=0 && pts<6100000) {
                                 videoUs=pts;
                                 renderNs=ns;
+                                if (clock!=null) clock.rendered(pts,ns);
                                 rendered++;
                             }
                         }
-                    },main);
+                    },callback);
                     codec.start();
                     return;
                 }
@@ -181,6 +189,69 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
         log("AAC frames=%d rms=%.1f",samples/2,rms);
         check(samples/2>=286000 && samples/2<=291000 && rms>50,"bad PCM");
         return java.util.Arrays.copyOf(pcm,samples);
+    }
+    void stream(Surface surface,int frames,boolean low,boolean adaptive) throws Exception {
+        check(frames==2048 || frames==3072 || frames==4104,"use 2048, 3072 or 4104 stream_frames");
+        long open=System.nanoTime();
+        HandlerThread callbacks=new HandlerThread("CinemaPTS");
+        callbacks.start();
+        try (AudioFeed audio=new AudioFeed(this,frames,low,adaptive);
+             Stream v=new Stream(HEVC,surface,new Handler(callbacks.getLooper()),audio.clock)) {
+            int queued=0,late=0,fromTimestamp=0;
+            long prev=-1;
+            while (!v.endOut) {
+                audio.healthy();
+                int i=v.next();
+                if (i<0) continue;
+                long pts=v.info.presentationTimeUs;
+                if (v.info.size==0 || (v.info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0) {
+                    v.codec.releaseOutputBuffer(i,false);
+                    continue;
+                }
+                if (queued==0) {
+                    audio.start();
+                    log("stream ready_ms=%.1f prime_frames=%d",(audio.playNs-open)/1e6,audio.written);
+                }
+                check(pts>prev,"nonmonotonic PTS");
+                prev=pts;
+                long now,target;
+                boolean timestamp;
+                for (;;) {
+                    audio.healthy();
+                    now=System.nanoTime();
+                    target=audio.clock.targetNs(pts,now);
+                    timestamp=target!=MovieClock.NO_TIME;
+                    if (!timestamp) target=now+pts*1000L-MovieClock.nanos(audio.head);
+                    if (target-now<=15000000L || audio.drained.getCount()==0) break;
+                    Thread.sleep(Math.min(4,(target-now-10000000L)/1000000L));
+                }
+                if (timestamp) fromTimestamp++;
+                if (target<now-33333000L) late++;
+                v.codec.releaseOutputBuffer(i,Math.max(now,Math.min(target,now+15000000L)));
+                queued++;
+                if (queued%30==0) {
+                    log("stream queued=%d pts_us=%d rendered=%d video_us=%d texture=%d written=%d head=%d xruns=%d buffer=%d ts_n=%d av_us=%s",
+                        queued,pts,rendered,videoUs,updates,audio.written,audio.head,audio.underruns,
+                        audio.effective,audio.clock.stamps(),audio.clock.lastAV());
+                }
+            }
+            long drain=System.nanoTime()+900000000L;
+            while (!stopped && System.nanoTime()<drain) {
+                audio.healthy();
+                if (audio.drained.getCount()==0 && rendered>=175 && updates>=175) break;
+                Thread.sleep(10);
+            }
+            audio.healthy();
+            boolean played=queued==180 && rendered>=170 && updates>=160 &&
+                audio.head>=285000 && audio.written==audio.decoded && audio.drained.getCount()==0;
+            log("stream stats %s",audio.clock.summary());
+            boolean ok=played && audio.clock.underruns()==0;
+            log("%s stream software requested=%d final=%d grows=%d decoded=%d rms=%.1f written=%d head=%d drained=%s underruns_before_drain=%d underruns_steady=%d queued=%d rendered=%d texture=%d late=%d ts_paced=%d first_head_ms=%.1f elapsed_ms=%.1f",
+                ok?"PASS":"INCOMPLETE",frames,audio.effective,audio.adaptCount,audio.decoded,audio.rms,
+                audio.written,audio.head,audio.drained.getCount()==0,audio.beforeDrain,audio.clock.underruns(),
+                queued,rendered,updates,late,fromTimestamp,
+                audio.firstHeadNs==0?-1:(audio.firstHeadNs-audio.playNs)/1e6,(System.nanoTime()-audio.playNs)/1e6);
+        } finally { callbacks.quitSafely(); }
     }
     void play(Surface surface) throws Exception {
         long start=System.nanoTime();
