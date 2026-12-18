@@ -3,6 +3,7 @@
 // Do not consume an uploaded script, dex, library or app as a privileged UID.
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/sysmacros.h>
 static int inherited_socket(const char *name,int type,int mode) {
     struct sockaddr_un a={.sun_family=AF_UNIX};
     int fd=socket(AF_UNIX,type,0);
@@ -69,6 +70,10 @@ static void launch_zygote(void) {
     check(!mount("tmpfs","/mnt","tmpfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,"mode=0755,size=8m"));
     private_dir("/mnt/user",0755,0,0);
     private_dir("/mnt/expand",0755,0,0);
+    private_dir("/mnt/asec",0755,0,0);
+    private_dir("/data/misc/user",0771,0,0);
+    private_dir("/data/misc_ce",01771,1000,1000);
+    private_dir("/data/misc_de",01771,1000,1000);
     private_dir("/data/misc/profiles",0771,1000,1000);
     private_dir("/data/misc/profiles/cur",0711,1000,1000);
     private_dir("/data/misc/profiles/ref",0771,1000,1000);
@@ -89,7 +94,10 @@ static void launch_zygote(void) {
     private_dir("/data/misc/apexdata",0755,0,0);
     private_dir("/data/misc/apexdata/com.android.art",0755,0,0);
     trusted_classpath();
-    private_dir("/data/system",0770,1000,1000);
+    private_dir("/data/system",0775,1000,1000);
+    private_dir("/data/system/users",0775,1000,1000);
+    private_dir("/data/anr",0775,1000,1000);
+    private_dir("/data/misc/installd",0700,0,0);
     int out=open("/data/local/tmp/fw-start",O_CREAT|O_EXCL|O_NOFOLLOW|O_WRONLY|O_CLOEXEC,0600);
     check(out>=0 && !fchown(out,2000,2000));
     // Capture Android init diagnostics on the private /dev/socket/logdw.
@@ -114,6 +122,45 @@ static void launch_zygote(void) {
     }
     close(rx);
     close(out);
+    // The daemon uses KernelLogger. This file is private, never the host kmsg.
+    int klog=open("/data/misc/apex-log",O_CREAT|O_EXCL|O_NOFOLLOW|O_WRONLY|O_CLOEXEC,0600);
+    check(klog>=0 && !fchown(klog,2000,2000));
+    close(klog);
+    int sink=open("/dev/kmsg",O_CREAT|O_EXCL|O_NOFOLLOW|O_WRONLY|O_CLOEXEC,0600);
+    check(sink>=0);
+    close(sink);
+    check(!mount("/data/misc/apex-log","/dev/kmsg",NULL,MS_BIND,0));
+    private_dir("/data/apex",0755,0,0);
+    private_dir("/data/apex/sessions",0700,0,0);
+    private_dir("/data/apex/active",0755,0,0);
+    private_dir("/data/apex/backup",0700,0,0);
+    private_dir("/data/apex/decompressed",0755,0,0);
+    private_dir("/data/apex/hashtree",0700,0,0);
+    private_dir("/data/app-staging",0751,1000,1000);
+    // Only allocate loop devices for the signed daemon's own APEX mounts.
+    // apexd recycles IDs released by the initial 32 read-only APEX mounts.
+    // Keep sealed volume IDs 0 and 33 and all physical devices hidden.
+    private_dir("/dev/block",0700,0,0);
+    check(!mknod("/dev/loop-control",S_IFCHR|0600,makedev(10,237)));
+    int ctl=open("/dev/loop-control",O_RDWR|O_CLOEXEC);
+    check(ctl>=0);
+    for(int id=1;id<66;id++) {
+        if (id==33) continue;
+        char path[64];
+        snprintf(path,sizeof(path),"/dev/block/loop%d",id);
+        if (id>=34) check(ioctl(ctl,LOOP_CTL_ADD,id)==id || errno==EEXIST);
+        check(!mknod(path,S_IFBLK|0600,makedev(7,id)));
+        // apexd treats read_ahead_kb as mandatory. Give it this single
+        // queue knob on its own new RAM-only loops. Keep /sys read-only.
+        snprintf(path,sizeof(path),"/sys/block/loop%d/queue/read_ahead_kb",id);
+        check(!mount(path,path,NULL,MS_BIND,NULL));
+        check(!mount(NULL,path,NULL,MS_REMOUNT|MS_BIND|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
+    }
+    close(ctl);
+    start_hal("/system/bin/apexd",0);
+    start_hal("/linkerconfig/suspend-service",1000);
+    start_hal("/system/bin/installd",0);
+    start_hal("/system/bin/surfaceflinger",1000);
     pid_t p=fork();
     check(p>=0);
     if (!p) {

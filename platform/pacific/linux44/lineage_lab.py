@@ -142,6 +142,13 @@ class Lineage:
                     from framework_sphal import framework_sphal
                     ld = framework_sphal(ld)
                     ld = b"dir.vendor = /vendor/bin/hw\n" + ld + (HERE/"vendor-ld.config.txt").read_bytes()
+                if self.args.zygote:
+                    suspend = self.args.suspend_service.read_bytes()
+                    require(hashlib.sha256(suspend).hexdigest() ==
+                            "c678835c41f69d3592680c0b132fce7b7f6f67081f080eee3fd79097fe4d6107",
+                            "wrong Android system suspend service")
+                    add("framework-ld/suspend-service", suspend, 0o755)
+                    ld=b"dir.framework = /linkerconfig\n"+ld
                 add("framework-ld/ld.config.txt", ld, 0o444)
                 add("system/bin/fwlab", (root/"fwlab").read_bytes(), 0o755)
             if self.args.kgsl:
@@ -195,8 +202,9 @@ if __name__ == "__main__":
     cli.add_argument("--egl", type=Path)
     cli.add_argument("--allocator", type=Path)
     cli.add_argument("--zygote", action="store_true")
+    cli.add_argument("--suspend-service",type=Path)
     args = cli.parse_args()
-    require(not args.zygote or args.allocator, "zygote requires allocator lab")
+    require(not args.zygote or (args.allocator and args.suspend_service), "zygote requires allocator lab and signed suspend binary")
     require(not args.allocator or (args.kgsl and args.framework=="full"), "allocator needs KGSL and full")
     require(not args.egl or args.kgsl, "EGL requires KGSL")
     os.umask(0o077)
