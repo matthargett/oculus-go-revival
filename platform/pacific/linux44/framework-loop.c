@@ -157,6 +157,17 @@ static void run_app_checks(void) {
     vendor_root();
 #if TEST_SOFTWARE_AUDIO
     sound_mount();
+#if TEST_ACTIVITIES
+    // The verified software HAL image has just vintf/ under odm/etc.
+    // Retain that subtree while adding the framework widget declaration.
+    int vintf=open(ROOT "/odm/etc/vintf",O_DIRECTORY|O_RDONLY|O_CLOEXEC);
+    check(vintf>=0);
+    char path[48];
+    snprintf(path,sizeof(path),"/proc/self/fd/%d",vintf);
+    check(!mount("/framework-ld/activity-etc",ROOT "/odm/etc",NULL,MS_BIND,0));
+    check(!mount(path,ROOT "/odm/etc/vintf",NULL,MS_BIND,0));
+    close(vintf);
+#endif
 #endif
 #else
     bind_root("/dev");
