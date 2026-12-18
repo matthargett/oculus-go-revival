@@ -35,6 +35,9 @@ It needs neither Play Services nor VrApi. It does not boot the OS.
   OpenXR conformance, Android XR certification, optical accuracy, motion
   latency, frame rate, physical scanout, media decode or audio functionality.
 
+See [optional frame timing](timing/README.md) to compare XR pacing, client
+rendering and presentation costs on the RAM guest.
+
 ## Host build
 
 Copy this source directory to a private writable build directory. The builds
