@@ -2,7 +2,7 @@
 
 One Oculus Go running Android 7.1.1, Linux 3.18.31, Adreno 530. These are
 development results. The [kernel port](../platform/pacific/linux44/)
-has reached its own PID 1 in a RAM boot.
+now runs a temporary Android 14 environment with authenticated USB ADB.
 Keep boot, signing keys, proprietary libraries, APKs, films, device logs
 and Bluetooth captures private.
 
@@ -330,6 +330,138 @@ reached a static ARM64 init on an EVT headset. The first four temporary tests
 left both 64 MiB boot partitions byte-identical by SHA-256. Android
 7.1.1 returned on slot B with Linux 3.18.31.
 
+### Prebuilt LineageOS 21 on the Go
+
+The [Sailfish recovery lab](../platform/pacific/linux44/LINEAGE.md)
+started Android 14 init and secure USB ADB on 4.4.302-pacific. The shell
+reported API 34, aarch64 and UID 2000. Neither UFS storage nor Google
+services were required. The recovery return timer and both raw boot
+partition hashes were checked after every trial. Three early graphics
+boots reset prematurely when the deferrable watchdog timer slipped past
+the bark deadline. The Pacific timer fix leaves the watchdog enabled.
+
+The [read-only framework test](../platform/pacific/linux44/FRAMEWORK-LOOP.md)
+reuses the signed March 17, 2024 Sailfish system image. The compressed
+volume held 2,204 files and all 32 APEX payloads mounted. A separate
+[graphics volume](../platform/pacific/linux44/ALLOCATOR.md) supplied the
+HIDL allocator, mapper and Adreno drivers. Android 14 allocated two
+independent 1280×1440 RGBA8 images with stride 1280. GLES 3.2 reported
+six multiview views. Direct and multiview draws, including an imported
+two-layer AHardwareBuffer, passed 14,745,600 pixel comparisons. Vulkan
+1.1.87 reported multiview and external Android hardware buffer support.
+No emulation layer was needed for these views.
+
+#### APK rendering and panel readback
+
+The [API 34 renderer test](../platform/pacific/linux44/app/APP-PROCESS.md)
+read each APK through the real framework and loaded its ARM64 renderer
+into a separate process with Android 14 system graphics dispatch.
+Pixel and GLES used the existing APKs. Dawn needed an EGL robust-access
+retry on Adreno V@384.0. In the earlier compatibility test, the stock Go
+EGL stack used V@393.0. Driver versions are specific to the API and build.
+
+| APK renderer | Left / right first-frame hash | Different pixels out of 1,843,200 |
+| --- | --- | ---: |
+| Vulkan | ffec19fc / 266057f9 | 521,125 |
+| GLES | 550b0c9c / 1628876d | 521,230 |
+| Dawn GLES | ff35989d / ad4d466c | 521,229 |
+
+Each eye changed at one second and reproduced its original hash at time
+zero. Each exported 2560×1440 PPM matched its independent reference
+byte for byte. The [panel test](../platform/pacific/linux44/PRISM-PANEL.md)
+displayed those captures, with and without the factory RGB mesh, at
+both rates. All 12 combinations passed four independent eye/link
+challenges and returned to baseline. Across 540 intervals per mode
+the measured ranges were 16,673–16,713 µs and 13,916–13,929 µs. Both
+links were verified with hardware signatures. These timings measure
+refresh of a staged still, with no application pacing or optical latency
+inference.
+
+On **Android 7.1.1** three separate [instrumented APKs](../openxr/scene/full-eyes/README.md)
+submitted through OpenXR with a 64 mm baseline. Both full-size eye images
+matched their own lighting output with zero mean RGB error. On **Android
+14** the APKs ran through a command-mode host. Activity Manager and an
+XR compositor still need integration. No live Android 14 XR session,
+timewarp, audio or movie playback is implied.
+
+#### Android 14 service startup
+
+The [managed startup test](../platform/pacific/linux44/ZYGOTE.md)
+preloaded 17,299 classes and forked a real system server as UID 1000.
+The APEX daemon reported 32 successful package mounts, with 24 initial
+mounts still busy. An earlier run published the activated property even
+when all 32 failed, so check the mount records. The display-disabled boot
+registered 25 services including installd and activity_task. SurfaceFlinger
+waited for IComposer 2.1. The shell could not reach Activity Manager.
+
+The [composer profile](../platform/pacific/linux44/COMPOSER.md)
+brought up hardware composer, both SurfaceFlinger interfaces, Zygote and
+the system server. The primary display was on at 1440×2560, with one
+72 Hz mode and a reported 13,888,888 ns period. SurfaceFlinger reported
+scheduling permission errors. It did not expose the 60 Hz mode verified
+by direct scanout. The [BLAST layer test](../platform/pacific/linux44/stereo/README.md)
+rotated all three APK reference frames clockwise at 1:1 and recaptured
+the Android display. All 11,059,200 RGB positions across six eyes matched.
+The verifier also rejected a deliberately mismatched frame.
+
+The initial package scan waited for precompiled files on the other
+system partition. Disabling that copy request in the temporary guest,
+preparing RAM directories and starting idmap2d let Package Manager
+scan 165 system packages and reconcile 145. BatteryService then stopped
+the system server because IHealth was absent.
+
+The [health profile](../platform/pacific/linux44/HEALTH-LAB.md)
+registered the signed IHealth 2.0 service. The main fuel gauge was
+deliberately absent. The charge level from this profile cannot be trusted.
+Preparing the three rollback directories fixed a RollbackStore exception.
+The Go registered 92 Binder services including Activity Manager, Package
+Manager and Window Manager. The physical display query returned 1440×2560.
+Although Package Manager listed 133 packages for user 0, all three
+installer requests failed in storage preallocation. Storage Manager did
+not yet have its PackageManagerInternal reference. A separate test
+placing verified packages under /data/app before system startup also
+failed. The scanner collected their certificates and discarded all three
+because it found no prior settings entries.
+
+The [ART profile](../platform/pacific/linux44/ART-SERVICE.md) supplied
+the classpaths to artd and prevented a trim request on the fresh tmpfs.
+The framework reached 106 services, but ART reported 49 failed and 23
+skipped optimization results. Streaming the Vulkan APK yielded an
+application UID before post-install crashed on an uninitialized
+permission controller. GLES committed without confirmation. The system
+server died before Dawn could install. Both readiness flags were false.
+In a separate isolated network trial, netd waited at least 40 seconds
+for `bpf.progs_loaded`. The guest still lacked vold, storaged and lmkd.
+
+#### Updating the same stereo layer
+
+Once the permission service was available, the shell UID repeated the
+three reference captures byte for byte. The next [frame sequence
+test](../platform/pacific/linux44/motion/README.md) published new
+renderer output on the Go and held one BLAST layer per backend for
+three samples. Scene time advanced from 0 to 1 second and returned
+to 0. All nine composed frames matched the corresponding source eyes
+across 33,177,600 RGB positions. The final captures reproduced the first.
+Comparing the middle scene with the first capture deliberately failed.
+
+| Backend | Changed pixels in left eye | Changed pixels in right eye |
+| --- | ---: | ---: |
+| Vulkan | 765,053 | 760,455 |
+| GLES | 765,073 | 760,492 |
+| Dawn GLES | 765,073 | 760,491 |
+
+Each count compares two times in the same 1280×1440 eye. The test uses
+a CPU copy and a 300 ms hold before capture. It checks orientation,
+resolution and updates. It gives no evidence of continuous XR presentation,
+optical alignment or delivery rate. The 34 temporary LineageOS trials
+all returned to Android 7.1.1 with the original boot hashes and slot.
+
+A repeat build retained the timestamps of staged files despite the
+default timestamp supplied to gen_init_cpio. Normalizing the temporary
+copies produced two byte-identical 156-second diagnostic images. The
+kernel and both board descriptions matched the hardware trial. The 354
+ramdisk entries matched apart from modification times.
+
 ### Display handoff
 
 The first return via fastboot lost the persistent log. Direct return
@@ -461,8 +593,8 @@ intra frame per codec cannot establish movie playback.
 reported protocol 8 and accepted mappings. Ashmem, memfd and a private
 BPF array passed. The loop and device mapper controls existed. The
 memory pressure stall file was absent. The display-disabled RAM boots
-also logged a stuck MDSS clock warning. No full framework, bootable
-Android 14 image or certified Android XR runtime was exercised.
+also logged a stuck MDSS clock warning. These early tests preceded the
+[LineageOS framework trials](#prebuilt-lineageos-21-on-the-go).
 
 Fifteen additional temporary boots covered successes and diagnostic
 failures. Both boot partitions matched the baseline SHA-256 before and

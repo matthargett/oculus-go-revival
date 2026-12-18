@@ -15,22 +15,42 @@ yet checks whether they coexist under sustained load.
 
 ## Boot and test in this order
 
-1. **Early userspace.** Build a minimal arm64 Android 14 userdebug target
-   on a [Linux builder](https://source.android.com/docs/setup/start/requirements).
-   Retain the tested kernel and Pacific DTBs. Start init, property service,
-   logd, USB configfs FunctionFS and adbd from a separate test root. Check
-   cold attach, reconnect and recovery. Keep the original userdata, boot
-   and system slots outside the test mount table. Use disposable data
-   and evaluate a separate read-only development root over USB once the
-   transport works. The tiny RAM lab cannot carry a full system image.
-2. **Framework.** With the actual product image, run checkvintf, inspect
+1. **Early userspace.** [Verified Sailfish recovery](linux44/LINEAGE.md)
+   provides Android 14 init, secure USB and a shell without a platform
+   build. The [read-only framework](linux44/FRAMEWORK-LOOP.md) adds all
+   32 APEX payloads. The [allocator](linux44/ALLOCATOR.md) and
+   [renderer test](linux44/app/APP-PROCESS.md) run all three ARM64
+   renderers in temporary storage. Keep the original userdata, boot and
+   system slots outside the mount table. A maintained Pacific product
+   will eventually need a [Linux builder](https://source.android.com/docs/setup/start/requirements).
+2. **Framework.** [Zygote](linux44/ZYGOTE.md) preloaded 17,299 classes,
+   forked one system server and started the Binder service for package
+   installation. The APEX daemon activated 32 packages in RAM. In the
+   display-disabled test 25 services registered, including activity_task.
+   The [display](linux44/COMPOSER.md) and [health](linux44/HEALTH-LAB.md)
+   profiles advanced to 92 services including Activity Manager, Package
+   Manager and Window Manager. Treat the battery reading as unavailable.
+   The [ART profile](linux44/ART-SERVICE.md) reached 106 services.
+   Standard installs failed in storage allocation. A streamed Vulkan
+   install registered a UID and crashed during permission setup.
+   Bring up the real BPF loader and netd in isolation, provide a Pacific
+   RAM volume configuration for vold, start storaged and lmkd, and fix
+   the ART cache ownership. Keep the phone partition table, boot-control
+   services and fstab out. Verify both mProcessesReady and mSystemReady
+   before testing the install, launch, stop and relaunch of each APK.
+   With the actual product image, run checkvintf, inspect
    service registration, BPF loader and network logs, APEX mounts, memory
    reclaim and Zygote. Confirm an offline user can reach a HOME activity
    without account setup. The [kernel interface tests](linux44/ANDROID-ABI.md)
    do not exercise these services. Plan for absent memory PSI, the Go's
    combined system/vendor layout and its 1,932,734,464-byte system slots.
-3. **Display and motion.** Verify gralloc and HWC imports, acquisition and
-   release fences, SurfaceFlinger and 60/72 Hz scanout on the actual panel.
+3. **Display and motion.** The [static composition test](linux44/stereo/README.md)
+   verified six full-size eyes after rotation through SurfaceFlinger at
+   the 72 Hz display setting. The [sequence test](linux44/motion/README.md)
+   then verified all 18 full-size eye images on changing layers with CPU
+   readback. Direct panel tests also exercised 60 Hz.
+   Expose the second mode to Android, verify gralloc and HWC imports,
+   then measure acquisition and release fences under sustained load.
    Verify sensor timestamps, coordinate axes, bias, recenter and suspend.
    Compare time-to-photon with the stock path using the same optical rig.
    The 4.4 MDSS clock warning still needs investigation.
