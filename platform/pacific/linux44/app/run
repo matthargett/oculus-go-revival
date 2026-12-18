@@ -14,7 +14,7 @@ cd "$D"
 case "${1:-}" in
     "") set -- --lite-native ;;
     --full) set -- ;;
-    --native|--assets-native|--lite-native) ;;
+    --render|--native|--assets-native|--lite-native) ;;
     *) exit 8 ;;
 esac
 if [ "$#" -ne 0 ]; then

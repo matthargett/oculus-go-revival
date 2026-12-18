@@ -94,7 +94,8 @@ public final class PacificApp {
             Class<?> cls=Class.forName("android.content.pm.PackageParser");
             Method method=cls.getMethod("parsePackage",File.class,int.class);
             String[] names={"org.gorevival.prism", "org.gorevival.prism.gles", "org.gorevival.prism.dawn"};
-            boolean lite=args.length==4 && "--lite-native".equals(args[3]);
+            boolean render=args.length==4 && "--render".equals(args[3]);
+            boolean lite=render || (args.length==4 && "--lite-native".equals(args[3]));
             boolean assets=lite || (args.length==4 && "--assets-native".equals(args[3]));
             boolean nativeCheck=assets || (args.length==4 && "--native".equals(args[3]));
             require(args.length==names.length || nativeCheck, "three APKs expected");
@@ -104,8 +105,9 @@ public final class PacificApp {
             }
             System.out.println(lite ? "PACIFIC_APKLITE_OK" : assets ? "PACIFIC_ASSETS_OK" : "PACIFIC_FRAMEWORK_OK");
             if (nativeCheck) {
-                for (int i=0;i<names.length;i++) PrismNative.check(new File(args[i]),i==0);
+                for (int i=0;i<names.length;i++) PrismNative.check(new File(args[i]),i==0,render);
                 System.out.println("PACIFIC_NATIVE_LINK_OK");
+                if (render) System.out.println("PACIFIC_RENDER_OK");
             }
         } catch (Throwable e) {
             e.printStackTrace(System.err);

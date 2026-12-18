@@ -9,6 +9,9 @@ import re
 def verify(text, mode="lite-native"):
     variants = ("pixel", "gles", "dawn")
     packages = ("org.gorevival.prism", "org.gorevival.prism.gles", "org.gorevival.prism.dawn")
+    render = mode == "render"
+    if render:
+        mode = "lite-native"
     native = mode != "full"
     lines = text.splitlines()
     counts = [s for s in lines if re.fullmatch(r"pacific-app classpath lengths [1-9][0-9]* [1-9][0-9]*", s)]
@@ -37,7 +40,18 @@ def verify(text, mode="lite-native"):
             if kind == "pixel":
                 expected.append("pacific-native resolved vkGetInstanceProcAddr")
             expected.append(f"pacific-native linked prism-{kind}.apk")
+            if render:
+                tag = {"pixel":"VULKAN", "gles":"GLES", "dawn":"DAWN_GLES"}[kind]
+                rows = re.findall(rf"^APK_{tag} frame=([012]) eyes=1280x1440x2 hash=([0-9a-f]{{8}})/([0-9a-f]{{8}}) changed=([0-9]+)$",
+                                  text, re.MULTILINE)
+                if ([r[0] for r in rows] != list("012") or rows[0][1:] != rows[2][1:]
+                        or any(a==b or not 1843 < int(d) <= 1843200 for _,a,b,d in rows)
+                        or any(rows[0][e]==rows[1][e] for e in (1,2))):
+                    raise ValueError(f"invalid stereo output for {kind}")
+                expected.append(f"pacific-native rendered prism-{kind}.apk")
         expected.append("PACIFIC_NATIVE_LINK_OK")
+        if render:
+            expected.append("PACIFIC_RENDER_OK")
     expected.append("finished exit=0 signal=0")
     prefixes = ("pacific-app ", "pacific-native ", "prism-", "PACIFIC_", "finished exit=")
     if [s for s in lines if s.startswith(prefixes)] != expected:
@@ -48,7 +62,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for mode in ("lite-native", "assets-native", "full", "native"):
+    for mode in ("lite-native", "assets-native", "full", "native", "render"):
         modes.add_argument("--" + mode, dest="mode", action="store_const", const=mode)
     args = parser.parse_args()
     mode = args.mode or "lite-native"
