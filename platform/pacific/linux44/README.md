@@ -5,9 +5,10 @@ partitions. The combined kernel payload lacks a ramdisk. It cannot replace
 a working Android image. On a Go EVT, the [active RAM lab](LAB.md)
 verified calibrated framebuffer scanout at 60/72 Hz on both DSI links,
 Adreno command retirement and readback, three motion sensor streams
-and a brief encrypted DualSense link with gyro and physical rumble.
+and [12 seconds of encrypted DualSense input](HID-RAM.md) with the
+controller on external power. The wearer confirmed light and rumble.
 The wearer saw both charts upright and aligned. Full Android on 4.4,
-sensor fusion, sustained gamepad input, optical timing and charge
+sensor fusion, long-duration gamepad input, optical timing and charge
 control remain unverified.
 
 ## Reproduce the source tree
