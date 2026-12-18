@@ -63,7 +63,9 @@ static void start_hal(const char *bin,int uid) {
         if (!strcmp(bin,"/vendor/bin/hw/android.hardware.health@2.0-service.marlin")) n=0;
         if (setgroups(n,groups) || setgid(uid) || setuid(uid) ||
             prctl(PR_SET_NO_NEW_PRIVS,1UL,0UL,0UL,0UL)) _exit(6);
-        clearenv();
+        // artd needs the four signed, SDK-filtered classpaths prepared
+        // before Zygote starts. All other services get a clean environment.
+        if (uid!=1082) clearenv();
         setenv("ANDROID_ROOT","/system",1);
         setenv("ANDROID_DATA","/data",1);
         setenv("ASEC_MOUNTPOINT","/mnt/asec",1);
