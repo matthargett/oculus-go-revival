@@ -1,0 +1,72 @@
+# Pacific recovery userspace. No storage, OTAs, sideload or fastbootd.
+on early-init
+    copy /system/etc/ld.config.txt /linkerconfig/ld.config.txt
+    chmod 0444 /linkerconfig/ld.config.txt
+    start ueventd
+    write /dev/kmsg "<4>pacific-lineage: early init"
+
+on init
+    export ANDROID_ROOT /system
+    export ANDROID_DATA /data
+    export PATH /system/bin
+    symlink /proc/self/fd/0 /dev/stdin
+    symlink /proc/self/fd/1 /dev/stdout
+    symlink /proc/self/fd/2 /dev/stderr
+    mkdir /tmp 0770 root shell
+    mount tmpfs tmpfs /tmp mode=0770,uid=0,gid=2000
+    mkdir /data 0755 root root
+    mount tmpfs tmpfs /data mode=0755,size=768m
+    mkdir /data/local 0751 root shell
+    mkdir /data/local/tmp 0771 shell shell
+    mkdir /data/misc 0755 root root
+    mkdir /data/misc/adb 0750 system shell
+    copy /adb_keys /data/misc/adb/adb_keys
+    chown system shell /data/misc/adb/adb_keys
+    chmod 0640 /data/misc/adb/adb_keys
+    start servicemanager
+    write /dev/kmsg "<4>pacific-lineage: init sdk=${ro.build.version.sdk} secure=${ro.adb.secure}"
+
+on late-init
+    trigger fs
+    trigger boot
+
+on fs
+    mkdir /config 0755
+    mount configfs none /config
+    mkdir /config/usb_gadget/g1 0770 shell shell
+    write /config/usb_gadget/g1/idVendor 0x2833
+    write /config/usb_gadget/g1/idProduct 0x0086
+    mkdir /config/usb_gadget/g1/strings/0x409 0770
+    write /config/usb_gadget/g1/strings/0x409/serialnumber PACIFICRAM
+    write /config/usb_gadget/g1/strings/0x409/manufacturer Oculus
+    write /config/usb_gadget/g1/strings/0x409/product "Pacific development"
+    mkdir /config/usb_gadget/g1/functions/ffs.adb
+    mkdir /config/usb_gadget/g1/configs/b.1 0770 shell shell
+    write /config/usb_gadget/g1/configs/b.1/MaxPower 100
+    mkdir /dev/usb-ffs 0775 shell shell
+    mkdir /dev/usb-ffs/adb 0770 shell shell
+    mount functionfs adb /dev/usb-ffs/adb uid=2000,gid=2000
+    setprop sys.usb.configfs 1
+    write /dev/kmsg "<4>pacific-lineage: functionfs"
+
+on boot
+    ifup lo
+    rm /dev/.booting
+    start adbd
+
+on property:sys.usb.ffs.ready=1
+    write /dev/kmsg "<4>pacific-lineage: ffs ready"
+    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+    write /sys/bus/platform/devices/6a00000.ssusb/mode peripheral
+    write /config/usb_gadget/g1/UDC 6a00000.dwc3
+
+service ueventd /system/bin/ueventd
+    seclabel u:r:ueventd:s0
+
+service adbd /system/bin/adbd --device_banner=recovery
+    disabled
+    socket adbd stream 660 system system
+    seclabel u:r:adbd:s0
+
+on property:init.svc.adbd=running
+    write /dev/kmsg "<4>pacific-lineage: adbd running"
