@@ -13,7 +13,8 @@ namespace go_vk {
 enum class Path { GLES, Native, Shared };
 extern Path path;
 constexpr uint32_t sharedExtent = 1024;
-inline uint32_t maxExtent() { return path == Path::Shared ? sharedExtent : 4096; }
+constexpr uint32_t maxSharedExtent = 2560;
+inline uint32_t maxExtent() { return path == Path::Shared ? maxSharedExtent : 4096; }
 extern PFN_vkGetInstanceProcAddr get;
 extern VkInstance instance;
 extern VkPhysicalDevice physical;

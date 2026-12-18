@@ -134,9 +134,14 @@ Use a single XR thread, a single graphics queue and one session. The
 submission code. The 16-layer visual check used GLES. The Vulkan
 sample submits one opaque stereo projection with independent, single-sample,
 single-mip `VK_FORMAT_R8G8B8A8_UNORM` color images with color attachment
-and sampled usage. The private allocator accepts **1024×1024** only.
-The private path advertises this as the recommended and maximum extent.
-It rejects other sizes before creating a VrApi chain.
+and sampled usage. The private path recommends **1024×1024** per eye.
+For resolution tests it accepts dimensions from 320 through 2560 in
+steps of 16. The maximum is a request bound. The allocator can reject a
+particular size or run out of memory. Gralloc must supply a compatible
+RGBA8 allocation with the expected flags, stride, padded height and
+byte count. A rejected layout never reaches the shared importer.
+A larger submitted texture only adds scene detail where the application
+also increases its shading rate.
 Give the shared runtime a thread with
 no current EGL context. Keep the dispatch libraries and their client paired.
 The private shim exports a limited set of Vulkan functions for this sample.

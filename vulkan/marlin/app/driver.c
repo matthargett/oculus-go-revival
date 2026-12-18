@@ -1,3 +1,4 @@
+#include "../eye_extent.h"
 // A single-device app-local Vulkan dispatch path for the Go hello_xr test.
 // This is not a system loader. Never mix its handles with stock libvulkan.
 #define VK_USE_PLATFORM_ANDROID_KHR 1
@@ -162,7 +163,7 @@ void go_marlin_destroy(VkInstance i,VkDevice d,EGLDisplay display,GoMarlinImage 
 static int import_image(VkInstance i,VkDevice d,EGLDisplay display,uint32_t w,uint32_t h,
                         VkImageUsageFlags usage,VkImageCreateFlags flags,GoMarlinImage *out) {
     if (!out || !display || !i || !d || i!=instance || d!=device ||
-        w!=1024 || h!=1024 || !(usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
+        !go_eye_extent(w, h) || !(usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
         LOG("Unusable swapchain instance=%d device=%d size=%ux%u usage=%x",
             i==instance,d==device,w,h,usage);
         return -1;
