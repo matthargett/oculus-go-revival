@@ -1,0 +1,21 @@
+[player32]
+namespace.default.isolated = true
+namespace.default.visible = true
+namespace.default.search.paths = /odm/system/lib:/apex/com.android.runtime/lib/bionic:/apex/com.android.os.statsd/lib:/apex/com.android.i18n/lib:/apex/com.android.media/lib
+namespace.default.permitted.paths = /odm/system/bin:/odm/system/lib:/apex/com.android.runtime/lib/bionic:/apex/com.android.os.statsd/lib:/apex/com.android.i18n/lib:/apex/com.android.media/lib
+additional.namespaces = com_android_media,com_android_i18n
+namespace.com_android_media.isolated = true
+namespace.com_android_media.visible = true
+namespace.com_android_media.links = default
+namespace.com_android_media.link.default.allow_all_shared_libs = true
+namespace.com_android_i18n.isolated = true
+namespace.com_android_i18n.visible = true
+namespace.com_android_i18n.links = default
+namespace.com_android_i18n.link.default.allow_all_shared_libs = true
+
+[swcodec]
+namespace.default.isolated = true
+namespace.default.visible = true
+namespace.default.search.paths = /apex/com.android.media.swcodec/lib64:/system/lib64:/apex/com.android.runtime/lib64/bionic
+namespace.default.permitted.paths = /apex/com.android.media.swcodec:/system/lib64:/apex/com.android.runtime/lib64/bionic
+additional.namespaces = sphal

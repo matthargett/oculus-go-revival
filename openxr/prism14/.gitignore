@@ -1,0 +1,8 @@
+/build/
+/clients/
+*.apk*
+*.keystore
+/adapter.cpp
+/bounds.h
+/layers.h
+/vk_entries.h

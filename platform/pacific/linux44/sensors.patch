@@ -1,0 +1,517 @@
+--- a/drivers/staging/Kconfig
++++ b/drivers/staging/Kconfig
+@@ -110,6 +110,8 @@
+ 
+ source "drivers/staging/most/Kconfig"
+ 
++source "drivers/staging/oculus/Kconfig"
++
+ source "drivers/staging/nanohub/Kconfig"
+ 
+ source "drivers/staging/qcacld-2.0/Kconfig"
+--- a/drivers/staging/Makefile
++++ b/drivers/staging/Makefile
+@@ -46,5 +46,6 @@
+ obj-$(CONFIG_FSL_MC_BUS)	+= fsl-mc/
+ obj-$(CONFIG_WILC1000)		+= wilc1000/
+ obj-$(CONFIG_MOST)		+= most/
++obj-$(CONFIG_MISCFIFO)		+= oculus/
+ obj-$(CONFIG_NANOHUB)           += nanohub/
+ obj-$(CONFIG_QCA_CLD_WLAN)	+= qcacld-2.0/
+--- a/drivers/staging/oculus/Kconfig
++++ b/drivers/staging/oculus/Kconfig
+@@ -1,4 +1,3 @@
+-comment "Collection of Oculus Driver"
+ menu "Oculus Drivers"
+ 
+ config MISCFIFO
+@@ -13,6 +12,7 @@
+ 
+ config MISCFIFO_SAMPLE
+ 	tristate "miscfifo chardev driver example"
++	depends on MISCFIFO
+ 	default n
+ 	---help---
+ 	  Example usage of miscfifo chardev driver
+@@ -20,7 +20,7 @@
+ config OCULUS_MINISENSOR_SPI
+ 	tristate "Mini sensor kernel driver"
+ 	default n
+-	depends on OF
++	depends on OF && 64BIT
+ 	depends on SPI
+ 	depends on SYSFS
+ 	depends on MISCFIFO
+@@ -33,8 +33,8 @@
+ config OCULUS_LIS2MDL_I2C
+ 	tristate "Thin ST LIS2MDL Mag Driver (Oculus Version)"
+ 	default n
+-	depends on OF
+-	depends on I2C
++	depends on OF && 64BIT
++	depends on I2C && GPIOLIB && OF_GPIO
+ 	depends on SYSFS
+ 	depends on MISCFIFO
+ 	---help---
+--- a/drivers/staging/oculus/lis2mdl.c
++++ b/drivers/staging/oculus/lis2mdl.c
+@@ -1,5 +1,6 @@
+ #include <linux/delay.h>
+ #include <linux/device.h>
++#include <linux/gpio.h>
+ #include <linux/i2c.h>
+ #include <linux/interrupt.h>
+ #include <linux/irq.h>
+@@ -11,6 +12,7 @@
+ #include <linux/regulator/consumer.h>
+ #include <linux/slab.h>
+ #include <linux/spinlock.h>
++#include <linux/uaccess.h>
+ 
+ #include <uapi/linux/oculus/lis2mdl.h>
+ 
+@@ -348,34 +350,30 @@
+ 	cfg->num_ops = user_cfg.num_ops;
+ 
+ 	for (i = 0; i < cfg->num_ops; i++) {
+-		void *ubuf;
+-		struct lis2mdl_reg_operation *op = &cfg->ops[i];
+-
+-		if (copy_from_user(op, user_cfg.ops + i, sizeof(*op))) {
+-			dev_warn(ddata->dev,
+-				"fault copying user_cfg.ops[%zu]", i);
++		struct lis2mdl_reg_operation op;
++		void *data;
++
++		/* Only publish a PM operation after owning its payload. */
++		if (copy_from_user(&op, user_cfg.ops + i, sizeof(op))) {
+ 			rc = -EFAULT;
+ 			goto exit_free;
+ 		}
+-
+-		/* copy op->buf to kernel */
+-		ubuf = op->buf;
+-		op->buf = kzalloc(op->len, GFP_KERNEL);
+-		if (!op->buf) {
+-			rc = -ENOMEM;
++		if (op.len >= BUF_SZ_TX) {
++			rc = -EINVAL;
+ 			goto exit_free;
+ 		}
+-
+-		if (copy_from_user(op->buf, ubuf, op->len)) {
+-			dev_dbg(ddata->dev, "fault copying ubuf: %p", ubuf);
+-			rc = -EFAULT;
++		data = memdup_user(op.buf, op.len);
++		if (IS_ERR(data)) {
++			rc = PTR_ERR(data);
+ 			goto exit_free;
+ 		}
++		op.buf = data;
++		cfg->ops[i] = op;
+ 
+ 		dev_dbg(ddata->dev, " op[%zu] write addr:%02x len:%d [%*phN]\n",
+ 				i,
+-				op->reg, (int) op->len,
+-				(int) op->len, op->buf);
++				op.reg, (int) op.len,
++				(int) op.len, op.buf);
+ 	}
+ 
+ 	return 0;
+@@ -530,10 +528,8 @@
+ 
+ 	info->regulator = devm_regulator_get(
+ 		&ddata->client->dev, info->name);
+-	if (!info->regulator) {
+-		dev_err(ddata->dev, "error getting regulator %s\n", info->name);
+-		return -EINVAL;
+-	}
++	if (IS_ERR(info->regulator))
++		return PTR_ERR(info->regulator);
+ 
+ 	dev_dbg(ddata->dev, "regulator %s min: %d uV max: %d uV",
+ 		info->name, info->min_uV, info->max_uV);
+@@ -577,8 +573,8 @@
+ 	ddata->io.rx_buf = kmalloc(BUF_SZ_RX, GFP_KERNEL | GFP_DMA);
+ 	ddata->io.tx_buf = kmalloc(BUF_SZ_TX, GFP_KERNEL | GFP_DMA);
+ 	if (!(ddata->io.rx_buf && ddata->io.tx_buf)) {
+-		dev_err(ddata->dev, "error alocating DMA buffers\n");
+-		goto exit_free;
++		rc = -ENOMEM;
++		goto exit_free_dma;
+ 	}
+ 
+ 	ddata->mf.config.header_payload = true;
+@@ -623,20 +619,23 @@
+ 		client->irq, ddata->irq_gpio, ddata->irq_flags);
+ 
+ 	if (client->irq <= 0) {
++		rc = client->irq ?: -EINVAL;
+ 		dev_err(ddata->dev, "failed mapping gpio to irq\n");
+ 		goto exit_vio_disable;
+ 	}
+ 
+-	irq_set_status_flags(client->irq, IRQ_DISABLE_UNLAZY);
++	/* Userspace arms the line after the sensor has been configured. */
++	irq_set_status_flags(client->irq, IRQ_NOAUTOEN | IRQ_DISABLE_UNLAZY);
+ 	rc = devm_request_threaded_irq(&client->dev, client->irq,
+ 					isr_primary, isr_thread_fn,
+ 					IRQF_ONESHOT | IRQF_TRIGGER_HIGH,
+ 					ddata->misc.name, ddata);
++	irq_clear_status_flags(client->irq, IRQ_NOAUTOEN);
+ 	if (rc) {
+-			dev_err(ddata->dev, "error registering irq: %d", rc);
+-			goto exit_vio_disable;
+-	}
+-	disable_irq(ddata->client->irq);
++		irq_clear_status_flags(client->irq, IRQ_DISABLE_UNLAZY);
++		dev_err(ddata->dev, "error registering irq: %d", rc);
++		goto exit_vio_disable;
++	}
+ 
+ 	rc = miscfifo_register(&ddata->mf);
+ 	if (rc) {
+@@ -680,7 +679,6 @@
+ exit_free_dma:
+ 	kfree(ddata->io.rx_buf);
+ 	kfree(ddata->io.tx_buf);
+-exit_free:
+ 	kfree(ddata);
+ exit:
+ 	return rc;
+@@ -694,6 +692,8 @@
+ 
+ 	sysfs_remove_link(&ddata->dev->kobj, "i2c");
+ 	misc_deregister(&ddata->misc);
++	irq_clear_status_flags(ddata->client->irq, IRQ_DISABLE_UNLAZY);
++	devm_free_irq(&ddata->client->dev, ddata->client->irq, ddata);
+ 	miscfifo_destroy(&ddata->mf);
+ 
+ 	mutex_destroy(&ddata->io.lock);
+@@ -701,9 +701,6 @@
+ 
+ 	clear_pm_cfg_locked(&ddata->state.resume_cfg);
+ 	clear_pm_cfg_locked(&ddata->state.suspend_cfg);
+-
+-	irq_clear_status_flags(ddata->client->irq, IRQ_DISABLE_UNLAZY);
+-	devm_free_irq(&ddata->client->dev, ddata->client->irq, ddata);
+ 
+ 	regulator_disable(ddata->vio.regulator);
+ 	devm_regulator_put(ddata->vio.regulator);
+@@ -745,6 +742,7 @@
+ 		cfg = &ddata->state.resume_cfg;
+ 	}
+ 
++	mutex_lock(&ddata->io.lock);
+ 	for (i = 0; i < cfg->num_ops; i++) {
+ 		struct lis2mdl_reg_operation *op = &cfg->ops[i];
+ 		int rc = i2c_reg_write_usr_locked(
+@@ -753,15 +751,14 @@
+ 			dev_err(ddata->dev, "error %d running %s command",
+ 				rc, suspend ? "suspend" : "resume");
+ 	}
+-
+-
+-	if (!suspend && interrupts_enabled)
+-		enable_irq(ddata->client->irq);
++	mutex_unlock(&ddata->io.lock);
+ 
+ 	miscfifo_send_header_payload(&ddata->mf,
+ 		(void *) &event, sizeof(event),
+ 		buf, sizeof(buf));
+ 
++	if (!suspend && interrupts_enabled)
++		enable_irq(ddata->client->irq);
+ 	mutex_unlock(&ddata->state.lock);
+ 
+ 	return 0;
+--- a/drivers/staging/oculus/minisensor-core.c
++++ b/drivers/staging/oculus/minisensor-core.c
+@@ -1,4 +1,5 @@
+ #include <linux/oculus/minisensor.h>
++#include <linux/uaccess.h>
+ 
+ enum minisensor_reg_op_type {
+ 	REG_OP_READ,
+@@ -90,13 +91,16 @@
+ 		memcpy(&ddata->io.tx_buf[1], buf, len);
+ 	} else {
+ 		rc = copy_from_user(&ddata->io.tx_buf[1], buf, len);
+-		if (rc)
+-			return -EFAULT;
++		if (rc) {
++			rc = -EFAULT;
++			goto clear_tx;
++		}
+ 	}
+ 
+ 	rc = spi_sync_transfer(ddata->spi, &xfer, 1);
++clear_tx:
+ 	/* zero out tx_buf so we don't resend anything in reg_read() */
+-	memset(ddata->io.tx_buf, 0, len);
++	memset(ddata->io.tx_buf, 0, xfer.len);
+ 	return rc;
+ }
+ 
+@@ -236,7 +240,7 @@
+ 		return -EBUSY;
+ 
+ 	if (cfg->mode == MINI_SENSOR_INTR_READ_FIXED_RANGE) {
+-		if (cfg->range.len == 0 || cfg->range.len > SPI_RX_LIMIT)
++		if (cfg->range.len == 0 || cfg->range.len > U8_MAX)
+ 			return -EINVAL;
+ 
+ 		dev_dbg(ddata->dev, "enable interrupts: read addr:%02x len:%d\n",
+@@ -248,6 +252,8 @@
+ 
+ 	if (cfg->mode == MINI_SENSOR_INTR_READ_FIFO) {
+ 		/* setup default values to skip checks later */
++		if (cfg->fifo.len_right_shift >= 8)
++			return -EINVAL;
+ 		if (!cfg->fifo.len_mask)
+ 			cfg->fifo.len_mask = 0xff;
+ 		if (!cfg->fifo.len_multiplier)
+@@ -343,9 +349,9 @@
+ 		len >>= cfg->fifo.len_right_shift;
+ 		len *= cfg->fifo.len_multiplier;
+ 		event.len = len;
+-		if (len == 0) {
++		if (!len || len > U8_MAX) {
+ 			dev_err_ratelimited(ddata->dev,
+-				"got 0 length read from raw value: %02x\n",
++				"invalid length read from raw value: %02x\n",
+ 				event.fifo_status);
+ 			goto exit_io_unlock;
+ 		}
+@@ -416,34 +422,30 @@
+ 	cfg->num_ops = user_cfg.num_ops;
+ 
+ 	for (i = 0; i < cfg->num_ops; i++) {
+-		void *ubuf;
+-		struct minisensor_reg_operation *op = &cfg->ops[i];
+-
+-		if (copy_from_user(op, user_cfg.ops + i, sizeof(*op))) {
+-			dev_warn(ddata->dev,
+-				"fault copying user_cfg.ops[%zu]", i);
++		struct minisensor_reg_operation op;
++		void *data;
++
++		/* Only publish a PM operation after owning its payload. */
++		if (copy_from_user(&op, user_cfg.ops + i, sizeof(op))) {
+ 			rc = -EFAULT;
+ 			goto exit_free;
+ 		}
+-
+-		/* copy op->buf to kernel */
+-		ubuf = op->buf;
+-		op->buf = kzalloc(op->len, GFP_KERNEL);
+-		if (!op->buf) {
+-			rc = -ENOMEM;
++		if (op.len >= SPI_TX_LIMIT) {
++			rc = -EINVAL;
+ 			goto exit_free;
+ 		}
+-
+-		if (copy_from_user(op->buf, ubuf, op->len)) {
+-			dev_dbg(ddata->dev, "fault copying ubuf: %p", ubuf);
+-			rc = -EFAULT;
++		data = memdup_user(op.buf, op.len);
++		if (IS_ERR(data)) {
++			rc = PTR_ERR(data);
+ 			goto exit_free;
+ 		}
++		op.buf = data;
++		cfg->ops[i] = op;
+ 
+ 		dev_dbg(ddata->dev, " op[%zu] write addr:%02x len:%d [%*phN]\n",
+ 				i,
+-				op->reg, (int) op->len,
+-				(int) op->len, op->buf);
++				op.reg, (int) op.len,
++				(int) op.len, op.buf);
+ 	}
+ 
+ 	return 0;
+@@ -577,8 +579,8 @@
+ 	ddata->io.rx_buf = kmalloc(SPI_BUF_SZ, GFP_KERNEL | GFP_DMA);
+ 	ddata->io.tx_buf = kzalloc(SPI_BUF_SZ, GFP_KERNEL | GFP_DMA);
+ 	if (!(ddata->io.rx_buf && ddata->io.tx_buf)) {
+-		dev_err(ddata->dev, "error alocating DMA buffers\n");
+-		goto exit_free;
++		rc = -ENOMEM;
++		goto exit_free_dma;
+ 	}
+ 
+ 	ddata->mf.config.header_payload = true;
+@@ -622,10 +624,9 @@
+ 	}
+ 
+ 	ddata->reg_vdd_io = devm_regulator_get(&spi->dev, "vdd");
+-	if (!ddata->reg_vdd_io) {
+-			dev_err(ddata->dev, "error getting vdd regulator\n");
+-			rc = -EINVAL;
+-			goto exit_free_dma;
++	if (IS_ERR(ddata->reg_vdd_io)) {
++		rc = PTR_ERR(ddata->reg_vdd_io);
++		goto exit_free_dma;
+ 	}
+ 
+ 	dev_dbg(ddata->dev, "regulator 'vdd' min: %d uV max: %d uV",
+@@ -659,16 +660,23 @@
+ 		goto exit_reg_disable;
+ 	}
+ 
+-	irq_set_status_flags(spi->irq, IRQ_DISABLE_UNLAZY);
++	if (spi->irq <= 0) {
++		rc = spi->irq ?: -EINVAL;
++		goto exit_reg_disable;
++	}
++
++	/* Userspace arms the line after the sensor has been configured. */
++	irq_set_status_flags(spi->irq, IRQ_NOAUTOEN | IRQ_DISABLE_UNLAZY);
+ 	rc = devm_request_threaded_irq(&spi->dev, spi->irq,
+ 					isr_primary, isr_thread_fn,
+ 					IRQF_ONESHOT | irq_flags,
+ 					ddata->misc.name, ddata);
++	irq_clear_status_flags(spi->irq, IRQ_NOAUTOEN);
+ 	if (rc) {
++		irq_clear_status_flags(spi->irq, IRQ_DISABLE_UNLAZY);
+ 		dev_err(ddata->dev, "error registering irq: %d", rc);
+ 		goto exit_reg_disable;
+ 	}
+-	disable_irq(ddata->spi->irq);
+ 
+ 	rc = miscfifo_register(&ddata->mf);
+ 	if (rc) {
+@@ -709,7 +717,6 @@
+ exit_free_dma:
+ 	kfree(ddata->io.rx_buf);
+ 	kfree(ddata->io.tx_buf);
+-exit_free:
+ 	kfree(ddata);
+ exit:
+ 	return rc;
+@@ -723,6 +730,8 @@
+ 
+ 	sysfs_remove_link(&ddata->dev->kobj, "spi");
+ 	misc_deregister(&ddata->misc);
++	irq_clear_status_flags(ddata->spi->irq, IRQ_DISABLE_UNLAZY);
++	devm_free_irq(&ddata->spi->dev, ddata->spi->irq, ddata);
+ 	miscfifo_destroy(&ddata->mf);
+ 
+ 	mutex_destroy(&ddata->io.lock);
+@@ -730,9 +739,6 @@
+ 
+ 	clear_pm_cfg_locked(&ddata->state.resume_cfg);
+ 	clear_pm_cfg_locked(&ddata->state.suspend_cfg);
+-
+-	irq_clear_status_flags(ddata->spi->irq, IRQ_DISABLE_UNLAZY);
+-	devm_free_irq(&ddata->spi->dev, ddata->spi->irq, ddata);
+ 
+ 	regulator_disable(ddata->reg_vdd_io);
+ 	devm_regulator_put(ddata->reg_vdd_io);
+@@ -772,17 +778,17 @@
+ 		cfg = &ddata->state.resume_cfg;
+ 	}
+ 
++	mutex_lock(&ddata->io.lock);
+ 	for (i = 0; i < cfg->num_ops; i++)
+ 		do_reg_op_l(ddata, &cfg->ops[i], REG_OP_WRITE, false);
+-
+-
+-	if (!suspend && interrupts_enabled)
+-		enable_irq(ddata->spi->irq);
++	mutex_unlock(&ddata->io.lock);
+ 
+ 	miscfifo_send_header_payload(&ddata->mf,
+ 			(void *) &event, sizeof(event),
+ 			buf, sizeof(buf));
+ 
++	if (!suspend && interrupts_enabled)
++		enable_irq(ddata->spi->irq);
+ 	mutex_unlock(&ddata->state.lock);
+ 
+ 	return 0;
+--- a/drivers/staging/oculus/miscfifo.c
++++ b/drivers/staging/oculus/miscfifo.c
+@@ -14,7 +14,7 @@
+ 	struct miscfifo_client *client = file->private_data;
+ 
+ 	mutex_lock(&client->lock);
+-	if (kfifo_is_empty(&client->fifo)) {
++	while (kfifo_is_empty(&client->fifo)) {
+ 		if (file->f_flags & O_NONBLOCK) {
+ 			rc = -EAGAIN;
+ 			goto exit_unlock;
+@@ -34,7 +34,7 @@
+ 		unsigned int copied1;
+ 		unsigned int copied2;
+ 
+-		if (kfifo_peek_len(&client->fifo) < len) {
++		if (kfifo_peek_len(&client->fifo) <= len) {
+ 			rc = kfifo_to_user(&client->fifo, buf, len, &copied1);
+ 			if (rc != 0) {
+ 				rc = -EFAULT;
+@@ -47,7 +47,7 @@
+ 
+ 		buf += copied1;
+ 		len -= copied1;
+-		if (kfifo_peek_len(&client->fifo) < len) {
++		if (kfifo_peek_len(&client->fifo) <= len) {
+ 			rc = kfifo_to_user(&client->fifo, buf, len, &copied2);
+ 			if (rc != 0) {
+ 				/* since the header was read, we have to drop the
+@@ -57,6 +57,8 @@
+ 				goto exit_unlock;
+ 			}
+ 		} else {
++			/* The header is gone. Drop its payload to stay aligned. */
++			kfifo_skip(&client->fifo);
+ 			rc = -ENOBUFS;
+ 			goto exit_unlock;
+ 		}
+@@ -65,7 +67,7 @@
+ 	} else {
+ 		unsigned int copied;
+ 
+-		if (kfifo_peek_len(&client->fifo) < len) {
++		if (kfifo_peek_len(&client->fifo) <= len) {
+ 			rc = kfifo_to_user(&client->fifo, buf, len, &copied);
+ 			rc = (rc == 0) ? copied : -EFAULT;
+ 		} else
+@@ -150,6 +152,16 @@
+ }
+ EXPORT_SYMBOL(miscfifo_fop_open);
+ 
++/*
++ * kfifo_avail() reports the maximum size of one record excluding its
++ * length byte, capped at 255. The producer needs the free byte count,
++ * including both length bytes when enqueueing a header and payload.
++ */
++static unsigned int miscfifo_free_bytes(struct miscfifo_client *client)
++{
++	return kfifo_size(&client->fifo) - kfifo_len(&client->fifo);
++}
++
+ int miscfifo_send_buf(struct miscfifo *mf, const u8 *buf, size_t len)
+ {
+ 	struct miscfifo_client *client;
+@@ -166,7 +178,7 @@
+ 	down_read(&mf->clients.rw_lock);
+ 	list_for_each_entry(client, &mf->clients.list, node) {
+ 		mutex_lock(&client->lock);
+-		while (kfifo_avail(&client->fifo) < needed) {
++		while (miscfifo_free_bytes(client) < needed) {
+ 			kfifo_skip(&client->fifo);
+ 			rc++;
+ 		}
+@@ -204,7 +216,7 @@
+ 		mutex_lock(&client->lock);
+ 		/* pack a |header| + |payload| record back to back
+ 		 * in the fifo */
+-		while (kfifo_avail(&client->fifo) < needed) {
++		while (miscfifo_free_bytes(client) < needed) {
+ 			kfifo_skip(&client->fifo);
+ 			kfifo_skip(&client->fifo);
+ 			rc++;

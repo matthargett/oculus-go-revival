@@ -1,0 +1,49 @@
+--- a/arch/arm64/Kconfig.platforms
++++ b/arch/arm64/Kconfig.platforms
+@@ -70,6 +70,12 @@
+ 	This enables support for the MSM8996 chipset. If you do not
+ 	wish to build a kernel that runs on this chipset, say 'N' here.
+ 
++config PACIFIC_BOARD
++	bool "Oculus Go (Pacific)"
++	depends on ARCH_MSM8996
++	help
++	  Enable Pacific display timing controls and the Oculus ION heap.
++
+ config ARCH_MSM8998
+         bool "Enable Support for Qualcomm MSM8998"
+ 	depends on ARCH_QCOM
+--- a/drivers/staging/android/uapi/msm_ion.h
++++ b/drivers/staging/android/uapi/msm_ion.h
+@@ -44,6 +44,7 @@
+ 	ION_AUDIO_HEAP_ID = 28,
+ 
+ 	ION_MM_FIRMWARE_HEAP_ID = 29,
++	ION_OCULUS_HEAP_ID = 30,
+ 
+ 	ION_HEAP_ID_RESERVED = 31 /** Bit reserved for ION_FLAG_SECURE flag */
+ };
+@@ -130,6 +131,7 @@
+ #define ION_SYSTEM_HEAP_NAME	"system"
+ #define ION_VMALLOC_HEAP_NAME	ION_SYSTEM_HEAP_NAME
+ #define ION_KMALLOC_HEAP_NAME	"kmalloc"
++#define ION_OCULUS_HEAP_NAME	"oculus"
+ #define ION_AUDIO_HEAP_NAME	"audio"
+ #define ION_SF_HEAP_NAME	"sf"
+ #define ION_MM_HEAP_NAME	"mm"
+--- a/drivers/staging/android/ion/msm/msm_ion.c
++++ b/drivers/staging/android/ion/msm/msm_ion.c
+@@ -115,7 +115,13 @@
+ 	{
+ 		.id	= ION_ADSP_HEAP_ID,
+ 		.name	= ION_ADSP_HEAP_NAME,
++	},
++#ifdef CONFIG_PACIFIC_BOARD
++	{
++		.id	= ION_OCULUS_HEAP_ID,
++		.name	= ION_OCULUS_HEAP_NAME,
+ 	},
++#endif
+ 	{
+ 		.id	= ION_SECURE_DISPLAY_HEAP_ID,
+ 		.name	= ION_SECURE_DISPLAY_HEAP_NAME,

@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Repack the verified Sailfish recovery userspace for a temporary Pacific boot."""
+import argparse
+import base64
+import hashlib
+import lzma
+import os
+from pathlib import Path
+import re
+import stat
+import struct
+import subprocess
+import tempfile
+
+from probe import CMD, build, require
+
+HERE = Path(__file__).resolve().parent
+BOOT = "2cdadceebd69b1e5048b162c8115ee36e97abb005575893c8051ef49be9ece16"
+USB = {
+    "/soc/ssusb@6a00000": "qcom,dwc-usb3-msm",
+    "/soc/ssusb@6a00000/dwc3@6a00000": "snps,dwc3",
+    "/soc/qusb@7411000": "qcom,qusb2phy",
+    "/soc/ssphy@7410000": "qcom,usb-ssphy-qmp-v2",
+    "/soc/dbm@6af8000": "qcom,usb-dbm-1p5",
+}
+GPU = {"/soc/qcom,kgsl-3d0@b00000": "qcom,kgsl-3d0",
+       "/soc/qcom,kgsl-hyp": "qcom,pil-tz-generic"}
+# Only the two validated EVT chip selects. The alternate LSM6DSL and
+# LIS2MDL stay isolated, including when a reader was explicitly requested.
+BMI055 = {"/soc/spi@7579000/bmi055-accel@1", "/soc/spi@7579000/bmi055-gyro@2"}
+IMU_SHA256 = "be6b6858d80a2a532e36b4fc99ccbe8fa33f3d84f240fa5ed1a83dbdc23a16b2"
+FIRMWARE = ("a530_pm4.fw", "a530_pfp.fw", "a530v3_gpmu.fw2", "a530v3_seq.fw2",
+            "a530_zap.mdt", "a530_zap.b00", "a530_zap.b01", "a530_zap.b02")
+PROGRAMS = {"sh", "linker64", "init", "adbd", "servicemanager", "toolbox", "toybox"}
+
+
+def entries(boot):
+    require(boot.stat().st_size == 29966336, "wrong donor size")
+    image = boot.read_bytes()
+    require(hashlib.sha256(image).hexdigest() == BOOT, "wrong donor SHA256")
+    kernel, _, size = struct.unpack_from("<III", image, 8)
+    start = 4096 + ((kernel+4095) & ~4095)
+    data = lzma.decompress(image[start:start+size])
+    pos = 0
+    while True:
+        require(data[pos:pos+6] == b"070701", "bad newc")
+        meta = [int(data[pos+6+i*8:pos+14+i*8], 16) for i in range(13)]
+        name = data[pos+110:pos+109+meta[11]].decode()
+        if name == "TRAILER!!!":
+            return
+        require(not name.startswith("/") and ".." not in Path(name).parts and
+                re.fullmatch(r"[a-zA-Z0-9._/@+=\[\]-]+", name), "unexpected path " + name)
+        pos = (pos+110+meta[11]+3) & ~3
+        yield name, meta[1], meta[2], meta[3], data[pos:pos+meta[6]]
+        pos = (pos+meta[6]+3) & ~3
+
+
+def public_key(path):
+    key = path.read_bytes().split()[0]
+    require(len(base64.b64decode(key, validate=True)) == 524, "expected adbkey.pub")
+    return key + b" pacific-lab\n"
+
+
+class Lineage:
+    pacific_usb = True
+    cmdline = CMD.replace(b"rdinit=/init", b"rdinit=/guard androidboot.selinux=permissive")
+
+    def __init__(self, args):
+        self.args = args
+        require(not args.imu_calibrate or args.imu_reader,
+                "--imu-calibrate requires --imu-reader")
+        pin = getattr(args, "imu_reader_sha256", None)
+        if pin is not None:
+            require(args.imu_reader, "--imu-reader-sha256 requires --imu-reader")
+            require(re.fullmatch(r"[0-9a-fA-F]{64}", pin),
+                    "--imu-reader-sha256 requires 64 hexadecimal digits")
+        self.reader = None
+        if args.imu_reader:
+            require(args.zygote, "--imu-reader requires --zygote")
+            path = args.imu_reader
+            require(path.is_file() and 64 <= path.stat().st_size <= 1024 * 1024,
+                    "expected the ARM64 Pacific IMU reader")
+            # Retain the exact bytes checked here until the ramdisk is built.
+            self.reader = path.read_bytes()
+            require((pin is not None or len(self.reader) == 19432) and
+                    self.reader.startswith(b"\x7fELF\x02\x01\x01") and
+                    self.reader[16:20] == struct.pack("<HH", 3, 183),
+                    "expected the ARM64 Pacific IMU reader")
+            expected = IMU_SHA256 if pin is None else pin.lower()
+            require(hashlib.sha256(self.reader).hexdigest() == expected,
+                    "unexpected Pacific IMU reader digest")
+
+    def retain(self, path, matches):
+        if self.reader and path in BMI055:
+            return matches == {"oculus,minisensor"}
+        return ((path in USB and matches == {USB[path]}) or
+                (self.args.kgsl and path in GPU and matches == {GPU[path]}))
+
+    def ramdisk(self, out, cc):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            spec = []
+            def add(path, data, mode, uid=0, gid=0):
+                filename = 'entry%d' % len(spec)
+                (root/filename).write_bytes(data)
+                # gen_init_cpio -t covers synthetic entries. For regular files
+                # the tool uses the input mtime. Normalize only our new copy.
+                os.utime(root/filename, (0, 0))
+                spec.append(f"file /{path} {filename} {mode:04o} {uid} {gid}")
+
+            for name, mode, uid, gid, data in entries(self.args.donor):
+                if name.startswith(("res/", "first_stage_ramdisk/", "vendor/", "odm/")):
+                    continue
+                if stat.S_ISDIR(mode):
+                    spec.append(f"dir /{name} {mode & 0o777:04o} {uid} {gid}")
+                elif stat.S_ISLNK(mode):
+                    target = data.decode()
+                    if name.startswith("system/bin/") and target not in PROGRAMS:
+                        continue
+                    spec.append(f"slink /{name} {target} 0777 {uid} {gid}")
+                elif stat.S_ISREG(mode):
+                    if name == "system/bin/recovery":
+                        # IsRecoveryMode() looks for this path. Don't run an installer.
+                        add(name, b"recovery marker\n", 0o444)
+                    elif name.startswith("system/bin/") and name[11:] in PROGRAMS:
+                        add(name, data, 0o755)
+                    elif name == "system/etc/init/hw/init.rc":
+                        rc = (HERE/'lineage.rc').read_bytes()
+                        if self.args.activities:
+                            original = b"mount tmpfs tmpfs /data mode=0755,size=768m"
+                            require(rc.count(original) == 1, "unexpected tmpfs options")
+                            rc = rc.replace(original, original + b",android_xattrs=1")
+                        if self.args.kgsl:
+                            rc += (HERE/'lineage-gpu.rc').read_bytes()
+                        if self.args.panel:
+                            rc += (HERE/'lineage-panel.rc').read_bytes()
+                        if self.args.framework in ("full","services"):
+                            # Recovery Binder uses the RECO wire tag. Start the matching
+                            # SYST context manager inside the verified image instead.
+                            rc = rc.replace(b"    start servicemanager\n", b"")
+                        if self.args.framework:
+                            rc += (HERE/'framework-loop.rc').read_bytes()
+                        if self.args.zygote:
+                            rc += (HERE/"idmap-bridge.rc").read_bytes()
+                        add(name, rc, 0o644)
+                    elif name == "system/etc/ld.config.txt":
+                        data = b"dir.artlab = /data/local/tmp/art/bin\n" + data
+                        data += (b"\n[artlab]\nnamespace.default.isolated = false\n"
+                                 b"namespace.default.visible = true\n"
+                                 b"namespace.default.search.paths = /system/${LIB}:/data/local/tmp/art/${LIB}\n")
+                        add(name, data, 0o644)
+                    elif (name.startswith("system/lib64/") or name in (
+                            "system/etc/cgroups.json", "system/etc/ld.config.txt",
+                            "system/etc/ramdisk/build.prop", "system/etc/ueventd.rc",
+                            "system/etc/mkshrc", "system/etc/init/servicemanager.recovery.rc",
+                            "prop.default", "sepolicy") or name.endswith("_contexts")):
+                        if name == "prop.default" and self.args.zygote:
+                            data = re.sub(rb"(?m)^(ro\.[a-z]+\.product\.cpu\.abilist)=.*$", rb"\1=arm64-v8a", data)
+                            data = re.sub(rb"(?m)^(ro\.[a-z]+\.product\.cpu\.abilist32)=.*$", rb"\1=", data)
+                            # The guest has no system_other partition or cppreopts service.
+                            data = data.replace(b"ro.cp_system_other_odex=1", b"ro.cp_system_other_odex=0")
+                            if self.args.activities:
+                                # The RAM-only target has no phone partitions.
+                                phone = b"ro.frp.pst=/dev/block/platform/soc/624000.ufshc/by-name/frp\n"
+                                require(data.count(phone)==1, "unexpected phone storage declaration")
+                                data = data.replace(phone,b"")
+                                wfd = b"persist.debug.wfd.enable=1\n"
+                                require(data.count(wfd)==1,"unexpected WFD setting")
+                                data = data.replace(wfd,b"persist.debug.wfd.enable=0\n")
+                                # Rebuilding all of SystemUI for speed on every RAM test heats the Go.
+                                ui = b"dalvik.vm.systemuicompilerfilter=speed\n"
+                                require(data.count(ui)==1,"unexpected SystemUI filter")
+                                data = data.replace(ui,b"dalvik.vm.systemuicompilerfilter=verify\n")
+                            if self.args.framework == "services":
+                                data = data.rstrip(b"\n") + b"\ndalvik.vm.dex2oat64.enabled=true\n"
+                            data = data.replace(b"ro.zygote=zygote64_32", b"ro.zygote=zygote64")
+                        add(name, data, 0o644)
+            if self.args.framework:
+                config = set((out/".config").read_text().splitlines())
+                require("CONFIG_SQUASHFS=y" in config, "missing SquashFS")
+                if self.reader:
+                    require({"CONFIG_MISCFIFO=y", "CONFIG_OCULUS_MINISENSOR_SPI=y"} <= config,
+                            "BMI055 reader requires the Pacific minisensor and FIFO drivers")
+                size, digest, count = {
+                    "probe": (5324800, "222586987bf25425537780edb15de53a4866b46c7ddef8fdcbf2ac605d2106b5", 1),
+                    "services": (502464512, "e12b5fb4ad8f462a4ba7bc341c61f9af660de9170391d8eaa28ff9b823670e7f", 32),
+                    "full": (501686272, "004d1c467f04a2a77b31b7e3003bb1dad2095132e455738669fcb0d698e15054", 32)
+                }[self.args.framework]
+                if self.args.activities:
+                    size, digest = (502468608,
+                                    "7303bcbfc2a52eb4b1aeec48806233b5190698c481784afa37820318540c3912")
+                subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
+                                f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
+                                f"-DTEST_STEREO={int(bool(self.args.stereo))}",
+                                f"-DTEST_SERVICES={int(self.args.framework=='services')}",
+                                f"-DTEST_HEALTH={int(self.args.health)}",
+                                f"-DTEST_COMPOSER={int(self.args.composer)}",
+                                f"-DTEST_ZYGOTE={int(self.args.zygote)}",
+                                f"-DTEST_IMU_READER={int(bool(self.reader))}",
+                                f"-DTEST_IMU_CALIBRATE={int(self.args.imu_calibrate)}",
+                                f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
+                                f"-DTEST_ACTIVITIES={int(self.args.activities)}",
+                                f"-DTEST_SOFTWARE_KEYMINT={int(bool(self.args.software_keymint))}",
+                                f"-DTEST_SOFTWARE_AUDIO={int(self.args.software_audio)}",
+                                f"-DTEST_SOFTWARE_MEDIA={int(self.args.software_media)}",
+                                f"-DALLOCATOR={int(bool(self.args.allocator))}",
+                                HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
+                spec.append("dir /framework-ld 0755 0 0")
+                if self.args.activities:
+                    for component in ("","/permissions","/vintf"):
+                        spec.append("dir /framework-ld/activity-etc"+component+" 0755 0 0")
+                    add("framework-ld/activity-etc/permissions/pacific-widgets.xml",
+                        b'<permissions><feature name="android.software.app_widgets"/></permissions>\n',0o444)
+                ld = (HERE/"framework-ld.config.txt").read_bytes()
+                if self.args.allocator:
+                    data = self.args.allocator.read_bytes()
+                    expected = ("179d4e0c78c5f87a4eb92c41144814f678eaeda1b18dad07e7e65c2feef8aa24"
+                                if self.args.composer else
+                                "7dc1f7bc792bfb8b2eb6a483bbf57b1394299611aa218ae0136c89a1824d457c")
+                    if self.args.health:
+                        expected = "875c17d4b6e8666fa495631fdab74a72e53dc0a2991e1933fa3902983021f536"
+                    require(hashlib.sha256(data).hexdigest() == expected, "wrong display bundle")
+                    from framework_sphal import framework_sphal
+                    ld = framework_sphal(ld)
+                    if self.args.composer:
+                        ld = b"dir.vendor = /vendor/bin\n" + ld
+                    ld = b"dir.vendor = /vendor/bin/hw\n" + ld + (HERE/"vendor-ld.config.txt").read_bytes()
+                if self.args.stereo:
+                    dex = self.args.stereo.read_bytes()
+                    require(hashlib.sha256(dex).hexdigest() ==
+                            "4ae097268b8e0b3b67a9d4357f20e3a4dd065e3592df9fd92d5cc4c11ac495b7",
+                            "unexpected graphics probe dex")
+                    add("framework-ld/check.dex", dex, 0o444)
+                if self.args.zygote:
+                    suspend = self.args.suspend_service.read_bytes()
+                    require(hashlib.sha256(suspend).hexdigest() ==
+                            "c678835c41f69d3592680c0b132fce7b7f6f67081f080eee3fd79097fe4d6107",
+                            "wrong Android system suspend service")
+                    add("framework-ld/suspend-service", suspend, 0o755)
+                    if self.args.framework == "services":
+                        ld=b"dir.framework = /apex/com.android.tethering/bin\ndir.framework = /apex/com.android.os.statsd/bin\n"+ld
+                    ld=b"dir.framework = /linkerconfig\n"+ld
+                if self.reader:
+                    add("framework-ld/pacific-imu", self.reader, 0o755)
+                if self.args.ram_vold:
+                    ram_vold = self.args.ram_vold.read_bytes()
+                    require(hashlib.sha256(ram_vold).hexdigest() ==
+                            "386737c89630fb09a19bb1b320c595b5a8eb755e3a77ec2f4bc44c7a5852a903",
+                            "unexpected lab volume service")
+                    add("framework-ld/ram-vold", ram_vold, 0o755)
+                if self.args.software_keymint:
+                    for src, name, mode, digest in [
+                            (self.args.software_keymint, "ram-keymint", 0o755,
+                             "f88d155b8c46391ba0aafb578d7a8a44feadf2c2b9eeed58707069746b1131a6"),
+                            (HERE/"ram-keymint/keymint.xml", "keymint.xml", 0o444,
+                             "0f3be1ab3f11ad5f90f24783231d362e2e3babb2953721440802ba1d72001189")]:
+                        blob = src.read_bytes()
+                        require(hashlib.sha256(blob).hexdigest() == digest, "unexpected " + name)
+                        add("framework-ld/" + name, blob, mode)
+                if self.args.software_audio:
+                    ld = b"dir.sound32 = /odm/bin/hw\n" + ld + b"\n" + (HERE/"sound-ld.config.txt").read_bytes()
+                if self.args.software_media:
+                    ld = (b"dir.player32 = /odm/system/bin\ndir.swcodec = /apex/com.android.media.swcodec/bin\n"
+                          + ld + b"\n" + (HERE/"media-ld.config.txt").read_bytes()
+                          + (HERE/"sphal-ld.config.txt").read_bytes())
+                add("framework-ld/ld.config.txt", ld, 0o444)
+                add("system/bin/fwlab", (root/"fwlab").read_bytes(), 0o755)
+            if self.args.kgsl:
+                spec.extend(["dir /lib 0755 0 0", "dir /vendor/firmware 0755 0 0",
+                             "slink /lib/firmware /vendor/firmware 0777 0 0"])
+                for name in FIRMWARE:
+                    f = self.args.kgsl / name
+                    require(f.is_file() and not f.is_symlink() and 0 < f.stat().st_size < 262144,
+                            "missing graphics firmware " + name)
+                    add("vendor/firmware/" + name, f.read_bytes(), 0o444)
+            if self.args.egl:
+                spec.extend(["dir /vendor/lib64 0755 0 0", "dir /vendor/lib64/egl 0755 0 0",
+                             "slink /system/vendor /vendor 0777 0 0", "dir /system/lib64/hw 0755 0 0"])
+                # The API 25 EGL dispatch library dlopens these wrappers by
+                # absolute path even when received through LD_LIBRARY_PATH.
+                for name in ("libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so"):
+                    path = self.args.egl / name
+                    require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size < 2 << 20,
+                            "missing GLES wrapper " + name)
+                    add("system/lib64/" + name, path.read_bytes(), 0o644)
+                for name in ("libEGL_adreno.so", "libGLESv2_adreno.so", "libGLESv1_CM_adreno.so",
+                             "eglSubDriverAndroid.so", "gralloc.msm8996.so"):
+                    f = self.args.egl / name
+                    require(f.is_file() and not f.is_symlink() and 0 < f.stat().st_size < 18 << 20,
+                            "missing driver " + name)
+                    if name.startswith("gralloc"):
+                        add("system/lib64/hw/gralloc.default.so", f.read_bytes(), 0o644)
+                        add("system/lib64/hw/"+name, f.read_bytes(), 0o644)
+                    else:
+                        add("vendor/lib64/egl/"+name, f.read_bytes(), 0o644)
+            spec.append("nod /dev/kmsg 0600 0 0 c 1 11")
+            add("adb_keys", public_key(self.args.pubkey), 0o644)
+            subprocess.run([cc, "-Os", "-ffreestanding", "-fno-stack-protector",
+                            "-nostdlib", "-static", "-Wl,-e,_start", "-Wl,--build-id=none",
+                            "-Werror", "-Wall", "-Wextra", f"-DRETURN_MARKER={int(self.args.activities)}", f"-DLINEAGE_SECONDS={self.args.hold}",
+                            HERE/"init-probe.c", "-o", root/"guard"], check=True)
+            add("guard", (root/"guard").read_bytes(), 0o755)
+            (root/"spec").write_text("\n".join(spec)+"\n")
+            cpio = subprocess.check_output([out/"usr/gen_init_cpio", "-t", "0", "spec"], cwd=root)
+            require(len(cpio) < 48*1024*1024, "oversize recovery")
+            return lzma.compress(cpio, check=lzma.CHECK_CRC32, preset=1)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    for field in ("out", "cc", "backup", "donor", "pubkey", "dest"):
+        cli.add_argument(field, type=Path)
+    cli.add_argument("--hold", type=int, default=40, choices=range(20, 301, 2))
+    cli.add_argument("--framework", choices=["probe", "full", "services"])
+    cli.add_argument("--kgsl", type=Path)
+    cli.add_argument("--egl", type=Path)
+    cli.add_argument("--panel", action="store_true", help="enable a shell framebuffer test on the Go")
+    cli.add_argument("--allocator", type=Path)
+    cli.add_argument("--stereo",type=Path)
+    cli.add_argument("--health", action="store_true", help="add read-only vendor battery diagnostics")
+    cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
+    cli.add_argument("--zygote", action="store_true")
+    cli.add_argument("--suspend-service",type=Path)
+    cli.add_argument("--imu-reader", type=Path, metavar="READER",
+                     help="stage the verified Pacific BMI055 reader for a three-second rate check")
+    cli.add_argument("--imu-reader-sha256", metavar="HEX",
+                     help="pin a trusted locally built IMU reader instead of the published build")
+    cli.add_argument("--imu-calibrate", action="store_true",
+                     help="keep the reader running for stationary calibration and Prism orientation")
+    cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
+    cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
+    cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
+    cli.add_argument("--activities", action="store_true", help="use the offline metadata volume and disable phone-only settings")
+    cli.add_argument("--software-keymint", type=Path, metavar="REGISTRAR",
+                     help="register the donor's software-only KeyMint in the RAM guest")
+    args = cli.parse_args()
+    require(not args.stereo or args.composer, "stereo proof requires composer")
+    require(not args.software_media or args.software_audio, "software media requires --software-audio")
+    require(not args.software_keymint or args.activities, "software KeyMint requires --activities")
+    require(args.hold <= 180 or args.activities, "longer deadlines are reserved for the activity test")
+    require(not args.activities or args.software_audio, "activity profile needs software audio")
+    require(not args.software_audio or args.ram_vold, "software audio requires --ram-vold")
+    require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
+    require(not args.health or args.composer, "health test requires composer")
+    require(not args.composer or args.zygote, "composer requires Zygote")
+    require(not args.zygote or (args.allocator and args.suspend_service), "zygote requires allocator lab and signed suspend binary")
+    require(args.framework!="services" or args.health, "services needs health profile")
+    require(not args.allocator or (args.kgsl and args.framework in ("full","services")), "allocator needs KGSL and full")
+    require(not args.egl or args.kgsl, "EGL requires KGSL")
+    os.umask(0o077)
+    require(not (args.panel and args.composer), "choose a single framebuffer owner")
+    build(args.out.resolve(), args.cc.absolute(), args.backup, args.dest,
+          args.panel or args.composer, Lineage(args))

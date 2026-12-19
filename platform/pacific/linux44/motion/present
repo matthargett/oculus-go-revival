@@ -1,0 +1,29 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+export PATH=/system/bin
+export ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_ASSETS=/system/app ANDROID_STORAGE=/storage
+export ANDROID_ART_ROOT=/apex/com.android.art ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
+export ANDROID_I18N_ROOT=/apex/com.android.i18n ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
+export ANDROID_CONSCRYPT_ROOT=/apex/com.android.conscrypt
+export TMPDIR=/data/local/tmp HOME=/data/local/tmp CLASSPATH=/data/local/tmp/motion/check.dex
+[ "$(/system/bin/toybox id -u)" = 2000 ] || exit 3
+[ "$#" -eq 1 ] || exit 8
+case "$1" in vulkan|gles|dawn-gles) ;; *) exit 9 ;; esac
+classpath=$TMPDIR/prism-motion-$1-cp.$$
+trap '/system/bin/toybox rm -f "$classpath"' EXIT
+/apex/com.android.sdkext/bin/derive_classpath "$classpath"
+while read -r word name value extra; do
+    [ "$word" = export ] && [ -z "$extra" ] || exit 4
+    case "$name" in
+        BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|STANDALONE_SYSTEMSERVER_JARS)
+            export "$name=$value" ;;
+        *) exit 5 ;;
+    esac
+done <"$classpath"
+/system/bin/toybox rm -f "$classpath"
+trap - EXIT
+: "${BOOTCLASSPATH:?}" "${DEX2OATBOOTCLASSPATH:?}"
+exec /system/bin/app_process64 -Xnoimage-dex2oat \
+    -Ximage:/data/local/tmp/boot.art -Djava.io.tmpdir=/data/local/tmp \
+    /system/bin PrismMotion "$1"

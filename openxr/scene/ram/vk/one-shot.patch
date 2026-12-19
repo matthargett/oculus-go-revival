@@ -1,0 +1,51 @@
+--- a/vulkan/marlin/draw.h
++++ b/vulkan/marlin/draw.h
+@@ -122,7 +122,13 @@
+     DEVICE_FN(vkCmdPipelineBarrier);
+     DEVICE_FN(vkCmdCopyImageToBuffer);
+     DEVICE_FN(vkQueueSubmit);
++#ifdef GO_VK_ONE_SUBMISSION
++    DEVICE_FN(vkCreateFence);
++    DEVICE_FN(vkWaitForFences);
++    DEVICE_FN(vkDestroyFence);
++#else
+     DEVICE_FN(vkQueueWaitIdle);
++#endif
+ #undef DEVICE_FN
+     VkQueue queue;
+     vkGetDeviceQueue(dev, family, 0, &queue);
+@@ -300,6 +306,17 @@
+                          0, 0, NULL, 1, &to_host, 0, NULL);
+     CHECK(vkEndCommandBuffer(copy));
+
++#ifdef GO_VK_ONE_SUBMISSION
++    VkFence fence;
++    VkFenceCreateInfo fci = {.sType=VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
++    CHECK(vkCreateFence(dev, &fci, NULL, &fence));
++    VkSubmitInfo submit = {.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount=2,
++        .pCommandBuffers=commands};
++    printf("submitting %ux%u layers=%u\n", SIDE, SIDE, EYES);
++    CHECK(vkQueueSubmit(queue, 1, &submit, fence));
++    CHECK(vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_C(3000000000)));
++    vkDestroyFence(dev, fence, NULL);
++#else
+     printf("draw.extent=%ux%u layers=%u warmup=%u samples=%u\n", SIDE, SIDE, EYES, WARMUP, SAMPLES);
+     VkSubmitInfo submit = {.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount=1,
+         .pCommandBuffers=&render};
+@@ -319,6 +336,7 @@
+     submit.pCommandBuffers = &copy;
+     CHECK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+     CHECK(vkQueueWaitIdle(queue));
++#endif
+     void *mapped = NULL;
+     CHECK(vkMapMemory(dev, host, 0, VK_WHOLE_SIZE, 0, &mapped));
+     VkMappedMemoryRange range = {.sType=VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+@@ -347,6 +365,8 @@
+     vkDestroyDevice(dev, NULL);
+     vkDestroyInstance(instance, NULL);
+     REQUIRE(!failures, "Stereo pixel verification failed");
++#ifndef GO_VK_ONE_SUBMISSION
+     print_times(ms);
++#endif
+     return 0;
+ }

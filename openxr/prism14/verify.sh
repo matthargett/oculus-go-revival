@@ -1,0 +1,81 @@
+#!/bin/bash
+# Host-only audit of the diagnostic builds. No device or network access.
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+source ./common.sh
+"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror test.cpp -o build/audit-test
+build/audit-test
+"$SHADER_TOOLS/spirv-val" --target-env vulkan1.1 build/present.vert.spv
+"$SHADER_TOOLS/spirv-val" --target-env vulkan1.1 build/present.frag.spv
+export RUNTIME_APK=pacificxr14-check.apk
+if [[ ${USE_IMU:-0} = 1 ]]; then
+    export RUNTIME_APK=pacificxr14-imu.apk
+    ./motion.sh --test
+fi
+for apk in broker.apk "$RUNTIME_APK" prism14-full-{vulkan,gles,dawn}.apk; do
+    "$BUILD_TOOLS/apksigner" verify "$apk"
+done
+python3 -B - <<'PY'
+import hashlib,os,pathlib,re,subprocess,tempfile,zipfile
+Path=pathlib.Path
+scene=Path(os.environ['REPO'])/'openxr/scene'
+base=Path('clients')
+for file in ['quality.h','prism.h','vulkan.cpp','gles.cpp','shaders.py','bounce.glsl','scene.glsl','resolve.glsl',
+             'dawn/start.h','dawn/stereo.h','dawn/renderer.cpp','dawn/prism.wgsl']:
+    expected_input=(scene/file).read_bytes()
+    if os.getenv('XR_SHADOW_CULL')=='1' and file.endswith(('.glsl','.wgsl')):
+        from scaling.shadow import specialize
+        expected_input=specialize(Path(file).name,expected_input.decode()).encode()
+    assert expected_input==(base/Path(file).name).read_bytes(), file
+from scaling.client import configure
+option=os.getenv('XR_RENDER_WIDTH')
+assert configure((scene/'prism.cpp').read_text(),option,os.getenv('XR_EYE_WIDTH'))==(base/'prism.cpp').read_text()
+imu=os.environ.get('USE_IMU')=='1'
+runtime=Path('build/runtime_go.cpp').read_text()
+if imu:
+    assert 'trackingProperties.orientationTracking = pacificMotionSupported()' in runtime
+    assert 'pacificMotionTracked()) state->viewStateFlags |= XR_VIEW_STATE_ORIENTATION_TRACKED_BIT' in runtime
+    assert 'pacificMotionTracked()) loc->locationFlags |= XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT' in runtime
+else:
+    assert 'trackingProperties.orientationTracking = XR_FALSE;' in runtime
+    assert 'XR_VIEW_STATE_ORIENTATION_TRACKED_BIT' not in runtime
+assert 'trackingProperties.positionTracking = XR_FALSE;' in runtime
+readelf=Path(os.environ['TOOL'])/'llvm-readelf'
+loader=Path(os.environ['KHR_LOADER']).read_bytes()
+assert hashlib.sha256(loader).hexdigest()=='49a3cb45735a23e596711ba3127e407cd34a0ce2ed09dbd4f1d1839006b96d0f'
+for target in ['runtime','gles','vulkan','dawn']:
+    path=os.environ['RUNTIME_APK'] if target=='runtime' else 'prism14-full-'+target+'.apk'
+    name='libpacificxr.so' if target=='runtime' else 'libprism.so'
+    expected=['libvulkan.so'] if target=='vulkan' else ['libEGL.so','libGLESv3.so']
+    if target=='runtime': expected.append('libvulkan.so')
+    else: expected.append('libopenxr_loader.so')
+    if target=='dawn': expected.append('libz.so')
+    if target!='runtime':
+        xml=subprocess.check_output([str(Path(os.environ['BUILD_TOOLS'])/'aapt'),
+                                     'dump','xmltree',path,'AndroidManifest.xml'],text=True)
+        lines=[line for line in xml.splitlines() if 'android:noHistory(' in line]
+        assert len(lines)==1 and lines[0].strip().endswith('0xffffffff'), (path,lines)
+    prefix='lib/arm64-v8a/'
+    with zipfile.ZipFile(path) as apk, tempfile.TemporaryDirectory(dir='build') as td:
+        libs=[p for p in apk.namelist() if p.endswith('.so')]
+        expect={prefix+name}
+        if target!='runtime':
+            expect.add(prefix+'libopenxr_loader.so')
+            assert apk.read(prefix+'libopenxr_loader.so')==loader
+        assert set(libs)==expect and len(libs)==len(expect)
+        so=Path(apk.extract(prefix+name,td))
+        if target=='runtime':
+            assert (b'XR_MOTION' in so.read_bytes())==imu
+            assert (b'XR_PERF n=' in so.read_bytes())==(os.getenv('XR_PERF')=='1')
+        else:
+            assert (b'shadow_cull=1' in so.read_bytes())==(os.getenv('XR_SHADOW_CULL')=='1')
+            assert (b'XR_CLIENT n=' in so.read_bytes())==bool(option)
+            for marker in (b'XR_TIMER ', b'XR_DRAW n='):
+                assert (marker in so.read_bytes())==(os.getenv('XR_GPU')=='1')
+        info=subprocess.check_output([readelf,'-h','-d','--dyn-syms',so],text=True)
+        assert 'AArch64' in info and ('xrNegotiateLoaderRuntimeInterface' if target=='runtime' else 'ANativeActivity_onCreate') in info
+        deps=set(re.findall(r'Shared library: \[(.*)\]',info))
+        assert set(expected)<=deps and deps<=set(expected+['liblog.so','libandroid.so','libdl.so','libm.so','libc.so']),deps
+        print(target,hashlib.sha256(so.read_bytes()).hexdigest(),' '.join(sorted(deps)))
+PY

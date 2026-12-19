@@ -1,0 +1,89 @@
+from pathlib import Path
+import hashlib,os,sys,subprocess
+scene=Path(os.environ['REPO'])/'openxr'
+root=scene/'runtime'
+hx=Path(os.environ['HYPERXR'])
+if hashlib.sha256((hx/'src/runtime.cpp').read_bytes()).hexdigest()!='000092268b35e00ea14bf16b469bf56f5e1f76b0bfa4615c9288a516baea315f':
+    raise SystemExit('Unexpected HyperXR runtime source')
+vk=bool(int(os.environ.get('USE_VK','0')))
+imu=os.environ.get('USE_IMU')=='1'
+subprocess.run([sys.executable,'-B',root/'hyperxr.py',hx/'src/runtime.cpp','build/runtime_go.cpp'],check=True)
+def save(name,s): Path(name).write_text(s)
+def inject(s,first,end,new):
+    a=s.index(first); b=s.index(end,a); return s[:a]+new+s[b:]
+p=Path('build/runtime_go.cpp')
+s=p.read_text().replace('constexpr int MAX_LAYERS = 16;', 'constexpr int MAX_LAYERS = 1;')
+s=s.replace('p->trackingProperties.orientationTracking = XR_TRUE;', 'p->trackingProperties.orientationTracking = XR_FALSE;')
+s=s.replace('XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;', 'XR_VIEW_STATE_POSITION_VALID_BIT;')
+s=inject(s,'    // orientation is tracked; position comes','    return XR_SUCCESS;', '''    loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+''')
+s=s.replace('all[4] = {XR_REFERENCE_SPACE_TYPE_VIEW, XR_REFERENCE_SPACE_TYPE_LOCAL, XR_REFERENCE_SPACE_TYPE_STAGE,','all[3] = {XR_REFERENCE_SPACE_TYPE_VIEW, XR_REFERENCE_SPACE_TYPE_LOCAL,')
+s=s.replace('uint32_t n = floor ? 4 : 3;', 'uint32_t n = floor ? 3 : 2;')
+s=s.replace('case XR_REFERENCE_SPACE_TYPE_LOCAL: case XR_REFERENCE_SPACE_TYPE_STAGE: break;', 'case XR_REFERENCE_SPACE_TYPE_LOCAL: break;')
+s=s.replace(' && t != XR_REFERENCE_SPACE_TYPE_STAGE && t != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)', ' && t != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)')
+if imu:
+    s='bool pacificMotionTracked();\nbool pacificMotionSupported();\n'+s
+    s=s.replace('p->trackingProperties.orientationTracking = XR_FALSE;',
+                'p->trackingProperties.orientationTracking = pacificMotionSupported()?XR_TRUE:XR_FALSE;')
+    s=s.replace('XR_VIEW_STATE_POSITION_VALID_BIT;',
+                'XR_VIEW_STATE_POSITION_VALID_BIT;\n    if (base->type != XR_REFERENCE_SPACE_TYPE_VIEW && pacificMotionTracked()) state->viewStateFlags |= XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;')
+    s=s.replace('loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;',
+                """loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+    if (((sp->type == XR_REFERENCE_SPACE_TYPE_VIEW) != (base->type == XR_REFERENCE_SPACE_TYPE_VIEW)) &&
+        pacificMotionTracked()) loc->locationFlags |= XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;""")
+    if s.count('pacificMotionTracked()')!=3 or s.count('pacificMotionSupported()')!=2:
+        raise SystemExit('unexpected HyperXR orientation paths')
+if os.environ.get('PACIFIC_WARP')=='1':
+    s=inject(s,'    float aspect = ', '    return {-h, h, v, -v};','').replace(
+        '    return {-h, h, v, -v};','    return {-v, v, v, -v};')
+    s=s.replace('if (s->state != XR_SESSION_STATE_STOPPING) return XR_ERROR_SESSION_NOT_STOPPING;',
+                'if (s->state != XR_SESSION_STATE_STOPPING) return XR_ERROR_SESSION_NOT_STOPPING;\n    warp::stop();')
+    s=s.replace('int64_t period = periodNs(s->instance);','int64_t period = 27777778;')
+    s=s.replace('    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period - 1000000);',
+                '    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period);')
+    s=s.replace('s->lastWaitNs = now;', 's->lastWaitNs = s->lastWaitNs && now-s->lastWaitNs<period*2 ? s->lastWaitNs + period : now;')
+    s=s.replace('XrTime predicted = now + 2 * period;', 'XrTime predicted = now + period + periodNs(s->instance);')
+    if s.count('warp::stop();')!=1 or 'return {-v, v, v, -v};' not in s or 'int64_t period = 27777778;' not in s:
+        raise SystemExit('unexpected HyperXR warp paths')
+save(p,s)
+s=(root/'adapter.cpp').read_text().replace('#include "../subrect.h"','#include "bounds.h"')
+s=s.replace('Pacific XR (HyperXR)','Pacific XR 14 (untracked display test)')
+s=s.replace('Oculus Go (pacific)','Oculus Go (untracked seated display)')
+if imu:
+    s=s.replace('untracked display test','BMI055 diagnostic')
+    s=s.replace('untracked seated display','seated IMU diagnostic')
+s=inject(s,'    XrTime previous = s->lastPredicted;', 'XRAPI_ATTR XrResult XRAPI_CALL goEndFrame', '''    return WaitFrame(h, info, state);
+}
+
+''')
+s=inject(s,'        } else if (l->type == XR_TYPE_COMPOSITION_LAYER_QUAD)', '        } else return XR_ERROR_LAYER_INVALID;', '')
+s=s.replace('            auto *p = reinterpret_cast<const XrCompositionLayerProjection *>(l);','''            if (l->layerFlags) return XR_ERROR_FEATURE_UNSUPPORTED;
+            auto *p = reinterpret_cast<const XrCompositionLayerProjection *>(l);''')
+if not vk:
+    s=inject(s,'    {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME,','    {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,','')
+s=s.replace('    {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, XR_KHR_vulkan_enable_SPEC_VERSION},\n','')
+save('adapter.cpp',s)
+s=(scene/'subrect.h').read_text()
+save('bounds.h',s[:s.index('// The Go compositor')].replace('#include <VrApi_Helpers.h>','')+'}\n')
+s=(root/'layers.h').read_text().replace('#include <VrApi_Types.h>', 'constexpr int ovrMaxLayerCount=1;')
+save('layers.h',s)
+s=(root/'vk_entries.h').read_text()
+s=inject(s,'    p->minApiVersionSupported =','    asInstance(h)->gfxRequirementsQueried', '''    p->minApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
+    p->maxApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
+''')
+s=inject(s,'    if (go_vk::path == go_vk::Path::Shared', '    VkInstanceCreateInfo ci', '''    // Never mix a private HAL with platform WSI objects.
+    if (create != (PFN_vkCreateInstance)go_vk::get(nullptr,"vkCreateInstance"))
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+''')
+s=s.replace('    go_vk::instance = inst;', '    if (props.apiVersion<VK_API_VERSION_1_1) return XR_ERROR_GRAPHICS_DEVICE_INVALID;\n    go_vk::instance = inst;')
+save('vk_entries.h',s)
+if vk:
+    import struct
+    tool=Path(os.environ["SHADER_TOOLS"])
+    with open('build/present.h','w') as f:
+        for stage in ['vert','frag']:
+            spv=Path('build/present.'+stage+'.spv')
+            subprocess.run([tool/'glslc','--target-env=vulkan1.1','-O','present.'+stage,'-o',spv],check=True)
+            subprocess.run([tool/'spirv-val','--target-env','vulkan1.1',spv],check=True)
+            words=[hex(x[0]) for x in struct.iter_unpack('<I',spv.read_bytes())]
+            print('constexpr uint32_t '+stage+'[]={'+','.join(words)+'};',file=f)

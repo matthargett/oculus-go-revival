@@ -1,0 +1,58 @@
+--- a/sound/soc/msm/qdsp6v2/msm-dai-q6-v2.c
++++ b/sound/soc/msm/qdsp6v2/msm-dai-q6-v2.c
+@@ -2057,6 +2057,36 @@
+ 	.set_channel_map = msm_dai_q6_set_channel_map,
+ };
+ 
++/* Private RAM lab only. No hardware access, register I/O or new ABI.
++ * The actual driver has a channel map setter but no getter. Validate the
++ * entire per-DAI allocation so that a change outside the cached pair,
++ * including any active port bit, fails the test.
++ */
++int pacific_q6_check_map(struct snd_soc_dai *dai, bool mapped);
++
++int pacific_q6_check_map(struct snd_soc_dai *dai, bool mapped)
++{
++	struct msm_dai_q6_dai_data expected;
++	struct msm_dai_q6_dai_data *data;
++
++	if (!dai || !dai->dev || !dai->driver || !dai->probed || dai->active ||
++	    dai->id != SLIMBUS_6_RX || dai->driver->id != SLIMBUS_6_RX ||
++	    dai->driver->ops != &msm_dai_q6_ops ||
++	    dai->driver->ops->set_channel_map != msm_dai_q6_set_channel_map)
++		return -ENODEV;
++	data = dev_get_drvdata(dai->dev);
++	if (!data)
++		return -ENODEV;
++
++	memset(&expected, 0, sizeof(expected));
++	if (mapped) {
++		expected.port_config.slim_sch.num_channels = 2;
++		expected.port_config.slim_sch.shared_ch_mapping[0] = 146;
++		expected.port_config.slim_sch.shared_ch_mapping[1] = 147;
++	}
++	return memcmp(&expected, data, sizeof(expected)) ? -EIO : 0;
++}
++
+ /*
+  * For single CPU DAI registration, the dai id needs to be
+  * set explicitly in the dai probe as ASoC does not read
+@@ -2542,6 +2572,9 @@
+ 	if (!dai_data) {
+ 		dev_err(dai->dev, "DAI-%d: fail to allocate dai data\n",
+ 		dai->id);
++		/* Do not let route creation overwrite this error. */
++		if (dai->driver && dai->driver->id == SLIMBUS_6_RX)
++			return -ENOMEM;
+ 		rc = -ENOMEM;
+ 	} else
+ 		dev_set_drvdata(dai->dev, dai_data);
+@@ -2637,6 +2670,8 @@
+ 			dev_err(dai->dev, "fail to close AFE port\n");
+ 		clear_bit(STATUS_PORT_STARTED, dai_data->status_mask);
+ 	}
++	if (dai->id == SLIMBUS_6_RX)
++		dev_set_drvdata(dai->dev, NULL);
+ 	kfree(dai_data);
+ 
+ 	return 0;

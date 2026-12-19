@@ -1,0 +1,172 @@
+diff --git a/drivers/video/fbdev/msm/mdss_mdp_ctl.c b/drivers/video/fbdev/msm/mdss_mdp_ctl.c
+--- a/drivers/video/fbdev/msm/mdss_mdp_ctl.c
++++ b/drivers/video/fbdev/msm/mdss_mdp_ctl.c
+@@ -25,6 +25,9 @@
+ #include <soc/qcom/event_timer.h>
+ #include "mdss_fb.h"
+ #include "mdss_mdp.h"
++#ifdef CONFIG_PACIFIC_BOARD
++#include "mdss_pacific_rgb.h"
++#endif
+ #include "mdss_mdp_trace.h"
+ #include "mdss_debug.h"
+ 
+@@ -5166,6 +5169,10 @@
+ 		if (!pipe->src_fmt->alpha_enable && bg_alpha_enable)
+ 			mixer_op_mode = 0;
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++		pacific_color_blend(pipe->layer.buffer.reserved,
++				    &blend_op, &fg_alpha, &bg_alpha);
++#endif
+ 		__mdss_mdp_mixer_update_cfg_masks(pipe->num,
+ 				pipe->multirect.num, stage, &mixercfg);
+ 
+diff --git a/drivers/video/fbdev/msm/mdss_mdp_layer.c b/drivers/video/fbdev/msm/mdss_mdp_layer.c
+--- a/drivers/video/fbdev/msm/mdss_mdp_layer.c
++++ b/drivers/video/fbdev/msm/mdss_mdp_layer.c
+@@ -30,6 +30,9 @@
+ #include "mdss_debug.h"
+ #include "mdss_fb.h"
+ #include "mdss_mdp.h"
++#ifdef CONFIG_PACIFIC_BOARD
++#include "mdss_pacific_rgb.h"
++#endif
+ #include "mdss_mdp_wfd.h"
+ 
+ #define CHECK_LAYER_BOUNDS(offset, size, max_size) \
+@@ -1303,6 +1306,10 @@
+ 	pipe->mixer_stage = layer->z_order;
+ 
+ 	memcpy(&pipe->layer, layer, sizeof(struct mdp_input_layer));
++#ifdef CONFIG_PACIFIC_BOARD
++	pipe->layer.buffer.reserved =
++		pacific_layer_color(pipe, layer->buffer.reserved);
++#endif
+ 
+ 	mdss_mdp_overlay_set_chroma_sample(pipe);
+ 
+@@ -1633,6 +1640,13 @@
+ 		validate->buffer.width == layer->buffer.width &&
+ 		validate->buffer.height == layer->buffer.height &&
+ 		validate->buffer.format == layer->buffer.format;
++
++#ifdef CONFIG_PACIFIC_BOARD
++	/* A channel change requires reprogramming the pipe and mixer. */
++	if (status)
++		status = layer->buffer.reserved ==
++			pacific_layer_color(pipe, validate->buffer.reserved);
++#endif
+ 
+ 	if (status && (validate->flags & SCALER_ENABLED))
+ 		status = !memcmp(validate->scale, &pipe->scaler,
+diff --git a/drivers/video/fbdev/msm/mdss_mdp_overlay.c b/drivers/video/fbdev/msm/mdss_mdp_overlay.c
+--- a/drivers/video/fbdev/msm/mdss_mdp_overlay.c
++++ b/drivers/video/fbdev/msm/mdss_mdp_overlay.c
+@@ -990,6 +990,10 @@
+ 
+ 	memcpy(&pipe->scaler, &req->scale, sizeof(struct mdp_scale_data));
+ 	pipe->src_fmt = fmt;
++#ifdef CONFIG_PACIFIC_BOARD
++	/* An overlay can reuse a pipe previously set by an atomic commit. */
++	pipe->layer.buffer.reserved = 0;
++#endif
+ 	mdss_mdp_overlay_set_chroma_sample(pipe);
+ 
+ 	pipe->mixer_stage = req->z_order;
+diff --git a/drivers/video/fbdev/msm/mdss_mdp_pipe.c b/drivers/video/fbdev/msm/mdss_mdp_pipe.c
+--- a/drivers/video/fbdev/msm/mdss_mdp_pipe.c
++++ b/drivers/video/fbdev/msm/mdss_mdp_pipe.c
+@@ -19,6 +19,9 @@
+ #include <linux/mutex.h>
+ 
+ #include "mdss_mdp.h"
++#ifdef CONFIG_PACIFIC_BOARD
++#include "mdss_pacific_rgb.h"
++#endif
+ #include "mdss_mdp_trace.h"
+ #include "mdss_debug.h"
+ 
+@@ -2144,6 +2147,9 @@
+ 			(fmt->unpack_align_msb << 18) |
+ 			((fmt->bpp - 1) << 9);
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++	unpack = pacific_color_unpack(unpack, pipe->layer.buffer.reserved);
++#endif
+ 	if (mdss_mdp_is_ubwc_format(fmt)) {
+ 		opmode |= BIT(0);
+ 		src_format |= BIT(31);
+diff --git a/drivers/video/fbdev/msm/mdss_pacific_rgb.h b/drivers/video/fbdev/msm/mdss_pacific_rgb.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/video/fbdev/msm/mdss_pacific_rgb.h
+@@ -0,0 +1,68 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef MDSS_PACIFIC_RGB_H
++#define MDSS_PACIFIC_RGB_H
++
++/*
++ * The Pacific 3.18 ABI used byte zero of mdp_layer_buffer.reserved
++ * as color_type. On this little-endian device accept only the three
++ * defined values with zero upper bytes. Leave the shared UAPI intact.
++ */
++#define PACIFIC_COLOR_R 1
++#define PACIFIC_COLOR_G 2
++#define PACIFIC_COLOR_B 3
++
++static inline u32 pacific_layer_color(const struct mdss_mdp_pipe *pipe,
++				      u32 value)
++{
++	if (value < PACIFIC_COLOR_R || value > PACIFIC_COLOR_B)
++		return 0;
++	if (!pipe->mfd || !pipe->mfd->panel_info ||
++	    !pipe->mfd->panel_info->pacific_bl.denom ||
++	    !pipe->src_fmt || pipe->src_fmt->unpack_count != 4 ||
++	    pipe->src_fmt->is_yuv)
++		return 0;
++	return value;
++}
++
++static inline u32 pacific_color_unpack(u32 unpack, u32 color)
++{
++	u32 result = 0, shift = 0, keep;
++
++	switch (color) {
++	case PACIFIC_COLOR_R:
++		keep = C2_R_Cr;
++		break;
++	case PACIFIC_COLOR_G:
++		keep = C0_G_Y;
++		break;
++	case PACIFIC_COLOR_B:
++		keep = C1_B_Cb;
++		break;
++	default:
++		return unpack;
++	}
++
++	/* Match the Go's SSPP unpack pattern, including omitted high zeros. */
++	while (unpack) {
++		u32 component = unpack & 0xff;
++
++		result |= (component == keep ? component : C3_ALPHA) << shift;
++		unpack >>= 8;
++		shift += 8;
++	}
++	return result;
++}
++
++static inline void pacific_color_blend(u32 color, u32 *op, u32 *fg, u32 *bg)
++{
++	if (color < PACIFIC_COLOR_R || color > PACIFIC_COLOR_B)
++		return;
++
++	/* Preserve the previously written channels when layering RGB. */
++	*op = MDSS_MDP_BLEND_FG_ALPHA_FG_CONST |
++	      MDSS_MDP_BLEND_BG_ALPHA_BG_CONST;
++	*fg = 0xff;
++	*bg = 0xff;
++}
++
++#endif

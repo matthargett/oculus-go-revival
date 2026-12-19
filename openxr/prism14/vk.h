@@ -1,0 +1,64 @@
+#pragma once
+#define VK_USE_PLATFORM_ANDROID_KHR
+#define XR_USE_GRAPHICS_API_VULKAN
+#include <vulkan/vulkan.h>
+#include "hx_runtime.h"
+#include <android/native_window_jni.h>
+#include <android/log.h>
+#include <GLES3/gl3.h>
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO,"PacificXR",__VA_ARGS__)
+#define ERR(...) __android_log_print(ANDROID_LOG_ERROR,"PacificXR",__VA_ARGS__)
+namespace go_vk {
+extern VkInstance instance;
+extern VkPhysicalDevice physical;
+extern PFN_vkGetInstanceProcAddr get;
+inline uint32_t maxExtent() { return 2560; }
+bool select(bool vulkan);
+bool extensions(bool device,char (&names)[4096]);
+}
+bool pacificTransfer(HxSwapchainGfx*,uint32_t,bool);
+
+struct HxSessionGfx {
+    bool vulkan,failed;
+    uint64_t frames;
+    ANativeWindow *window;
+    EGLDisplay display;
+    EGLConfig config;
+    EGLContext context;
+    EGLSurface surface;
+    GLuint program;
+    int uv,turn,tex;
+};
+struct HxSwapchainGfx {
+    int width,height;
+    GLuint textures[3];
+#ifdef PACIFIC_WARP
+    GLsync consumed[3];
+#endif
+    VkImage images[3];
+    VkDeviceMemory memory[3];
+    VkImageView views[3];
+    VkFence owner[3];
+#ifdef PACIFIC_WARP
+    uint64_t serial[3];
+#endif
+};
+#ifdef GFX_VK
+#ifdef PACIFIC_WARP
+namespace warp {
+void late(const HxComposeView*);
+XrQuaternionf rotation(int);
+float gain();
+void stop();
+}
+#endif
+namespace wsi {
+bool bind(const XrGraphicsBindingVulkanKHR &);
+void detach();
+void stop();
+bool images(HxSwapchainGfx*,XrSwapchainUsageFlags);
+void destroyImages(HxSwapchainGfx*);
+bool acquire(HxSwapchainGfx*,uint32_t);
+bool compose(ANativeWindow*,const HxComposeView*);
+}
+#endif

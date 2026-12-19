@@ -1,0 +1,185 @@
+diff --git a/drivers/video/fbdev/msm/mdss_dsi.c b/drivers/video/fbdev/msm/mdss_dsi.c
+--- a/drivers/video/fbdev/msm/mdss_dsi.c
++++ b/drivers/video/fbdev/msm/mdss_dsi.c
+@@ -4577,6 +4577,33 @@
+ 		pr_err("%s:%d, reset gpio not specified\n",
+ 						__func__, __LINE__);
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++	if (pdata->panel_info.pacific_bl.denom &&
++	    ctrl_pdata->ndx == DSI_CTRL_LEFT) {
++		struct device_node *np = ctrl_pdev->dev.of_node;
++		int gpio;
++
++		/* Do not continue with a partially powered Pacific panel. */
++		if (ctrl_pdata->rst_gpio < 0)
++			return ctrl_pdata->rst_gpio;
++		if (ctrl_pdata->bklt_en_gpio < 0)
++			return ctrl_pdata->bklt_en_gpio;
++		if (of_find_property(np, "qcom,platform-enable-gpio", NULL) &&
++		    ctrl_pdata->disp_en_gpio < 0)
++			return ctrl_pdata->disp_en_gpio;
++
++		/* Only the EVT (v1.1) board adds this rail on PM8994 GPIO11. */
++		ctrl_pdata->disp_dcdc_gpio = -EINVAL;
++		if (of_find_property(np, "qcom,platform-dcdc-gpio", NULL)) {
++			gpio = of_get_named_gpio(np,
++						 "qcom,platform-dcdc-gpio", 0);
++			if (gpio < 0)
++				return gpio;
++			ctrl_pdata->disp_dcdc_gpio = gpio;
++		}
++	}
++#endif
++
+ 	ctrl_pdata->lcd_mode_sel_gpio = of_get_named_gpio(
+ 			ctrl_pdev->dev.of_node, "qcom,panel-mode-gpio", 0);
+ 	if (!gpio_is_valid(ctrl_pdata->lcd_mode_sel_gpio)) {
+diff --git a/drivers/video/fbdev/msm/mdss_dsi.h b/drivers/video/fbdev/msm/mdss_dsi.h
+--- a/drivers/video/fbdev/msm/mdss_dsi.h
++++ b/drivers/video/fbdev/msm/mdss_dsi.h
+@@ -464,6 +464,9 @@
+ 	int bklt_en_gpio;
+ 	bool bklt_en_gpio_invert;
+ 	bool bklt_en_gpio_state;
++#ifdef CONFIG_PACIFIC_BOARD
++	int disp_dcdc_gpio;
++#endif
+ 	int avdd_en_gpio;
+ 	bool avdd_en_gpio_invert;
+ 	int lcd_mode_sel_gpio;
+diff --git a/drivers/video/fbdev/msm/mdss_dsi_panel.c b/drivers/video/fbdev/msm/mdss_dsi_panel.c
+--- a/drivers/video/fbdev/msm/mdss_dsi_panel.c
++++ b/drivers/video/fbdev/msm/mdss_dsi_panel.c
+@@ -300,6 +300,59 @@
+ 	mdss_dsi_cmdlist_put(ctrl, &cmdreq);
+ }
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++/*
++ * Pacific gates the LCD backlight at panel reset, not at each change in
++ * brightness. Preserve the bootloader's outputs during continuous splash.
++ * The split DSI controllers share these pins. Only the left owns them.
++ */
++static bool mdss_dsi_pacific_owner(struct mdss_dsi_ctrl_pdata *ctrl)
++{
++	return ctrl->panel_data.panel_info.pacific_bl.denom &&
++		ctrl->ndx == DSI_CTRL_LEFT;
++}
++
++static int mdss_dsi_pacific_request(struct mdss_dsi_ctrl_pdata *ctrl)
++{
++	int rc;
++
++	rc = gpio_request(ctrl->bklt_en_gpio, "bklt_enable");
++	if (rc)
++		return rc;
++
++	if (gpio_is_valid(ctrl->disp_dcdc_gpio)) {
++		rc = gpio_request(ctrl->disp_dcdc_gpio, "disp_dcdc_gpio");
++		if (rc) {
++			gpio_free(ctrl->bklt_en_gpio);
++			return rc;
++		}
++	}
++	ctrl->bklt_en_gpio_state = true;
++	return 0;
++}
++
++static int mdss_dsi_pacific_enable(struct mdss_dsi_ctrl_pdata *ctrl)
++{
++	int rc;
++
++	rc = gpio_direction_output(ctrl->bklt_en_gpio, 1);
++	if (!rc && gpio_is_valid(ctrl->disp_dcdc_gpio))
++		rc = gpio_direction_output(ctrl->disp_dcdc_gpio, 1);
++	return rc;
++}
++
++static void mdss_dsi_pacific_release(struct mdss_dsi_ctrl_pdata *ctrl)
++{
++	if (gpio_is_valid(ctrl->disp_dcdc_gpio)) {
++		gpio_set_value_cansleep(ctrl->disp_dcdc_gpio, 0);
++		gpio_free(ctrl->disp_dcdc_gpio);
++	}
++	gpio_set_value_cansleep(ctrl->bklt_en_gpio, 0);
++	gpio_free(ctrl->bklt_en_gpio);
++	ctrl->bklt_en_gpio_state = false;
++}
++#endif
++
+ static int mdss_dsi_request_gpios(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
+ {
+ 	int rc = 0;
+@@ -337,6 +390,16 @@
+ 		}
+ 	}
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++	if (mdss_dsi_pacific_owner(ctrl_pdata)) {
++		rc = mdss_dsi_pacific_request(ctrl_pdata);
++		if (rc) {
++			if (gpio_is_valid(ctrl_pdata->lcd_mode_sel_gpio))
++				gpio_free(ctrl_pdata->lcd_mode_sel_gpio);
++			goto lcd_mode_sel_gpio_err;
++		}
++	}
++#endif
+ 	return rc;
+ 
+ lcd_mode_sel_gpio_err:
+@@ -367,6 +430,11 @@
+ 		pr_err("%s: Invalid ctrl data\n", __func__);
+ 		return -EINVAL;
+ 	}
++
++#ifdef CONFIG_PACIFIC_BOARD
++	if (pdata->panel_info.pacific_bl.denom)
++		return 0;
++#endif
+ 
+ 	/* if gpio is not valid */
+ 	if (!gpio_is_valid(ctrl_pdata->bklt_en_gpio))
+@@ -496,6 +564,13 @@
+ 					usleep_range(pinfo->rst_seq[i] * 1000, pinfo->rst_seq[i] * 1000);
+ 			}
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++			if (mdss_dsi_pacific_owner(ctrl_pdata)) {
++				rc = mdss_dsi_pacific_enable(ctrl_pdata);
++				if (rc)
++					goto exit;
++			}
++#endif
+ 			if (gpio_is_valid(ctrl_pdata->avdd_en_gpio)) {
+ 				if (ctrl_pdata->avdd_en_gpio_invert) {
+ 					rc = gpio_direction_output(
+@@ -537,7 +612,19 @@
+ 			ctrl_pdata->ctrl_state &= ~CTRL_STATE_PANEL_INIT;
+ 			pr_debug("%s: Reset panel done\n", __func__);
+ 		}
+-	} else {
++	}
++
++exit:
++#ifdef CONFIG_PACIFIC_BOARD
++	/* Also unwind a failed direction change after successful requests. */
++	if (mdss_dsi_pacific_owner(ctrl_pdata) && (!enable || rc)) {
++		if (!ctrl_pdata->bklt_en_gpio_state)
++			return rc;
++		mdss_dsi_pacific_release(ctrl_pdata);
++		enable = 0;
++	}
++#endif
++	if (!enable) {
+ 		if (gpio_is_valid(ctrl_pdata->avdd_en_gpio)) {
+ 			if (ctrl_pdata->avdd_en_gpio_invert)
+ 				gpio_set_value((ctrl_pdata->avdd_en_gpio), 1);
+@@ -558,7 +645,6 @@
+ 		}
+ 	}
+ 
+-exit:
+ 	return rc;
+ }
+ 

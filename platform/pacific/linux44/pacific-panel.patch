@@ -1,0 +1,345 @@
+diff --git a/drivers/video/fbdev/msm/mdss_dsi_panel.c b/drivers/video/fbdev/msm/mdss_dsi_panel.c
+--- a/drivers/video/fbdev/msm/mdss_dsi_panel.c
++++ b/drivers/video/fbdev/msm/mdss_dsi_panel.c
+@@ -222,6 +222,42 @@
+ 	mdss_dsi_cmdlist_put(ctrl, &cmdreq);
+ }
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++/* Pacific has one panel. Only its left DSI controller sends DCS. */
++static void mdss_dsi_pacific_bklt(struct mdss_dsi_ctrl_pdata *ctrl, u32 level)
++{
++	static char pwm[][2] = {
++		{0xff, 0x25}, {0x65, 0}, {0x66, 0}, {0x67, 0}
++	};
++	static struct dsi_cmd_desc cmds[] = {
++		{{DTYPE_DCS_WRITE1, 0, 0, 0, 0, 2}, pwm[0]},
++		{{DTYPE_DCS_WRITE1, 0, 0, 0, 0, 2}, pwm[1]},
++		{{DTYPE_DCS_WRITE1, 0, 0, 0, 0, 2}, pwm[2]},
++		{{DTYPE_DCS_WRITE1, 1, 0, 0, 0, 2}, pwm[3]},
++	};
++	struct dcs_cmd_req req = {
++		.cmds = cmds,
++		.cmds_cnt = ARRAY_SIZE(cmds),
++		.flags = CMD_REQ_HS_MODE | CMD_REQ_COMMIT,
++	};
++	struct mdss_panel_info *pinfo = &ctrl->panel_data.panel_info;
++	struct mdss_pacific_bl *bl = &pinfo->pacific_bl;
++	u32 start, width;
++
++	if (!pacific_pulse(mdss_panel_get_vtotal(pinfo), level,
++			ctrl->bklt_max, bl->numer, bl->denom, &start, &width)) {
++		pr_err_ratelimited("invalid Pacific backlight settings\n");
++		return;
++	}
++
++	pwm[1][1] = start >> 8;
++	pwm[2][1] = start & 0xff;
++	pwm[3][1] = width;
++	mdss_dsi_cmdlist_put(ctrl, &req);
++	bl->level = level;
++}
++#endif
++
+ static char led_pwm1[2] = {0x51, 0x0};	/* DTYPE_DCS_WRITE1 */
+ static struct dsi_cmd_desc backlight_cmd = {
+ 	{DTYPE_DCS_WRITE1, 1, 0, 0, 1, sizeof(led_pwm1)},
+@@ -239,6 +275,12 @@
+ 			return;
+ 	}
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++	if (pinfo->pacific_bl.denom) {
++		mdss_dsi_pacific_bklt(ctrl, level);
++		return;
++	}
++#endif
+ 	pr_debug("%s: level=%d\n", __func__, level);
+ 
+ 	led_pwm1[1] = (unsigned char)level;
+@@ -3156,6 +3198,25 @@
+ 		return rc;
+ 	}
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++	if (of_find_property(node, "oculus,bklt-duty-cycle-numerator", NULL) ||
++	    of_find_property(node, "oculus,bklt-duty-cycle-denominator", NULL)) {
++		struct mdss_pacific_bl *bl = &pinfo->pacific_bl;
++
++		if (!pinfo->dcs_cmd_by_left ||
++		    of_property_read_u32(node, "oculus,bklt-duty-cycle-numerator",
++					 &bl->numer) ||
++		    of_property_read_u32(node, "oculus,bklt-duty-cycle-denominator",
++					 &bl->denom) ||
++		    !pacific_duty_valid(bl->numer, bl->denom)) {
++			pr_err("invalid Pacific panel configuration\n");
++			return -EINVAL;
++		}
++		bl->no_early_dfps = of_property_read_bool(node,
++			"qcom,mdss-dsi-pan-disable-early-wakeup-dfps-update");
++	}
++#endif
++
+ 	pinfo->dynamic_switch_pending = false;
+ 	pinfo->is_lpm_mode = false;
+ 	pinfo->esd_rdy = false;
+diff --git a/drivers/video/fbdev/msm/mdss_fb.c b/drivers/video/fbdev/msm/mdss_fb.c
+--- a/drivers/video/fbdev/msm/mdss_fb.c
++++ b/drivers/video/fbdev/msm/mdss_fb.c
+@@ -48,7 +48,9 @@
+ #include <linux/dma-buf.h>
+ #include <sync.h>
+ #include <sw_sync.h>
++#ifdef CONFIG_HTC_BATT
+ #include <linux/power/htc_battery.h>
++#endif
+ 
+ #include "mdss_fb.h"
+ #include "mdss_mdp_splash_logo.h"
+@@ -290,6 +292,7 @@
+ 	if (value > mfd->panel_info->brightness_max)
+ 		value = mfd->panel_info->brightness_max;
+ 
++#ifdef CONFIG_HTC_BATT
+ 	/* Check if the current bl is in dim level or not,
+ 	   except bl = zero */
+ 	if (mfd->panel_info->bl_dim_check) {
+@@ -309,6 +312,7 @@
+ 			pr_info("bl_dim_status =%d\n", mfd->panel_info->bl_dim_status);
+ 		}
+ 	}
++#endif
+ 
+ 	/* This maps android backlight level 0 to 255 into
+ 	   driver backlight level 0 to bl_max with rounding */
+@@ -1006,6 +1010,96 @@
+ 	.attrs = mdss_fb_attrs,
+ };
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++static ssize_t pacific_duty_show(struct device *dev,
++		struct device_attribute *attr, char *buf);
++static ssize_t pacific_duty_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count);
++
++static DEVICE_ATTR(msm_fb_duty_cycle, 0644, pacific_duty_show,
++		   pacific_duty_store);
++static DEVICE_ATTR(msm_fb_duty_cycle_numer, 0644, pacific_duty_show,
++		   pacific_duty_store);
++static DEVICE_ATTR(msm_fb_duty_cycle_denom, 0644, pacific_duty_show,
++		   pacific_duty_store);
++
++static struct attribute *pacific_bl_attrs[] = {
++	&dev_attr_msm_fb_duty_cycle.attr,
++	&dev_attr_msm_fb_duty_cycle_numer.attr,
++	&dev_attr_msm_fb_duty_cycle_denom.attr,
++	NULL,
++};
++
++static const struct attribute_group pacific_bl_group = {
++	.attrs = pacific_bl_attrs,
++};
++
++static ssize_t pacific_duty_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct fb_info *fbi = dev_get_drvdata(dev);
++	struct msm_fb_data_type *mfd = fbi->par;
++	struct mdss_pacific_bl *bl = &mfd->panel_info->pacific_bl;
++	u32 value;
++
++	mutex_lock(&mfd->bl_lock);
++	if (attr == &dev_attr_msm_fb_duty_cycle_numer)
++		value = bl->numer;
++	else if (attr == &dev_attr_msm_fb_duty_cycle_denom)
++		value = bl->denom;
++	else
++		value = div_u64((u64)bl->numer * 100, bl->denom);
++	mutex_unlock(&mfd->bl_lock);
++
++	/* Preserve the original fb0 ABI (decimal with no newline). */
++	return scnprintf(buf, PAGE_SIZE, "%u", value);
++}
++
++static ssize_t pacific_duty_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	struct fb_info *fbi = dev_get_drvdata(dev);
++	struct msm_fb_data_type *mfd = fbi->par;
++	struct mdss_panel_data *pdata = dev_get_platdata(&mfd->pdev->dev);
++	struct mdss_pacific_bl *bl = &mfd->panel_info->pacific_bl;
++	u32 value, numer, denom;
++	int rc;
++
++	if (!pdata || !pdata->set_backlight)
++		return -ENODEV;
++	rc = kstrtouint(buf, 10, &value);
++	if (rc)
++		return rc;
++
++	mutex_lock(&mfd->mdss_sysfs_lock);
++	mutex_lock(&mfd->bl_lock);
++	numer = bl->numer;
++	denom = bl->denom;
++	if (attr == &dev_attr_msm_fb_duty_cycle_numer)
++		numer = value;
++	else if (attr == &dev_attr_msm_fb_duty_cycle_denom)
++		denom = value;
++	else if (value <= 20)
++		numer = div_u64((u64)value * denom, 100);
++	else
++		rc = -EINVAL;
++
++	if (!rc && pacific_duty_valid(numer, denom)) {
++		bl->numer = numer;
++		bl->denom = denom;
++		if (mdss_panel_is_power_on_interactive(mfd->panel_power_state))
++			pdata->set_backlight(pdata, bl->level);
++	} else {
++		rc = -EINVAL;
++	}
++	mutex_unlock(&mfd->bl_lock);
++	mutex_unlock(&mfd->mdss_sysfs_lock);
++	if (rc)
++		return rc;
++	return count;
++}
++#endif
++
+ static int mdss_fb_create_sysfs(struct msm_fb_data_type *mfd)
+ {
+ 	int rc;
+@@ -1013,11 +1107,22 @@
+ 	rc = sysfs_create_group(&mfd->fbi->dev->kobj, &mdss_fb_attr_group);
+ 	if (rc)
+ 		pr_err("sysfs group creation failed, rc=%d\n", rc);
++#ifdef CONFIG_PACIFIC_BOARD
++	if (mfd->panel_info->pacific_bl.denom) {
++		rc = sysfs_create_group(&mfd->fbi->dev->kobj, &pacific_bl_group);
++		if (rc)
++			pr_err("Pacific duty sysfs creation failed: %d\n", rc);
++	}
++#endif
+ 	return mdss_livedisplay_create_sysfs(mfd);
+ }
+ 
+ static void mdss_fb_remove_sysfs(struct msm_fb_data_type *mfd)
+ {
++#ifdef CONFIG_PACIFIC_BOARD
++	if (mfd->panel_info->pacific_bl.denom)
++		sysfs_remove_group(&mfd->fbi->dev->kobj, &pacific_bl_group);
++#endif
+ 	sysfs_remove_group(&mfd->fbi->dev->kobj, &mdss_fb_attr_group);
+ }
+ 
+diff --git a/drivers/video/fbdev/msm/mdss_mdp_intf_video.c b/drivers/video/fbdev/msm/mdss_mdp_intf_video.c
+--- a/drivers/video/fbdev/msm/mdss_mdp_intf_video.c
++++ b/drivers/video/fbdev/msm/mdss_mdp_intf_video.c
+@@ -1536,6 +1536,20 @@
+ 				goto end;
+ 			}
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++			/*
++			 * VFP already reflects the new rate. Reprogram the
++			 * pulse before the timing flush and outside dfps_lock
++			 * since the DSI transfer can sleep.
++			 */
++			if (pdata->panel_info.pacific_bl.denom &&
++			    pdata->set_backlight) {
++				mutex_lock(&ctl->mfd->bl_lock);
++				pdata->set_backlight(pdata,
++					pdata->panel_info.pacific_bl.level);
++				mutex_unlock(&ctl->mfd->bl_lock);
++			}
++#endif
+ 			mdss_mdp_clk_ctrl(MDP_BLOCK_POWER_ON);
+ 			/*
+ 			 * Need to disable AVR during DFPS update period.
+@@ -2496,6 +2510,12 @@
+ 	mfd =	ctl->mfd;
+ 	mdata = ctl->mdata;
+ 
++#ifdef CONFIG_PACIFIC_BOARD
++	/* Input activity must not reset the compositor's chosen rate. */
++	if (pinfo->pacific_bl.no_early_dfps)
++		return;
++#endif
++
+ 	if (!pinfo->dynamic_fps || !ctl->ops.config_fps_fnc ||
+ 		!pdata->panel_info.default_fps) {
+ 		pr_debug("%s: dfps not enabled on this panel\n", __func__);
+diff --git a/drivers/video/fbdev/msm/mdss_pacific.h b/drivers/video/fbdev/msm/mdss_pacific.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/video/fbdev/msm/mdss_pacific.h
+@@ -0,0 +1,45 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef MDSS_PACIFIC_H
++#define MDSS_PACIFIC_H
++
++#include <linux/types.h>
++#include <linux/math64.h>
++
++/* The factory setting is 10%. Preserve Pacific's 20% limit for all writers. */
++struct mdss_pacific_bl {
++	u32 level;
++	u32 numer;
++	u32 denom; /* zero on other panels */
++	bool no_early_dfps;
++};
++
++static inline bool pacific_duty_valid(u32 numer, u32 denom)
++{
++	return denom >= 100 && numer <= denom / 5;
++}
++
++/*
++ * BOE NT57860 / JDI NT36860: strobe at the end of scanout. The panel
++ * counts the VSOUT start in groups of 8 rows and width in groups of 4.
++ * Include all blanking rows and truncate as on the original Pacific.
++ */
++static inline bool pacific_pulse(u32 rows, u32 level, u32 max_level,
++		u32 numer, u32 denom, u32 *start, u32 *width)
++{
++	u32 high;
++
++	/* Keep VSOUTS within 10 bits and the intermediate within 64 bits. */
++	if (!rows || rows >= 8192 || !max_level || max_level > 65535 ||
++	    level > max_level || !pacific_duty_valid(numer, denom))
++		return false;
++
++	high = div64_u64((u64)rows * level * numer, (u64)max_level * denom);
++	/* At 20% on a 5126-row JDI the 8-bit width would wrap to zero. */
++	if (high >= 256 * 4)
++		high = 255 * 4;
++	*start = (rows - high) >> 3;
++	*width = high >> 2;
++	return true;
++}
++
++#endif
+diff --git a/drivers/video/fbdev/msm/mdss_panel.h b/drivers/video/fbdev/msm/mdss_panel.h
+--- a/drivers/video/fbdev/msm/mdss_panel.h
++++ b/drivers/video/fbdev/msm/mdss_panel.h
+@@ -22,6 +22,10 @@
+ #include <linux/of_gpio.h>
+ #include <linux/gpio.h>
+ #include <linux/interrupt.h>
++
++#ifdef CONFIG_PACIFIC_BOARD
++#include "mdss_pacific.h"
++#endif
+ 
+ /* panel id type */
+ struct panel_id {
+@@ -805,6 +809,9 @@
+ 	u32 brightness_max;
+ 	u32 bl_max;
+ 	u32 bl_min;
++#ifdef CONFIG_PACIFIC_BOARD
++	struct mdss_pacific_bl pacific_bl;
++#endif
+ 	u32 bl_dim_check;
+ 	bool bl_dim_status;
+ 	u32 fb_num;

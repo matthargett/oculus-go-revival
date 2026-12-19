@@ -1,0 +1,55 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copy this file into the private guest runner with one operation selected.
+set -eu
+export PATH=/system/bin
+op=select
+t=/system/bin/toybox
+test "$($t id -u)" = 2000
+test "$($t uname -r)" = 4.4.302-pacific
+test "$(getprop ro.build.version.sdk)" = 34
+# Only the disposable framework guest has activity services and the RAM volume.
+test -d /data/local/tmp/apptest
+test ! -e /dev/block/bootdevice
+test "$(cmd activity get-current-user)" = 0
+active() {
+    $t timeout -s KILL 3 dumpsys power | $t grep 'mWakefulness=Awake' >/dev/null
+}
+case "$op" in
+    prepare)
+        # Only change the observed 60 s guest default. Always retain a finite timeout.
+        old=$(cmd settings --user 0 get system screen_off_timeout)
+        echo "screen_off_timeout=$old"
+        case "$old" in
+            60000) cmd settings --user 0 put system screen_off_timeout 300000 ;;
+            *) echo "Unexpected timeout. Leave this setting alone."; exit 3 ;;
+        esac
+        test "$(cmd settings --user 0 get system screen_off_timeout)" = 300000
+        if ! active; then
+            echo "Guest already slept. Recheck the IMU stream after waking."
+            cmd input keyevent 224
+            $t sleep 1
+        fi
+        active
+        exit ;;
+    restore)
+        test "$(cmd settings --user 0 get system screen_off_timeout)" = 300000
+        cmd settings --user 0 put system screen_off_timeout 60000
+        test "$(cmd settings --user 0 get system screen_off_timeout)" = 60000
+        exit ;;
+    cinema) pkg=org.gorevival.cinema14 ;;
+    gles|vulkan|dawn) pkg=org.gorevival.xr14.$op ;;
+    *) echo "Select prepare, cinema, gles, vulkan, dawn or restore."; exit 2 ;;
+esac
+active || { echo "Guest is asleep. Check the screen and IMU first."; exit 4; }
+set -- -a android.intent.action.MAIN -c android.intent.category.LAUNCHER
+component=$($t timeout -s KILL 4 cmd package resolve-activity --brief --user 0 "$@" -p "$pkg" | $t tail -1)
+case "$component" in "$pkg/"*) ;; *) echo "No matching launcher component."; exit 5 ;; esac
+$t timeout -s KILL 15 cmd activity start -W --user 0 "$@" -n "$component"
+for attempt in 1 2 3 4 5 6; do
+    focus=$($t timeout -s KILL 3 dumpsys window displays | $t grep 'mCurrentFocus=' | $t head -1)
+    case "$focus" in *" $pkg/"*) echo "$focus"; exit 0 ;; esac
+    $t sleep 0.4
+done
+echo "The requested app did not gain focus."
+exit 6
