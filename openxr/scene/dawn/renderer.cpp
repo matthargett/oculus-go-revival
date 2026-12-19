@@ -98,7 +98,7 @@ bool init(XrInstance xr,XrSystemId id){
     return initContext();
 }
 
-static bool initScene(const GLuint textures[2][count]){
+static bool initScene(const GLuint textures[2][count],const uint32_t sizes[2]){
     wgpu::Device dev(state->device);
     wgpu::ShaderSourceWGSL source;
     source.code=prismShader;
@@ -144,7 +144,7 @@ static bool initScene(const GLuint textures[2][count]){
         entries[1].textureView=lit;
         wgpu::BindGroupDescriptor warp{.layout=r.warp.GetBindGroupLayout(0),.entryCount=3,.entries=entries};
         r.bindWarp[eye]=dev.CreateBindGroup(&warp);
-        for(int j=0;j<count;++j)
+        for(uint32_t j=0;j<sizes[eye];++j)
             if(!wrap(dev,textures[eye][j],r.out[eye][j])) return false;
     }
     // Mark both layers initialized in Dawn before the scoped multiview pass.
@@ -153,20 +153,22 @@ static bool initScene(const GLuint textures[2][count]){
     pass(enc,r.litLeft); pass(enc,r.litRight);
     auto cb=enc.Finish();
     wgpu::Queue(state->queue).Submit(1,&cb);
-    LOG("Dawn ready, stereo array=%u, imported six EGLImages",stereo::mv.texture[0]);
+    LOG("Dawn ready, stereo array=%u, imported %u EGLImages",stereo::mv.texture[0],sizes[0]+sizes[1]);
     return !state->errors;
 }
 bool images(XrSwapchain eyes[2]){
-    GLuint textures[2][count];
+    GLuint textures[2][count]{};
+    uint32_t sizes[2]{};
     for (int eye=0;eye<2;++eye){
         XrSwapchainImageOpenGLESKHR set[count]{};
         for(auto& im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
         uint32_t n=0;
         XR(xrEnumerateSwapchainImages(eyes[eye],count,&n,reinterpret_cast<XrSwapchainImageBaseHeader*>(set)));
-        if(n!=count) return false;
-        for(int j=0;j<count;++j) textures[eye][j]=set[j].image;
+        if(n<2 || n>count) return false;
+        sizes[eye]=n;
+        for(uint32_t j=0;j<n;++j) textures[eye][j]=set[j].image;
     }
-    return initScene(textures);
+    return initScene(textures,sizes);
 }
 bool draw(const Frame &frame,const uint32_t indices[2]){
     wgpu::Device dev(state->device);
