@@ -23,8 +23,14 @@ scene=Path(os.environ['REPO'])/'openxr/scene'
 base=Path('clients')
 for file in ['quality.h','prism.h','vulkan.cpp','gles.cpp','shaders.py','bounce.glsl','scene.glsl','resolve.glsl',
              'dawn/start.h','dawn/stereo.h','dawn/renderer.cpp','dawn/prism.wgsl']:
-    assert (scene/file).read_bytes()==(base/Path(file).name).read_bytes(), file
-assert 'q.inner!=1280' in (base/'prism.cpp').read_text() and 'q.innerHeight!=1440' in (base/'prism.cpp').read_text()
+    expected_input=(scene/file).read_bytes()
+    if os.getenv('XR_SHADOW_CULL')=='1' and file.endswith(('.glsl','.wgsl')):
+        from scaling.shadow import specialize
+        expected_input=specialize(Path(file).name,expected_input.decode()).encode()
+    assert expected_input==(base/Path(file).name).read_bytes(), file
+from scaling.client import configure
+option=os.getenv('XR_RENDER_WIDTH')
+assert configure((scene/'prism.cpp').read_text(),option,os.getenv('XR_EYE_WIDTH'))==(base/'prism.cpp').read_text()
 imu=os.environ.get('USE_IMU')=='1'
 runtime=Path('build/runtime_go.cpp').read_text()
 if imu:
@@ -63,6 +69,8 @@ for target in ['runtime','gles','vulkan','dawn']:
             assert (b'XR_MOTION' in so.read_bytes())==imu
             assert (b'XR_PERF n=' in so.read_bytes())==(os.getenv('XR_PERF')=='1')
         else:
+            assert (b'shadow_cull=1' in so.read_bytes())==(os.getenv('XR_SHADOW_CULL')=='1')
+            assert (b'XR_CLIENT n=' in so.read_bytes())==bool(option)
             for marker in (b'XR_TIMER ', b'XR_DRAW n='):
                 assert (marker in so.read_bytes())==(os.getenv('XR_GPU')=='1')
         info=subprocess.check_output([readelf,'-h','-d','--dyn-syms',so],text=True)
