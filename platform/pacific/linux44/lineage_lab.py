@@ -200,6 +200,7 @@ class Lineage:
                                 f"-DTEST_SERVICES={int(self.args.framework=='services')}",
                                 f"-DTEST_HEALTH={int(self.args.health)}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
+                                f"-DTEST_DISPLAY_RTPRIO={int(self.args.display_rtprio)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
                                 f"-DTEST_IMU_READER={int(bool(self.reader))}",
                                 f"-DTEST_IMU_CALIBRATE={int(self.args.imu_calibrate)}",
@@ -319,6 +320,7 @@ if __name__ == "__main__":
     cli.add_argument("--stereo",type=Path)
     cli.add_argument("--health", action="store_true", help="add read-only vendor battery diagnostics")
     cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
+    cli.add_argument("--display-rtprio", action="store_true", help="allow HWC and SurfaceFlinger to request FIFO priority up to 2")
     cli.add_argument("--zygote", action="store_true")
     cli.add_argument("--suspend-service",type=Path)
     cli.add_argument("--imu-reader", type=Path, metavar="READER",
@@ -344,6 +346,8 @@ if __name__ == "__main__":
     require(not args.software_audio or args.ram_vold, "software audio requires --ram-vold")
     require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
     require(not args.health or args.composer, "health test requires composer")
+    require(not args.display_rtprio or (args.activities and args.composer),
+            "--display-rtprio requires --activities and --composer")
     require(not args.composer or args.zygote, "composer requires Zygote")
     require(not args.zygote or (args.allocator and args.suspend_service), "zygote requires allocator lab and signed suspend binary")
     require(args.framework!="services" or args.health, "services needs health profile")
