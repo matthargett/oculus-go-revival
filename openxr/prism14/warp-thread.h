@@ -100,6 +100,9 @@ struct GL {
         glDisable(GL_DITHER);
         return light>=0 && uv>=0 && q>=0 && width && height && glGetError()==GL_NO_ERROR;
     }
+#ifdef PACIFIC_WARP_AUDIT
+    bool inspected;
+#endif
     bool draw() {
         if(produced) {
             glWaitSync(produced,0,GL_TIMEOUT_IGNORED);glDeleteSync(produced);produced=nullptr;
@@ -119,6 +122,12 @@ struct GL {
                 (const void*)(sizeof(optics::mesh[0])*e+8*i));
             glDrawElements(GL_TRIANGLES,6144,GL_UNSIGNED_SHORT,nullptr);
         }
+#ifdef PACIFIC_WARP_AUDIT
+        if(!inspected) {
+            audit::capture(latest,width,height);
+            inspected=true;
+        }
+#endif
         for(auto &v:latest) {
             auto &sync=v.swapchain->consumed[v.imageIndex];
             if(sync)glDeleteSync(sync);

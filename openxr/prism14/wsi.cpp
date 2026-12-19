@@ -483,14 +483,14 @@ bool compose(ANativeWindow *w,const HxComposeView *v) {
 #endif
     }
     vkCmdEndRenderPass(cmd);
-#ifdef PACIFIC_WARP
+#if defined(PACIFIC_WARP) && !defined(PACIFIC_WARP_AUDIT)
     bool inspect=false;
 #else
     bool inspect=!d.cursor && eye[0]!=eye[1] && capture.allocate(v);
 #endif
     if(inspect)capture.record(cmd,eye,target.image);
     else {
-#ifndef PACIFIC_WARP
+#if !defined(PACIFIC_WARP) || defined(PACIFIC_WARP_AUDIT)
         if(!d.cursor) {
             ERR("XR_RGB skipped window=%ux%u WSI transfer=%d",s.size.width,s.size.height,s.readback);
             capture.release();
