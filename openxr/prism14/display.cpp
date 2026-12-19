@@ -246,7 +246,7 @@ bool pacificSyncSurface() {
 }
 bool pacificSubmitFailed() { return session && session->failed; }
 bool pacificTransfer(HxSwapchainGfx *sc,uint32_t i,bool acquire) {
-    if(!session || !sc || i>=3) return false;
+    if(!session || !sc || i>=EyeBuffers) return false;
 #ifdef GFX_VK
 #ifdef PACIFIC_WARP
     return warp::transfer(sc,i,acquire,session->vulkan);
@@ -352,7 +352,7 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
     if(!s->vulkan) {
         GLint prev=0;
         glGetIntegerv(GL_TEXTURE_BINDING_2D,&prev);
-        glGenTextures(3,sc->textures);
+        glGenTextures(EyeBuffers,sc->textures);
         for(auto t:sc->textures) {
             glBindTexture(GL_TEXTURE_2D,t);
             glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,sc->width,sc->height);
@@ -368,8 +368,8 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
     else ok=wsi::images(sc,ci->usageFlags);
 #endif
     if(!ok) { gfxDestroySwapchain(sc); return XR_ERROR_RUNTIME_FAILURE; }
-    *out=sc;*count=3;
-    LOG("Allocated %s eye %dx%d x3",s->vulkan?"Vulkan":"GLES",sc->width,sc->height);
+    *out=sc;*count=EyeBuffers;
+    LOG("Allocated %s eye %dx%d x%d",s->vulkan?"Vulkan":"GLES",sc->width,sc->height,EyeBuffers);
     return XR_SUCCESS;
 }
 void gfxDestroySwapchain(HxSwapchainGfx *sc) {
@@ -378,18 +378,18 @@ void gfxDestroySwapchain(HxSwapchainGfx *sc) {
     warp::stop();
     for(auto sync:sc->consumed)if(sync)glDeleteSync(sync);
 #endif
-    if(!vkMode) glDeleteTextures(3,sc->textures);
+    if(!vkMode) glDeleteTextures(EyeBuffers,sc->textures);
 #ifdef GFX_VK
     else wsi::destroyImages(sc);
 #endif
     free(sc);
 }
 XrResult gfxEnumerateImages(HxSwapchainGfx *sc,uint32_t capacity,uint32_t *count,XrSwapchainImageBaseHeader *images) {
-    *count=3;
+    *count=EyeBuffers;
     if(!capacity) return XR_SUCCESS;
-    if(capacity<3) return XR_ERROR_SIZE_INSUFFICIENT;
+    if(capacity<EyeBuffers) return XR_ERROR_SIZE_INSUFFICIENT;
     if(!images) return XR_ERROR_VALIDATION_FAILURE;
-    for(int i=0;i<3;++i) {
+    for(int i=0;i<EyeBuffers;++i) {
         if(vkMode) {
             auto &v=reinterpret_cast<XrSwapchainImageVulkanKHR*>(images)[i];
             if(v.type!=XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR) return XR_ERROR_VALIDATION_FAILURE;
@@ -412,7 +412,7 @@ void gfxCompose(HxSessionGfx *g,const HxConfig& cfg,const XrPosef&,const HxCompo
 #endif
         return;
     }
-    if(count!=2 || !v[0].swapchain || !v[1].swapchain || v[0].imageIndex>=3 || v[1].imageIndex>=3) {
+    if(count!=2 || !v[0].swapchain || !v[1].swapchain || v[0].imageIndex>=EyeBuffers || v[1].imageIndex>=EyeBuffers) {
         g->failed=true; return;
     }
     bool ok=false;

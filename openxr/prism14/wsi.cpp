@@ -355,7 +355,7 @@ bool images(HxSwapchainGfx *sc,XrSwapchainUsageFlags) {
     ci.extent={uint32_t(sc->width),uint32_t(sc->height),1};
     ci.mipLevels=ci.arrayLayers=1;ci.samples=VK_SAMPLE_COUNT_1_BIT;
     ci.usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    for(int i=0;i<3;++i) {
+    for(int i=0;i<EyeBuffers;++i) {
         CHECK(vkCreateImage(d.vk,&ci,nullptr,&sc->images[i]));
         VkMemoryRequirements req{};
         vkGetImageMemoryRequirements(d.vk,sc->images[i],&req);
@@ -378,7 +378,7 @@ bool images(HxSwapchainGfx *sc,XrSwapchainUsageFlags) {
 }
 void destroyImages(HxSwapchainGfx *sc) {
     vkDeviceWaitIdle(d.vk); // application and compositor own views until now
-    for(int i=0;i<3;++i) {
+    for(int i=0;i<EyeBuffers;++i) {
         vkDestroyImageView(d.vk,sc->views[i],nullptr);
         vkDestroyImage(d.vk,sc->images[i],nullptr);
         vkFreeMemory(d.vk,sc->memory[i],nullptr);
