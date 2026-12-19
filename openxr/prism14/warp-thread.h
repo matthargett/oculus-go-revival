@@ -60,6 +60,7 @@ struct GL {
         if(!ctx) return false;
         if(!s->surface) s->surface=eglCreateWindowSurface(s->display,s->config,s->window,nullptr);
         if(!s->surface || !eglMakeCurrent(s->display,s->surface,s->surface,ctx))return false;
+        LOG("XR_WSI EGL asynchronous=%d",eglSwapInterval(s->display,0));
         eglQuerySurface(s->display,s->surface,EGL_WIDTH,&width);
         eglQuerySurface(s->display,s->surface,EGL_HEIGHT,&height);
         LOG("GL window %dx%d, rotation=%d shared warp",width,height,width<height?90:0);
@@ -145,7 +146,12 @@ static void *run(void *p) {
     int64_t begin=hxp::nowNs(),tick=begin,prev=0,worst=0;
     unsigned posts=0,repeats=0,busy=0;
     uint64_t base=0,last=0;
+    int64_t maxDequeue=0,maxSubmit=0;
     while(ok) {
+        int64_t before=hxp::nowNs();
+        if(s->vulkan && !wsi::dequeue(s->window)){ok=false;break;}
+        int64_t dequeued=hxp::nowNs();
+        if(dequeued-before>maxDequeue)maxDequeue=dequeued-before;
         pthread_mutex_lock(&lock);
         if(closing){pthread_mutex_unlock(&lock);break;}
         bool post=latest[0].swapchain && !queueOwners && !__atomic_load_n(&waiting,__ATOMIC_RELAXED);
@@ -157,6 +163,7 @@ static void *run(void *p) {
         if(post && ok && !s->vulkan)ok=eglSwapBuffers(s->display,s->surface);
         if(!ok)break;
         int64_t now=hxp::nowNs();
+        if(post && now-dequeued>maxSubmit)maxSubmit=now-dequeued;
         if(post && ok) {
             ++posts;
             if(prev && now-prev>worst)worst=now-prev;
@@ -172,14 +179,18 @@ static void *run(void *p) {
                 pthread_mutex_unlock(&lock);
                 LOG("XR_QUEUE gate_us=%lld eye_us=%lld",(long long)(gate/1000),(long long)(eye/1000));
             }
+            LOG("XR_COST dequeue_us=%lld submit_us=%lld",(long long)(maxDequeue/1000),(long long)(maxSubmit/1000));
+            maxDequeue=maxSubmit=0;
             LOG("XR_WARP api=%s span_ms=%lld submitted=%llu posts=%u repeated=%u tracked=%u busy=%u peak_deg=%.4f max_us=%lld",
                 s->vulkan?"VK":"GL",(long long)((now-begin)/1000000),(unsigned long long)(frame-base),
                 posts,repeats,tracked,busy,maxAngle,(long long)(worst/1000));
             begin=now;base=frame;posts=repeats=tracked=busy=0;worst=0;maxAngle=0;
         }
-        tick+=post?period:500000;
+        // A busy producer is a short retry, not a shift of the clock.
+        if(post)tick+=period;
         if(tick<now-period)tick=now;
-        timespec ts{time_t(tick/1000000000),long(tick%1000000000)};
+        int64_t wake=post?tick:now+250000;
+        timespec ts{time_t(wake/1000000000),long(wake%1000000000)};
         while(clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&ts,nullptr)==EINTR){}
     }
     if(!ok) {
