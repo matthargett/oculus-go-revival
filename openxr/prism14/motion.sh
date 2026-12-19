@@ -5,7 +5,18 @@ set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 mkdir -p build
-"${HOSTCC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror test-fusion.c -lm -o build/test-fusion
+flags=(-O2 -Wall -Wextra -Werror)
+if [[ -n ${IMU_THERMAL:-} && -z ${IMU_PROFILE:-} ]]; then
+    echo "IMU_THERMAL requires a matching IMU_PROFILE" >&2
+    exit 1
+fi
+if [[ -n ${IMU_PROFILE:-} ]]; then
+    header=$(mktemp "$PWD/build/imu.XXXXXXXX")
+    trap 'rm -f "$header"' EXIT
+    python3 -B unit.py "$IMU_PROFILE" "${IMU_THERMAL:-}" >"$header"
+    flags+=("-DPACIFIC_CALIBRATION=\"$header\"")
+fi
+"${HOSTCC:-cc}" -std=c11 "${flags[@]}" test-fusion.c -lm -o build/test-fusion
 build/test-fusion
 if [[ ${1:-} == --test ]]; then exit 0; fi
 : "${SENSOR_UAPI:?Set SENSOR_UAPI to the patched kernel include/uapi/linux/oculus}"
@@ -19,6 +30,7 @@ if [[ ! -f $probe/probe-imu.h ]]; then
     echo "Set IMU_PROBE_DIR to the directory containing the Pacific RAM probe-imu.h" >&2
     exit 1
 fi
-"$TOOL/aarch64-linux-android34-clang" -std=gnu11 -O2 -mcpu=kryo -Wall -Wextra -Werror -Wno-unused-function \
+"$TOOL/aarch64-linux-android34-clang" -std=gnu11 "${flags[@]}" -mcpu=kryo -Wno-unused-function \
     -I"$probe" -I"$SENSOR_UAPI" motiond.c -llog -lm -Wl,-s -o build/pacific-imu
 "$TOOL/llvm-readelf" -d build/pacific-imu | grep NEEDED
+shasum -a 256 build/pacific-imu

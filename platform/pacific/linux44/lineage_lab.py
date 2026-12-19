@@ -28,7 +28,7 @@ GPU = {"/soc/qcom,kgsl-3d0@b00000": "qcom,kgsl-3d0",
 # Only the two validated EVT chip selects. The alternate LSM6DSL and
 # LIS2MDL stay isolated, including when a reader was explicitly requested.
 BMI055 = {"/soc/spi@7579000/bmi055-accel@1", "/soc/spi@7579000/bmi055-gyro@2"}
-IMU_SHA256 = "1befdfba1f315d0bfb94fcf685720f7e7b01219100b56fd1340797171c9e42f3"
+IMU_SHA256 = "be6b6858d80a2a532e36b4fc99ccbe8fa33f3d84f240fa5ed1a83dbdc23a16b2"
 FIRMWARE = ("a530_pm4.fw", "a530_pfp.fw", "a530v3_gpmu.fw2", "a530v3_seq.fw2",
             "a530_zap.mdt", "a530_zap.b00", "a530_zap.b01", "a530_zap.b02")
 PROGRAMS = {"sh", "linker64", "init", "adbd", "servicemanager", "toolbox", "toybox"}
@@ -82,7 +82,7 @@ class Lineage:
                     "expected the ARM64 Pacific IMU reader")
             # Retain the exact bytes checked here until the ramdisk is built.
             self.reader = path.read_bytes()
-            require((pin is not None or len(self.reader) == 15720) and
+            require((pin is not None or len(self.reader) == 19432) and
                     self.reader.startswith(b"\x7fELF\x02\x01\x01") and
                     self.reader[16:20] == struct.pack("<HH", 3, 183),
                     "expected the ARM64 Pacific IMU reader")
@@ -321,7 +321,7 @@ if __name__ == "__main__":
     cli.add_argument("--imu-reader-sha256", metavar="HEX",
                      help="pin a trusted locally built IMU reader instead of the published build")
     cli.add_argument("--imu-calibrate", action="store_true",
-                     help="keep the reader running for supervised calibration and Prism orientation")
+                     help="keep the reader running for stationary calibration and Prism orientation")
     cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
