@@ -26,6 +26,11 @@ case ${XR_GPU:-0} in
     *) echo 'XR_GPU must be 0 or 1' >&2; exit 2 ;;
 esac
 python3 -B ../scaling/client.py
+case ${XR_SHADOW_CULL:-0} in
+    0) ;;
+    1) python3 -B ../scaling/shadow.py ;;
+    *) echo 'XR_SHADOW_CULL must be 0 or 1' >&2; exit 2 ;;
+esac
 "$cc" -O2 -mcpu=kryo -fPIC -c "$glue/android_native_app_glue.c" -o glue.o
 python3 -B shaders.py "$SHADER_TOOLS"
 python3 -B -c 'import pathlib as p;p.Path("shader.h").write_text("constexpr const char prismShader[]=R\"wgsl(" +p.Path("prism.wgsl").read_text()+ ")wgsl\";\n")'

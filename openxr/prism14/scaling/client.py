@@ -50,6 +50,8 @@ def configure(source, option, output=None):
     edit('width,inner!=width);', 'width,0);')
     edit('LOG("eye=%dx%d source=%dx%d center=%.3f",width,height,inner,innerHeight,center*inner/width);',
          'LOG("eye=%dx%d source=%dx%d mode=uniform samples=1 filter=linear",width,height,inner,innerHeight);')
+    if os.getenv('XR_SHADOW_CULL') == '1':
+        edit('lighting=dual ssgi=6 volume=analytic', 'lighting=dual ssgi=6 volume=analytic shadow_cull=1')
     return source
 
 

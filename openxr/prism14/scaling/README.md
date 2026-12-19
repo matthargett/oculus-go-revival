@@ -67,3 +67,36 @@ minutes, increasing source width until the budget is missed. Inspect both
 eyes, motion and the floor at shallow angles. Measure actual panel scans
 and warp cadence separately. A fast return from xrEndFrame can precede GPU
 completion, a compositor drop or a repeated frame.
+
+## Optional shadow rejection
+
+Set `XR_SHADOW_CULL=1` together with `XR_RENDER_WIDTH` for a separate
+shader experiment. The defaults leave the GLSL and WGSL untouched. Build
+and verify with the same options. Check for `shadow_cull=1` at launch.
+
+```sh
+c++ -std=c++17 -O2 -Wall -Wextra -Werror scaling/test-shadow.cpp -o build/test-shadow
+build/test-shadow
+```
+
+The scene evaluates up to eight volumetric chords per pixel. Each light
+shares one ray basis and two reciprocal values among four casters. The
+projection onto the cross product of ray and light gives a lower bound
+on their separation. A second test bounds the shadow cap against the
+ray segment. Only strict misses skip chord clipping. The surface pass
+also rejects distant boxes using a bound on the original tilted supports
+plus penumbra. The two light vectors and tilt are part of that bound.
+
+The generator removes the unused foveation branches from these uniform
+profiles. The WGSL bounce shader still reads the unit footprint from
+the frame uniform so Dawn retains binding 0. Lighting, SSGI taps, floor
+filter and reflection equations are unchanged. Shader variants still need
+a visual comparison in both eyes and timings on the headset. More branches
+can offset the reduction in arithmetic on a GPU.
+
+The host test compares a single-precision model of the rejection formulas
+with the reference intersections for 2.4 million synthetic volume queries
+and 1.2 million box queries. It includes nearly parallel and perpendicular
+rays. The test requires zero false rejections and less than 1 mm chord
+length difference. The synthetic sample distribution does not estimate
+a frame's rejection rate.
