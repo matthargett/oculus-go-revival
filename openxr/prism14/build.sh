@@ -30,6 +30,12 @@ case ${PACIFIC_WARP_AUDIT:-0} in
        files+=(-DPACIFIC_WARP_AUDIT) ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_EYE_BUFFERS:-3} in
+    3) ;;
+    2) [[ $PACIFIC_WARP = 1 ]] || exit 2
+       files+=(-DPACIFIC_DOUBLE_BUFFER) ;;
+    *) exit 2 ;;
+esac
 variant=check
 manifest=AndroidManifest.xml
 if [[ $USE_IMU = 1 ]]; then
