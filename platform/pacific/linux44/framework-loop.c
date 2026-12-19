@@ -26,6 +26,30 @@
 #define ROOT "/mnt/fw"
 #define INPUT "/data/local/tmp/framework.sqfs"
 static int logfd;
+#if TEST_ACTIVITIES && TEST_TRIM_LOOP_CACHE
+// Advice for loop0 only. Never target a nested APEX loop, the memfd or any disk.
+#include <sys/statvfs.h>
+static int cache_fd = -1;
+static int open_cache(int image) {
+    const int seals=F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_WRITE|F_SEAL_SEAL;
+    struct stat src,dev,mounted;
+    struct statvfs fs;
+    if (fstat(image,&src) || !S_ISREG(src.st_mode) || src.st_size!=FW_BYTES ||
+            fcntl(image,F_GET_SEALS)!=seals) return -1;
+    int fd=open("/dev/block/loop0",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    if (fd<0) return -1;
+    struct loop_info64 info={0};
+    if (fd<3 || fstat(fd,&dev) || !S_ISBLK(dev.st_mode) ||
+            ioctl(fd,LOOP_GET_STATUS64,&info) || info.lo_number || info.lo_offset ||
+            stat(ROOT,&mounted) || mounted.st_dev!=dev.st_rdev ||
+            statvfs(ROOT,&fs) || !(fs.f_flag&ST_RDONLY) || !(info.lo_flags&LO_FLAGS_AUTOCLEAR) ||
+            info.lo_sizelimit!=FW_BYTES || info.lo_device!=src.st_dev || info.lo_inode!=src.st_ino) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+#endif
 #define logmsg(...) dprintf(logfd, "<4>pacific-fw: " __VA_ARGS__)
 #define check(x) do { if (!(x)) {int e=errno;logmsg("failed %s line=%d errno=%d\n",__FILE_NAME__,__LINE__,e);exit(1);} } while (0)
 static void digest(int fd,size_t size,const char *expected) {
@@ -264,6 +288,18 @@ static void run_app_checks(void) {
         if (access(req,F_OK)) return;
         int fd=open(out,O_WRONLY|O_CLOEXEC|O_NOFOLLOW|O_CREAT|O_EXCL,0600);
         if(fd<0) _exit(3);
+#if TEST_ACTIVITIES && TEST_TRIM_LOOP_CACHE
+        // The first request follows guest startup. No shell has executed.
+        if(n==1) {
+            int status=-1;
+            if(cache_fd>=0) {
+                status=posix_fadvise(cache_fd,0,FW_BYTES,POSIX_FADV_DONTNEED);
+                close(cache_fd);
+                cache_fd=-1;
+            }
+            dprintf(fd,"loop0 fadvise=%d\n",status);
+        }
+#endif
         pid_t p=fork();
         if (!p) {
             int in=open("/dev/null",O_RDONLY|O_CLOEXEC);
@@ -299,6 +335,9 @@ int main(int argc,char **argv) {
     int src=stage(INPUT,FW_BYTES,FW_HASH);
     check(!mkdir(ROOT,0755));
     mount_loop(src,ROOT,"squashfs",0,0,FW_BYTES);
+#if TEST_ACTIVITIES && TEST_TRIM_LOOP_CACHE
+    cache_fd=open_cache(src);
+#endif
     close(src);
     logmsg("squashfs ready\n");
     apex();
