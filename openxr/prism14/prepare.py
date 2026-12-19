@@ -43,6 +43,8 @@ if os.environ.get('PACIFIC_WARP')=='1':
                 '    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period);')
     s=s.replace('s->lastWaitNs = now;', 's->lastWaitNs = s->lastWaitNs && now-s->lastWaitNs<period*2 ? s->lastWaitNs + period : now;')
     s=s.replace('XrTime predicted = now + 2 * period;', 'XrTime predicted = now + period + periodNs(s->instance);')
+    if s.count('warp::stop();')!=1 or 'return {-v, v, v, -v};' not in s or 'int64_t period = 27777778;' not in s:
+        raise SystemExit('unexpected HyperXR warp paths')
 save(p,s)
 s=(root/'adapter.cpp').read_text().replace('#include "../subrect.h"','#include "bounds.h"')
 s=s.replace('Pacific XR (HyperXR)','Pacific XR 14 (untracked display test)')

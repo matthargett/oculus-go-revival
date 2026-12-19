@@ -5,6 +5,7 @@
 #include "audit.h"
 #ifdef PACIFIC_WARP
 #include "build/lens.h"
+#include "retire.h"
 #include "build/warp.h"
 #include <string.h>
 using optics::vert;
@@ -31,7 +32,8 @@ struct Frame {
 struct Device {
     VkDevice vk;
     VkQueue queue;
-    uint32_t family,cursor;
+    uint32_t family;
+    uint64_t cursor;
     VkCommandPool pool;
     VkSampler sampler;
     VkDescriptorSetLayout dsl;
@@ -369,6 +371,10 @@ void destroyImages(HxSwapchainGfx *sc) {
     }
 }
 bool acquire(HxSwapchainGfx *sc,uint32_t i) {
+#ifdef PACIFIC_WARP
+    if(sc->owner[i] && warp::retired(d.cursor,sc->serial[i],sizeof(d.frames)/sizeof(*d.frames)))
+        sc->owner[i]=VK_NULL_HANDLE;
+#endif
     if(sc->owner[i]) CHECK(vkWaitForFences(d.vk,1,&sc->owner[i],VK_TRUE,TimeoutNs));
     sc->owner[i]=VK_NULL_HANDLE;
     return true;
@@ -456,7 +462,12 @@ bool compose(ANativeWindow *w,const HxComposeView *v) {
         Capture::barrier(cmd,target.image,Color,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
     if(!submit(f,target.ready))return false;
-    for(int e=0;e<2;++e)v[e].swapchain->owner[v[e].imageIndex]=f.fence;
+    for(int e=0;e<2;++e) {
+        v[e].swapchain->owner[v[e].imageIndex]=f.fence;
+#ifdef PACIFIC_WARP
+        v[e].swapchain->serial[v[e].imageIndex]=d.cursor+1;
+#endif
+    }
     ++d.cursor;
     // Present semaphores are reused by acquired image, never by frame number.
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
