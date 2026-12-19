@@ -33,6 +33,16 @@ if imu:
         pacificMotionTracked()) loc->locationFlags |= XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;""")
     if s.count('pacificMotionTracked()')!=3 or s.count('pacificMotionSupported()')!=2:
         raise SystemExit('unexpected HyperXR orientation paths')
+if os.environ.get('PACIFIC_WARP')=='1':
+    s=inject(s,'    float aspect = ', '    return {-h, h, v, -v};','').replace(
+        '    return {-h, h, v, -v};','    return {-v, v, v, -v};')
+    s=s.replace('if (s->state != XR_SESSION_STATE_STOPPING) return XR_ERROR_SESSION_NOT_STOPPING;',
+                'if (s->state != XR_SESSION_STATE_STOPPING) return XR_ERROR_SESSION_NOT_STOPPING;\n    warp::stop();')
+    s=s.replace('int64_t period = periodNs(s->instance);','int64_t period = 27777778;')
+    s=s.replace('    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period - 1000000);',
+                '    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period);')
+    s=s.replace('s->lastWaitNs = now;', 's->lastWaitNs = s->lastWaitNs && now-s->lastWaitNs<period*2 ? s->lastWaitNs + period : now;')
+    s=s.replace('XrTime predicted = now + 2 * period;', 'XrTime predicted = now + period + periodNs(s->instance);')
 save(p,s)
 s=(root/'adapter.cpp').read_text().replace('#include "../subrect.h"','#include "bounds.h"')
 s=s.replace('Pacific XR (HyperXR)','Pacific XR 14 (untracked display test)')

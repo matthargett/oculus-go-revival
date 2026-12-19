@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Opt-in compositor for the single-threaded Prism clients.
+#pragma once
+#include "build/lens.h"
+#include "build/warp.h"
+#include <pthread.h>
+#include <errno.h>
+#include "loss.h"
+namespace warp {
+static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_t thread;
+static bool started,closing,failed;
+static unsigned queueOwners;
+static HxComposeView latest[2];
+static uint64_t source;
+static GLsync produced;
+static XrQuaternionf delta[2];
+static int64_t period=13888889;
+static bool fadeOnLoss;
+static Visibility visibility;
+float gain() {return visibility.gain;}
+static unsigned tracked;
+static float maxAngle;
+// The projection layer carries the render pose in stage coordinates. Sample
+// once for the stereo pair, as late as possible after waiting for the window.
+void late(const HxComposeView *views) {
+    XrQuaternionf pose;
+    motion::sample(0,&pose);
+    visibility.update(hxp::nowNs(),motion::measured,fadeOnLoss);
+    tracked+=motion::measured;
+    for(int i=0;i<2;++i) {
+        // A stale stream holds the last valid pose, including when the app
+        // has missed a frame since the last successful late update.
+        delta[i]=hx::qnorm(hx::qmul(hx::qconj(views[i].pose.orientation),pose));
+        auto &q=delta[i];
+        float angle=114.59156f*atan2f(sqrtf(q.x*q.x+q.y*q.y+q.z*q.z),fabsf(q.w));
+        if(angle>maxAngle) maxAngle=angle;
+    }
+}
+XrQuaternionf rotation(int eye) {return delta[eye];}
+struct GL {
+    EGLContext ctx;
+    GLuint vao,buf[2],program;
+    GLint uv,q,light;
+    int width,height;
+    bool init(HxSessionGfx *s) {
+        EGLint attr[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+        ctx=eglCreateContext(s->display,s->config,s->context,attr);
+        if(!ctx) return false;
+        if(!s->surface) s->surface=eglCreateWindowSurface(s->display,s->config,s->window,nullptr);
+        if(!s->surface || !eglMakeCurrent(s->display,s->surface,s->surface,ctx))return false;
+        eglQuerySurface(s->display,s->surface,EGL_WIDTH,&width);
+        eglQuerySurface(s->display,s->surface,EGL_HEIGHT,&height);
+        LOG("GL window %dx%d, rotation=%d shared warp",width,height,width<height?90:0);
+        program=glCreateProgram();
+        const char *src[]={optics::vs,optics::fs};
+        for(int i=0;i<2;i++) {
+            GLuint sh=glCreateShader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER);
+            glShaderSource(sh,1,&src[i],nullptr);glCompileShader(sh);
+            GLint ok=0;
+            glGetShaderiv(sh,GL_COMPILE_STATUS,&ok);
+            if(!ok) {
+                char log[512]={};
+                glGetShaderInfoLog(sh,sizeof(log),nullptr,log);
+                ERR("warp shader %s",log);glDeleteShader(sh);return false;
+            }
+            glAttachShader(program,sh);glDeleteShader(sh);
+        }
+        glLinkProgram(program);
+        GLint linked=0;
+        glGetProgramiv(program,GL_LINK_STATUS,&linked);
+        if(!linked) {
+            char log[512]={};
+            glGetProgramInfoLog(program,sizeof(log),nullptr,log);
+            ERR("warp GLSL %s",log);return false;
+        }
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program,"src"),0);
+        glUniform1i(glGetUniformLocation(program,"turn"),width<height);
+        light=glGetUniformLocation(program,"gain");
+        uv=glGetUniformLocation(program,"uv");q=glGetUniformLocation(program,"q");
+        glGenVertexArrays(1,&vao);glBindVertexArray(vao);
+        glGenBuffers(2,buf);glBindBuffer(GL_ARRAY_BUFFER,buf[0]);
+        glBufferData(GL_ARRAY_BUFFER,sizeof(optics::mesh),optics::mesh,GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,buf[1]);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,sizeof(optics::indices),optics::indices,GL_STATIC_DRAW);
+        for(int i=0;i<4;++i)glEnableVertexAttribArray(i);
+        glDisable(GL_DITHER);
+        return light>=0 && uv>=0 && q>=0 && width && height && glGetError()==GL_NO_ERROR;
+    }
+    bool draw() {
+        if(produced) {
+            glWaitSync(produced,0,GL_TIMEOUT_IGNORED);glDeleteSync(produced);produced=nullptr;
+        }
+        late(latest);
+        glUniform1f(light,gain());
+        glClear(GL_COLOR_BUFFER_BIT);
+        for(int e=0;e<2;++e) {
+            auto &v=latest[e];auto *sc=v.swapchain;auto &r=v.rect;
+            if(width<height)glViewport(0,e?0:height/2,width,e?height/2:height-height/2);
+            else glViewport(e?width/2:0,0,e?width-width/2:width/2,height);
+            glUniform4fv(q,1,&delta[e].x);
+            glUniform4f(uv,float(r.offset.x)/sc->width,float(r.offset.y)/sc->height,
+                           float(r.extent.width)/sc->width,float(r.extent.height)/sc->height);
+            glBindTexture(GL_TEXTURE_2D,sc->textures[v.imageIndex]);
+            for(int i=0;i<4;++i)glVertexAttribPointer(i,2,GL_FLOAT,GL_FALSE,sizeof(optics::Vertex),
+                (const void*)(sizeof(optics::mesh[0])*e+8*i));
+            glDrawElements(GL_TRIANGLES,6144,GL_UNSIGNED_SHORT,nullptr);
+        }
+        for(auto &v:latest) {
+            auto &sync=v.swapchain->consumed[v.imageIndex];
+            if(sync)glDeleteSync(sync);
+            sync=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+            if(!sync)return false;
+        }
+        glFlush();
+        return glGetError()==GL_NO_ERROR;
+    }
+    void stop(HxSessionGfx *s) {
+        if(!ctx)return;
+        if(eglGetCurrentContext()==ctx) {
+            glFinish();glDeleteBuffers(2,buf);glDeleteVertexArrays(1,&vao);
+            if(program)glDeleteProgram(program);
+            eglMakeCurrent(s->display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+        }
+        eglDestroyContext(s->display,ctx);
+    }
+};
+static void *run(void *p) {
+    pthread_setname_np(pthread_self(),"PrismWarp");
+    auto *s=static_cast<HxSessionGfx*>(p);
+    GL gl{};
+    bool ok=s->vulkan || gl.init(s);
+    int64_t begin=hxp::nowNs(),tick=begin,prev=0,worst=0;
+    unsigned posts=0,repeats=0,busy=0;
+    uint64_t base=0,last=0;
+    while(ok) {
+        pthread_mutex_lock(&lock);
+        if(closing){pthread_mutex_unlock(&lock);break;}
+        bool post=latest[0].swapchain && !queueOwners;
+        auto frame=source;
+        if(post)ok=s->vulkan?wsi::compose(s->window,latest):gl.draw();
+        else ++busy;
+        pthread_mutex_unlock(&lock);
+        if(post && ok && !s->vulkan)ok=eglSwapBuffers(s->display,s->surface);
+        int64_t now=hxp::nowNs();
+        if(post && ok) {
+            ++posts;
+            if(prev && now-prev>worst)worst=now-prev;
+            prev=now;
+            repeats+=last==frame;
+            last=frame;
+        }
+        if(now-begin>=1000000000LL) {
+            LOG("XR_WARP api=%s span_ms=%lld submitted=%llu posts=%u repeated=%u tracked=%u busy=%u peak_deg=%.4f max_us=%lld",
+                s->vulkan?"VK":"GL",(long long)((now-begin)/1000000),(unsigned long long)(frame-base),
+                posts,repeats,tracked,busy,maxAngle,(long long)(worst/1000));
+            begin=now;base=frame;posts=repeats=tracked=busy=0;worst=0;maxAngle=0;
+        }
+        tick+=post?period:500000;
+        if(tick<now-period)tick=now;
+        timespec ts{time_t(tick/1000000000),long(tick%1000000000)};
+        while(clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&ts,nullptr)==EINTR){}
+    }
+    if(!ok) {
+        ERR("XR_WARP failed egl=%#x",eglGetError());
+        pthread_mutex_lock(&lock);failed=true;pthread_mutex_unlock(&lock);
+    }
+    gl.stop(s);
+    return nullptr;
+}
+void stop() {
+    if(started) {
+        pthread_mutex_lock(&lock);closing=true;pthread_mutex_unlock(&lock);
+        pthread_join(thread,nullptr);
+    }
+    if(produced)glDeleteSync(produced);
+    visibility={};
+    produced=nullptr;source=0;queueOwners=tracked=0;maxAngle=0;
+    memset(latest,0,sizeof(latest));started=closing=failed=false;
+}
+bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
+    GLsync done=nullptr;
+    if(!s->vulkan) {
+        if(eglGetCurrentContext()!=s->context)return false;
+        done=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);glFlush();
+        if(!done)return false;
+    }
+    pthread_mutex_lock(&lock);
+    if(produced)glDeleteSync(produced);
+    produced=done;
+    ++source;memcpy(latest,v,sizeof(latest));
+    if(!started) {
+        period=int64_t(1e9/hz);
+        started=pthread_create(&thread,nullptr,run,s)==0;
+    }
+    bool ok=started && !failed;
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+// Prism issues Vulkan submissions strictly between acquiring and releasing
+// its eyes. Reserve its single VkQueue for this interval. The GL path has
+// independent contexts and fences in both directions.
+bool transfer(HxSwapchainGfx *sc,uint32_t i,bool acquire,bool vk) {
+    pthread_mutex_lock(&lock);
+    bool ok=!failed;
+    if(acquire) {
+        for(auto &v:latest)if(v.swapchain==sc && v.imageIndex==i)latest[0].swapchain=nullptr;
+        if(vk) {
+            if(ok && (ok=wsi::acquire(sc,i)))++queueOwners;
+        } else if(auto &sync=sc->consumed[i]) {
+            glWaitSync(sync,0,GL_TIMEOUT_IGNORED);
+            glDeleteSync(sync);sync=nullptr;
+        }
+    } else if(vk) {
+        if(queueOwners)--queueOwners;
+        else ok=false;
+    }
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+} // namespace warp

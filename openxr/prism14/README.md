@@ -6,6 +6,10 @@ It requires an already running Android 14 framework, working package manager,
 foreground Activity windows, app-accessible GPU drivers and a real display.
 It needs neither Play Services nor VrApi. It does not boot the OS.
 
+For opt-in lens correction and a dedicated presentation thread on the
+three Prism clients, see [rotational reprojection](LENS.md). The scope
+below describes the default build.
+
 ## Scope
 
 * The OpenXR implementation adapts the revival runtime and pinned HyperXR.

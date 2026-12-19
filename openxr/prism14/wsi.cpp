@@ -3,7 +3,15 @@
 // directly from the application's Vulkan queue into Android's native window.
 #include "vk.h"
 #include "audit.h"
+#ifdef PACIFIC_WARP
+#include "build/lens.h"
+#include "build/warp.h"
+#include <string.h>
+using optics::vert;
+using optics::frag;
+#else
 #include "build/present.h"
+#endif
 
 namespace wsi {
 namespace {
@@ -30,6 +38,10 @@ struct Device {
     VkDescriptorPool descriptors;
     VkPipelineLayout layout;
     Frame frames[3];
+#ifdef PACIFIC_WARP
+    VkBuffer mesh;
+    VkDeviceMemory memory;
+#endif
 } d;
 struct Screen {
     VkSurfaceKHR surface;
@@ -47,7 +59,39 @@ struct Screen {
     } images[MaxImages];
 } screen;
 #include "capture-vk.h"
+#ifdef PACIFIC_WARP
+struct Params {float x,y,w,h; XrQuaternionf q; int turn; float gain;};
+static_assert(sizeof(Params)==40,"warp shader ABI");
+constexpr auto stage=VK_SHADER_STAGE_VERTEX_BIT;
+bool uploadMesh() {
+    VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    ci.size=sizeof(optics::mesh)+sizeof(optics::indices);
+    ci.usage=VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    CHECK(vkCreateBuffer(d.vk,&ci,nullptr,&d.mesh));
+    VkMemoryRequirements req{};
+    vkGetBufferMemoryRequirements(d.vk,d.mesh,&req);
+    VkPhysicalDeviceMemoryProperties mem{};
+    vkGetPhysicalDeviceMemoryProperties(go_vk::physical,&mem);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize=req.size;
+    constexpr auto flags=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    auto &m=ai.memoryTypeIndex;
+    for(;m<mem.memoryTypeCount;++m) if((req.memoryTypeBits&(1u<<m)) &&
+        (mem.memoryTypes[m].propertyFlags&flags)==flags)break;
+    if(m==mem.memoryTypeCount)return false;
+    CHECK(vkAllocateMemory(d.vk,&ai,nullptr,&d.memory));
+    CHECK(vkBindBufferMemory(d.vk,d.mesh,d.memory,0));
+    void *data=nullptr;
+    CHECK(vkMapMemory(d.vk,d.memory,0,ci.size,0,&data));
+    memcpy(data,optics::mesh,sizeof(optics::mesh));
+    memcpy(static_cast<char*>(data)+sizeof(optics::mesh),optics::indices,sizeof(optics::indices));
+    vkUnmapMemory(d.vk,d.memory);
+    return true;
+}
+#else
 struct Params {float x,y,w,h; int turn;};
+constexpr auto stage=VK_SHADER_STAGE_FRAGMENT_BIT;
+#endif
 bool init() {
     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pool.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -65,7 +109,10 @@ bool init() {
     VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pi.maxSets=6; pi.poolSizeCount=1; pi.pPoolSizes=&size;
     CHECK(vkCreateDescriptorPool(d.vk,&pi,nullptr,&d.descriptors));
-    VkPushConstantRange push{VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Params)};
+#ifdef PACIFIC_WARP
+    if(!uploadMesh())return false;
+#endif
+    VkPushConstantRange push{stage,0,sizeof(Params)};
     VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     layout.setLayoutCount=1;layout.pSetLayouts=&d.dsl;
     layout.pushConstantRangeCount=1;layout.pPushConstantRanges=&push;
@@ -114,6 +161,13 @@ bool pipeline(VkFormat format) {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,nullptr,0,VK_SHADER_STAGE_VERTEX_BIT,s.vs,"main"},
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,nullptr,0,VK_SHADER_STAGE_FRAGMENT_BIT,s.fs,"main"}};
     VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+#ifdef PACIFIC_WARP
+    VkVertexInputBindingDescription vb{0,sizeof(optics::Vertex),VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription attr[4]{};
+    for(uint32_t i=0;i<4;i++)attr[i]={i,0,VK_FORMAT_R32G32_SFLOAT,i*8};
+    vin.vertexBindingDescriptionCount=1;vin.pVertexBindingDescriptions=&vb;
+    vin.vertexAttributeDescriptionCount=4;vin.pVertexAttributeDescriptions=attr;
+#endif
     VkPipelineInputAssemblyStateCreateInfo in{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     in.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
@@ -266,6 +320,10 @@ void stop() {
         vkDestroyFence(d.vk,f.fence,nullptr);
         vkDestroySemaphore(d.vk,f.available,nullptr);
     }
+#ifdef PACIFIC_WARP
+    vkDestroyBuffer(d.vk,d.mesh,nullptr);
+    vkFreeMemory(d.vk,d.memory,nullptr);
+#endif
     vkDestroyDescriptorPool(d.vk,d.descriptors,nullptr);
     vkDestroyPipelineLayout(d.vk,d.layout,nullptr);
     vkDestroyDescriptorSetLayout(d.vk,d.dsl,nullptr);
@@ -348,28 +406,52 @@ bool compose(ANativeWindow *w,const HxComposeView *v) {
     vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,s.pipeline);
     int width=s.size.width,height=s.size.height;
     bool portrait=width<height;
+#ifdef PACIFIC_WARP
+    warp::late(v);
+    vkCmdBindIndexBuffer(cmd,d.mesh,sizeof(optics::mesh),VK_INDEX_TYPE_UINT16);
+#endif
     for(int e=0;e<2;++e) {
         auto &r=v[e].rect;
         auto *sc=v[e].swapchain;
         Params p{float(r.offset.x)/sc->width,float(r.offset.y)/sc->height,
-                 float(r.extent.width)/sc->width,float(r.extent.height)/sc->height,portrait?1:0};
+                 float(r.extent.width)/sc->width,float(r.extent.height)/sc->height,
+#ifdef PACIFIC_WARP
+                 warp::rotation(e),
+#endif
+                 portrait?1:0
+#ifdef PACIFIC_WARP
+                 ,warp::gain()
+#endif
+                 };
         int x=portrait?0:e*width/2, y=portrait?e*height/2:0;
         uint32_t ew=portrait?width:(e?width-width/2:width/2),eh=portrait?(e?height-height/2:height/2):height;
         VkViewport vp{float(x),float(y),float(ew),float(eh),0,1};
         VkRect2D rect{{x,y},{ew,eh}};
         vkCmdSetViewport(cmd,0,1,&vp);vkCmdSetScissor(cmd,0,1,&rect);
         vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,d.layout,0,1,&f.eye[e],0,nullptr);
-        vkCmdPushConstants(cmd,d.layout,VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(p),&p);
+        vkCmdPushConstants(cmd,d.layout,stage,0,sizeof(p),&p);
+#ifdef PACIFIC_WARP
+        VkDeviceSize offset=e*sizeof(optics::mesh[0]);
+        vkCmdBindVertexBuffers(cmd,0,1,&d.mesh,&offset);
+        vkCmdDrawIndexed(cmd,6144,1,0,0,0);
+#else
         vkCmdDraw(cmd,3,1,0,0);
+#endif
     }
     vkCmdEndRenderPass(cmd);
+#ifdef PACIFIC_WARP
+    bool inspect=false;
+#else
     bool inspect=!d.cursor && eye[0]!=eye[1] && capture.allocate(v);
+#endif
     if(inspect)capture.record(cmd,eye,target.image);
     else {
+#ifndef PACIFIC_WARP
         if(!d.cursor) {
             ERR("XR_RGB skipped window=%ux%u WSI transfer=%d",s.size.width,s.size.height,s.readback);
             capture.release();
         }
+#endif
         for(int e=0;e<2;++e) if(!e || eye[0]!=eye[1])change(cmd,eye[e],Read,Color);
         Capture::barrier(cmd,target.image,Color,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
