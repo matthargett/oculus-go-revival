@@ -6,6 +6,10 @@
 #include <pthread.h>
 #include <errno.h>
 #include "loss.h"
+#include "pacific-grid.h"
+#if PACIFIC_GRID_ANCHOR
+#include "panel-clock.h"
+#endif
 namespace warp {
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_t thread;
@@ -16,6 +20,7 @@ static uint64_t source;
 static GLsync produced;
 static XrQuaternionf delta[2];
 static int64_t period=13888889;
+static bool grid;
 static bool fadeOnLoss;
 static Visibility visibility;
 float gain() {return visibility.gain;}
@@ -151,11 +156,21 @@ static void *run(void *p) {
     pthread_setname_np(pthread_self(),"PrismWarp");
     auto *s=static_cast<HxSessionGfx*>(p);
     GL gl{};
+#if PACIFIC_GRID_ANCHOR
+    if(grid) {
+        int64_t stamp=pacific_grid::firstPresent();
+        bool aligned=pacific_grid::anchor(hxp::nowNs(),stamp);
+        LOG("XR_PANEL aligned=%d expected_ns=%lld phase_ns=%lld lead_ns=%lld",
+            int(aligned),(long long)stamp,(long long)pacific_grid::phaseNs(),(long long)pacific_grid::lead);
+    }
+#endif
     bool ok=s->vulkan || gl.init(s);
     int64_t begin=hxp::nowNs(),tick=begin,prev=0,worst=0;
     unsigned posts=0,repeats=0,busy=0;
     uint64_t base=0,last=0;
     int64_t maxDequeue=0,maxSubmit=0;
+    int64_t lastWarp=0;
+    if(grid)pacific_grid::sleepTo(pacific_grid::next(hxp::nowNs(),0,period,0));
     while(ok) {
         int64_t before=hxp::nowNs();
         if(s->vulkan && !wsi::dequeue(s->window)){ok=false;break;}
@@ -165,6 +180,7 @@ static void *run(void *p) {
         if(closing){pthread_mutex_unlock(&lock);break;}
         bool post=latest[0].swapchain && !queueOwners && !__atomic_load_n(&waiting,__ATOMIC_RELAXED);
         auto frame=source;
+        if(grid && post)lastWarp=hxp::nowNs();
         if(post)ok=s->vulkan?wsi::compose(s->window,latest):gl.draw();
         else ++busy;
         if(!ok)failed=true; // block reacquisition after a failed draw or submit
@@ -196,6 +212,10 @@ static void *run(void *p) {
             begin=now;base=frame;posts=repeats=tracked=busy=0;worst=0;maxAngle=0;
         }
         // A busy producer is a short retry, not a shift of the clock.
+        if(grid && post) {
+            pacific_grid::sleepTo(pacific_grid::next(now,lastWarp,period,0));
+            continue;
+        }
         if(post)tick+=period;
         if(tick<now-period)tick=now;
         int64_t wake=post?tick:now+250000;
@@ -213,6 +233,9 @@ void stop() {
     if(started) {
         pthread_mutex_lock(&lock);closing=true;pthread_mutex_unlock(&lock);
         pthread_join(thread,nullptr);
+#if PACIFIC_GRID_ANCHOR
+        pacific_grid::anchor(0,0);
+#endif
     }
     if(produced)glDeleteSync(produced);
     visibility={};worstGate=worstEye=0;
@@ -231,7 +254,9 @@ bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
     produced=done;
     ++source;memcpy(latest,v,sizeof(latest));
     if(!started) {
-        period=int64_t(1e9/hz);
+        grid=pacific_grid::active(hz);
+        period=grid?pacific_grid::scan:int64_t(1e9/hz);
+        if(grid)LOG("XR_GRID scan_ns=%lld app_offset_us=%lld",(long long)period,(long long)(pacific_grid::offset/1000));
         started=pthread_create(&thread,nullptr,run,s)==0;
     }
     bool ok=started && !failed;
