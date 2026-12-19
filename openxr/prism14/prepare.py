@@ -45,10 +45,23 @@ if os.environ.get('PACIFIC_WARP')=='1':
         raise SystemExit('PACIFIC_APP_HZ must be 36..45')
     period=f'int64_t period = {round(1e9/hz)};'
     s=s.replace('int64_t period = periodNs(s->instance);',period)
-    s=s.replace('    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period - 1000000);',
-                '    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period);')
-    s=s.replace('s->lastWaitNs = now;', 's->lastWaitNs = s->lastWaitNs && now-s->lastWaitNs<period*2 ? s->lastWaitNs + period : now;')
-    s=s.replace('XrTime predicted = now + 2 * period;', 'XrTime predicted = now + period + periodNs(s->instance);')
+    s='#include "pacific-grid.h"\n'+s
+    waits="""    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period - 1000000);
+    int64_t now = hxp::nowNs();
+    s->lastWaitNs = now;
+    // app render (~1 period) + composite and scan-out (~1 period)
+    XrTime predicted = now + 2 * period;"""
+    if s.count(waits)!=1:
+        raise SystemExit('unexpected HyperXR wait path')
+    s=s.replace(waits, """    // A faster stress producer must not inherit the 2:1 limit.
+    const bool grid = period == 27777778 && pacific_grid::active(s->instance->cfg.refreshHz);
+    if (grid) {
+        period = pacific_grid::app;
+        pacific_grid::sleepTo(pacific_grid::next(hxp::nowNs(), s->lastWaitNs, period, pacific_grid::offset));
+    } else if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period);
+    int64_t now = hxp::nowNs();
+    s->lastWaitNs = !grid && s->lastWaitNs && now-s->lastWaitNs<period*2 ? s->lastWaitNs + period : now;
+    XrTime predicted = now + period + (grid ? pacific_grid::scan : periodNs(s->instance));""")
     if s.count('warp::stop();')!=1 or 'return {-v, v, v, -v};' not in s or s.count(period)!=1:
         raise SystemExit('unexpected HyperXR warp paths')
 save(p,s)
