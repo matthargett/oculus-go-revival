@@ -68,6 +68,12 @@ boot. Leave the standalone sensor probe off.
 | `--imu-reader "$READER" --imu-calibrate` | Start a single long-lived reader for [supervised calibration](../../../openxr/prism14/MOTION.md#supervised-calibration). Use the `USE_IMU=1` runtime with the same three clients. |
 
 The builder checks the reader's size and SHA-256 before packaging it.
+For a trusted local reader build, also supply
+`--imu-reader-sha256 "$EXPECTED_SHA256"` using the digest recorded during
+that build. The override pins that exact executable for this invocation.
+The builder still checks the ARM64 ELF header and size limit. Never
+derive the expected digest from an untrusted download.
+
 Both modes retain only the BMI055 gyro and accelerometer on Pacific v1.1.
 The v1.0 device tree stays unchanged. If either device is absent or fails
 its sysfs identity check, the guest skips the reader. Both device nodes

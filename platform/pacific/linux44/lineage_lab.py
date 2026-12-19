@@ -69,15 +69,25 @@ class Lineage:
         self.args = args
         require(not args.imu_calibrate or args.imu_reader,
                 "--imu-calibrate requires --imu-reader")
+        pin = getattr(args, "imu_reader_sha256", None)
+        if pin is not None:
+            require(args.imu_reader, "--imu-reader-sha256 requires --imu-reader")
+            require(re.fullmatch(r"[0-9a-fA-F]{64}", pin),
+                    "--imu-reader-sha256 requires 64 hexadecimal digits")
         self.reader = None
         if args.imu_reader:
             require(args.zygote, "--imu-reader requires --zygote")
             path = args.imu_reader
-            require(path.is_file() and path.stat().st_size == 15720,
+            require(path.is_file() and 64 <= path.stat().st_size <= 1024 * 1024,
                     "expected the ARM64 Pacific IMU reader")
             # Retain the exact bytes checked here until the ramdisk is built.
             self.reader = path.read_bytes()
-            require(hashlib.sha256(self.reader).hexdigest() == IMU_SHA256,
+            require((pin is not None or len(self.reader) == 15720) and
+                    self.reader.startswith(b"\x7fELF\x02\x01\x01") and
+                    self.reader[16:20] == struct.pack("<HH", 3, 183),
+                    "expected the ARM64 Pacific IMU reader")
+            expected = IMU_SHA256 if pin is None else pin.lower()
+            require(hashlib.sha256(self.reader).hexdigest() == expected,
                     "unexpected Pacific IMU reader digest")
 
     def retain(self, path, matches):
@@ -308,6 +318,8 @@ if __name__ == "__main__":
     cli.add_argument("--suspend-service",type=Path)
     cli.add_argument("--imu-reader", type=Path, metavar="READER",
                      help="stage the verified Pacific BMI055 reader for a three-second rate check")
+    cli.add_argument("--imu-reader-sha256", metavar="HEX",
+                     help="pin a trusted locally built IMU reader instead of the published build")
     cli.add_argument("--imu-calibrate", action="store_true",
                      help="keep the reader running for supervised calibration and Prism orientation")
     cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
