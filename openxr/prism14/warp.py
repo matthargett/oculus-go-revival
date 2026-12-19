@@ -4,6 +4,7 @@
 
 import argparse
 import os
+import math
 from pathlib import Path
 import struct
 import subprocess
@@ -47,6 +48,18 @@ void main() {
     b = reproject(blue);
     // Maps [-1,1] to the requested sub-image on a 90 x 90 degree view.
     crop = vec4(uv.xy + 0.5*uv.zw, 0.5*uv.zw);
+#ifdef GO_FAST_WARP
+    // Perspective interpolation weights are proportional to 1 / clip.w.
+    // Green is exact, with bounded red/blue residuals for tiny rotations.
+    // Negative crop.z is a uniform flag. Source width is always positive.
+    if(dot(q.xyz, q.xyz) <= 0.000036 && all(equal(uv,vec4(0.,0.,1.,1.)))) {
+        gl_Position /= g.z;
+        r = vec3(r.xy / r.z, 1.0);
+        g = vec3(g.xy / g.z, 1.0);
+        b = vec3(b.xy / b.z, 1.0);
+        crop.z = -1.0;
+    }
+#endif
 }
 """
 
@@ -67,7 +80,22 @@ vec3 fetchRay(vec3 ray, vec2 extent) {
     return textureLod(src, coords, 0.0).rgb * valid;
 }
 
+#ifdef GO_FAST_WARP
+// Both full-eye samplers already clamp to the first and last texel.
+vec3 fetchProjected(vec2 p) {
+    float valid = step(max(abs(p.x),abs(p.y)), 1.0);
+    return textureLod(src, 0.5 + 0.5*p, 0.0).rgb * valid;
+}
+#endif
+
 void main() {
+#ifdef GO_FAST_WARP
+    if (crop.z < 0.) {
+        color = vec4(light * vec3(fetchProjected(r.xy).r, fetchProjected(g.xy).g,
+                                   fetchProjected(b.xy).b), 1.0);
+        return;
+    }
+#endif
     vec2 extent = max(vec2(0.0), abs(crop.zw) - 0.5/vec2(textureSize(src, 0)));
     color = vec4(fetchRay(r, extent).r, fetchRay(g, extent).g,
                  fetchRay(b, extent).b, 1.0);
@@ -76,9 +104,29 @@ void main() {
 """
 
 
-def shader(vulkan, vertex):
+def validate_fast_mesh(data):
+    # Limit the approximation to measured mesh geometry. Larger gradients
+    # can still be rendered by the standard exact build.
+    import lens
+    eyes, indices = lens.lattice(data)
+    for eye in eyes:
+        for i in range(0, len(indices), 3):
+            tri = [eye[indices[i+k]] for k in range(3)]
+            for c in (2, 4, 6):
+                xy = [v[c:c+2] for v in tri]
+                delta = [(v[c]-v[4],v[c+1]-v[5]) for v in tri]
+                if (max(math.hypot(*a) for a in xy)>4.6 or
+                    max(math.dist(a,b) for a in xy for b in xy)>.93 or
+                    max(math.hypot(*a) for a in delta)>.10 or
+                    max(math.dist(a,b) for a in delta for b in delta)>.023):
+                    raise ValueError('mesh outside fast projection bounds, use PACIFIC_FAST_WARP=0')
+
+
+def shader(vulkan, vertex, fast=False):
     code = ['#version 450\n#define GO_VK 1' if vulkan else
             '#version 300 es\nprecision highp float;\nprecision highp int;']
+    if fast:
+        code.append('#define GO_FAST_WARP 1')
     for i, name in enumerate(('r', 'g', 'b', 'crop')):
         layout = f'layout(location={i}) ' if vulkan else ''
         flat = 'flat ' if i == 3 else ''
@@ -90,14 +138,14 @@ def shader(vulkan, vertex):
     return '\n'.join(code)
 
 
-def build(tools, tmp):
+def build(tools, tmp, fast=False):
     out = ['#pragma once', '#include <stdint.h>', 'namespace optics {']
     for stage in ('vert', 'frag'):
         vertex = stage == 'vert'
         sym = 'vs' if vertex else 'fs'
-        out.append(f'static constexpr char {sym}[]=R"GLSL({shader(False,vertex)})GLSL";')
+        out.append(f'static constexpr char {sym}[]=R"GLSL({shader(False,vertex,fast)})GLSL";')
         source, spv = tmp / ('warp.' + stage), tmp / 'warp.spv'
-        source.write_text(shader(True, vertex), encoding='ascii')
+        source.write_text(shader(True, vertex, fast), encoding='ascii')
         subprocess.run([tools/'glslc', '--target-env=vulkan1.0', '-O', source, '-o', spv], check=True)
         subprocess.run([tools/'spirv-val', '--target-env', 'vulkan1.0', spv], check=True)
         words = [f'0x{w:08x}' for w, in struct.iter_unpack('<I', spv.read_bytes())]
@@ -112,8 +160,13 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('output', type=Path)
     args = p.parse_args()
+    option=os.environ.get('PACIFIC_FAST_WARP','0')
+    if option not in ('0','1'):
+        p.error('PACIFIC_FAST_WARP must be 0 or 1')
+    if option=='1':
+        validate_fast_mesh(Path(os.environ['PACIFIC_MESH']).read_bytes())
     with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
-        code = build(Path(os.environ['SHADER_TOOLS']), Path(tmp))
+        code = build(Path(os.environ['SHADER_TOOLS']), Path(tmp), option=='1')
     args.output.write_text(code, encoding='ascii')
 
 
