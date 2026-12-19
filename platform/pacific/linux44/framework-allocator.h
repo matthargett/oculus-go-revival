@@ -60,6 +60,24 @@ static void vendor_root(void) {
     check(!chown("/dev/kgsl-3d0",2000,1003) && !chmod("/dev/kgsl-3d0",app_mode));
     check(!chown("/dev/ashmem",2000,1003) && !chmod("/dev/ashmem",app_mode));
 }
+#if TEST_COMPOSER && TEST_ACTIVITIES
+#include <linux/magic.h>
+#include <sys/vfs.h>
+// SDM sets this timer for the primary display on every frame. Keep /sys
+// read-only in the parent and isolate the exception to the composer child.
+static void composer_idle_time(void) {
+    const char *path="/sys/devices/virtual/graphics/fb0/idle_time";
+    struct stat st;
+    struct statfs fs;
+    if(lstat(path,&st) || !S_ISREG(st.st_mode) || st.st_uid!=0 ||
+       statfs(path,&fs) || fs.f_type!=SYSFS_MAGIC) return;
+    check(!unshare(CLONE_NEWNS));
+    check(!mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL));
+    check(!mount(path,path,NULL,MS_BIND,NULL));
+    check(!mount(NULL,path,NULL,MS_BIND|MS_REMOUNT|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL));
+    check(!chown(path,0,1003) && !chmod(path,0664));
+}
+#endif
 static void start_hal(const char *bin,int uid) {
     pid_t p=fork();
     check(p>=0);
@@ -68,6 +86,10 @@ static void start_hal(const char *bin,int uid) {
         int vendor_manager=!strcmp(bin,"/vendor/bin/vndservicemanager");
         int compositor=!strcmp(bin,"/system/bin/surfaceflinger") ||
                        !strcmp(bin,"/vendor/bin/hw/android.hardware.graphics.composer@2.1-service");
+#if TEST_COMPOSER && TEST_ACTIVITIES
+        if(!strcmp(bin,"/vendor/bin/hw/android.hardware.graphics.composer@2.1-service"))
+            composer_idle_time();
+#endif
         int n=uid!=1000?0:(vendor_manager?2:(compositor?3:1));
         if (!strcmp(bin,"/vendor/bin/hw/android.hardware.health@2.0-service.marlin")) n=0;
 #if TEST_RAM_VOLD
