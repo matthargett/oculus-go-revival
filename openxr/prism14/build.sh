@@ -36,6 +36,18 @@ case ${PACIFIC_EYE_BUFFERS:-3} in
        files+=(-DPACIFIC_DOUBLE_BUFFER) ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_GRID:-0} in
+    0) ;;
+    1) [[ $PACIFIC_WARP = 1 ]] || exit 2
+       files+=(-DPACIFIC_GRID=1) ;;
+    *) exit 2 ;;
+esac
+case ${PACIFIC_GRID_ANCHOR:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_GRID:-0} = 1 ]] || exit 2
+       files+=(-DPACIFIC_GRID_ANCHOR=1) ;;
+    *) exit 2 ;;
+esac
 variant=check
 manifest=AndroidManifest.xml
 if [[ $USE_IMU = 1 ]]; then
