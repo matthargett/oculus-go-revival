@@ -10,6 +10,9 @@
 #include "pose-client.h"
 #endif
 
+#ifdef PACIFIC_WARP
+#include "warp-thread.h"
+#endif
 namespace {
 HxSessionGfx *session;
 JavaVM *vm;
@@ -46,6 +49,9 @@ ANativeWindow *current() {
     return w;
 }
 void disconnect(HxSessionGfx *s) {
+#ifdef PACIFIC_WARP
+    warp::stop();
+#endif
 #ifdef GFX_VK
     if(s->vulkan) wsi::detach();
 #endif
@@ -176,6 +182,25 @@ bool pacificActivity(JavaVM *jvm,jobject obj) {
     JNIEnv *e=env();
     if(!e || !obj || activity) return false;
     jclass a=e->GetObjectClass(obj);
+#ifdef PACIFIC_WARP
+    warp::fadeOnLoss=false;
+    auto getIntent=e->GetMethodID(a,"getIntent","()Landroid/content/Intent;");
+    if(!error(e) && getIntent) {
+        jobject intent=e->CallObjectMethod(obj,getIntent);
+        if(!error(e) && intent) {
+            jclass cls=e->GetObjectClass(intent);
+            auto extra=e->GetMethodID(cls,"getBooleanExtra","(Ljava/lang/String;Z)Z");
+            if(!error(e) && extra) {
+                jstring name=e->NewStringUTF("org.gorevival.xr14.FADE_ON_LOSS");
+                auto fade=e->CallBooleanMethod(intent,extra,name,JNI_FALSE);
+                if(!error(e))warp::fadeOnLoss=fade;
+                e->DeleteLocalRef(name);
+            }
+            e->DeleteLocalRef(cls);e->DeleteLocalRef(intent);
+        }
+    }
+    LOG("XR_TRAVEL 3DoF loss=%s",warp::fadeOnLoss?"fade":"hold");
+#endif
     focus=e->GetMethodID(a,"hasWindowFocus","()Z");
     if(error(e)||!focus) return false;
     exposed=e->GetMethodID(a,"goXrSurface","()Landroid/view/Surface;");
@@ -223,6 +248,9 @@ bool pacificSubmitFailed() { return session && session->failed; }
 bool pacificTransfer(HxSwapchainGfx *sc,uint32_t i,bool acquire) {
     if(!session || !sc || i>=3) return false;
 #ifdef GFX_VK
+#ifdef PACIFIC_WARP
+    return warp::transfer(sc,i,acquire,session->vulkan);
+#endif
     if(session->vulkan && acquire) return wsi::acquire(sc,i);
 #endif
     return true;
@@ -282,7 +310,10 @@ XrResult gfxCreateSession(const void *binding,HxSessionGfx **out) {
         const auto *b=static_cast<const XrGraphicsBindingOpenGLESAndroidKHR*>(binding);
         s->display=b->display;s->context=b->context;s->config=b->config;
         ok=b->type==XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR && s->display && s->context &&
-            s->config && s->context==eglGetCurrentContext() && setupGL(s);
+            s->config && s->context==eglGetCurrentContext();
+#ifndef PACIFIC_WARP
+        if(ok)ok=setupGL(s);
+#endif
     }
 #ifdef GFX_VK
     else ok=wsi::bind(*static_cast<const XrGraphicsBindingVulkanKHR*>(binding));
@@ -343,6 +374,10 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
 }
 void gfxDestroySwapchain(HxSwapchainGfx *sc) {
     if(!sc) return;
+#ifdef PACIFIC_WARP
+    warp::stop();
+    for(auto sync:sc->consumed)if(sync)glDeleteSync(sync);
+#endif
     if(!vkMode) glDeleteTextures(3,sc->textures);
 #ifdef GFX_VK
     else wsi::destroyImages(sc);
@@ -368,14 +403,24 @@ XrResult gfxEnumerateImages(HxSwapchainGfx *sc,uint32_t capacity,uint32_t *count
     return XR_SUCCESS;
 }
 void gfxReleaseImage(HxSwapchainGfx*,uint32_t) {}
-void gfxCompose(HxSessionGfx *g,const HxConfig&,const XrPosef&,const HxComposeView *v,uint32_t count,
+void gfxCompose(HxSessionGfx *g,const HxConfig& cfg,const XrPosef&,const HxComposeView *v,uint32_t count,
                 const HxComposeQuad*,uint32_t,const HxPassthroughState&) {
     g->failed=false;
-    if(!count || !g->window) return;
+    if(!count || !g->window) {
+#ifdef PACIFIC_WARP
+        warp::stop();
+#endif
+        return;
+    }
     if(count!=2 || !v[0].swapchain || !v[1].swapchain || v[0].imageIndex>=3 || v[1].imageIndex>=3) {
         g->failed=true; return;
     }
     bool ok=false;
+#ifdef PACIFIC_WARP
+    ok=warp::publish(g,v,cfg.refreshHz);
+    g->failed=!ok;
+    if(ok && ++g->frames<=4)LOG("XR_SOURCE frame=%llu",(unsigned long long)g->frames);
+#else
     if(!vkMode) ok=presentGL(g,v);
 #ifdef GFX_VK
     else ok=wsi::compose(g->window,v);
@@ -386,5 +431,6 @@ void gfxCompose(HxSessionGfx *g,const HxConfig&,const XrPosef&,const HxComposeVi
         if(g->frames<=4 || g->frames%120==0) LOG("SF post %s frame=%llu eyeIndices=%u/%u",
             vkMode?"Vulkan":"GLES",(unsigned long long)g->frames,v[0].imageIndex,v[1].imageIndex);
     }
+#endif
 }
 } // namespace hxp

@@ -32,12 +32,23 @@ struct HxSessionGfx {
 struct HxSwapchainGfx {
     int width,height;
     GLuint textures[3];
+#ifdef PACIFIC_WARP
+    GLsync consumed[3];
+#endif
     VkImage images[3];
     VkDeviceMemory memory[3];
     VkImageView views[3];
     VkFence owner[3];
 };
 #ifdef GFX_VK
+#ifdef PACIFIC_WARP
+namespace warp {
+void late(const HxComposeView*);
+XrQuaternionf rotation(int);
+float gain();
+void stop();
+}
+#endif
 namespace wsi {
 bool bind(const XrGraphicsBindingVulkanKHR &);
 void detach();

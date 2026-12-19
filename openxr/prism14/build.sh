@@ -7,6 +7,14 @@ mkdir -p build/classes build/lib/arm64-v8a
 export USE_VK=${USE_VK:-1}
 export USE_IMU=${USE_IMU:-0}
 case "$USE_IMU" in 0|1) ;; *) echo 'USE_IMU must be 0 or 1' >&2; exit 2;; esac
+export PACIFIC_WARP=${PACIFIC_WARP:-0}
+case $PACIFIC_WARP in
+    0) ;;
+    1) [[ $USE_IMU = 1 && $USE_VK = 1 && ${XR_PERF:-0} = 0 ]] || exit 2
+       python3 -B lens.py "${PACIFIC_MESH:?Set PACIFIC_MESH to the private v6 mesh}" build/lens.h
+       python3 -B warp.py build/warp.h ;;
+    *) exit 2 ;;
+esac
 python3 -B prepare.py
 prefix=
 case ${XR_PERF:-0} in
@@ -15,6 +23,7 @@ case ${XR_PERF:-0} in
     *) echo 'XR_PERF must be 0 or 1' >&2; exit 2 ;;
 esac
 files=("${prefix}adapter.cpp" "${prefix}display.cpp")
+if [[ $PACIFIC_WARP = 1 ]]; then files+=(-DPACIFIC_WARP); fi
 variant=check
 manifest=AndroidManifest.xml
 if [[ $USE_IMU = 1 ]]; then
