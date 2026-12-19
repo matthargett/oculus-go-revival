@@ -91,6 +91,13 @@ vec3 fetchProjected(vec2 p) {
 void main() {
 #ifdef GO_FAST_WARP
     if (crop.z < 0.) {
+        // If each ray independently fails the same unit-square test as
+        // fetchProjected, the result is opaque black for all three channels.
+        vec2 ar=abs(r.xy), ag=abs(g.xy), ab=abs(b.xy);
+        if (min(max(ar.x,ar.y),min(max(ag.x,ag.y),max(ab.x,ab.y))) > 1.0) {
+            color = vec4(0.0,0.0,0.0,1.0);
+            return;
+        }
         color = vec4(light * vec3(fetchProjected(r.xy).r, fetchProjected(g.xy).g,
                                    fetchProjected(b.xy).b), 1.0);
         return;
