@@ -19,7 +19,18 @@ static int64_t period=13888889;
 static bool fadeOnLoss;
 static Visibility visibility;
 float gain() {return visibility.gain;}
-static unsigned tracked;
+static unsigned tracked,waiting;
+static int64_t worstGate,worstEye;
+// Do not immediately take the lock back after a slow present when the
+// application has been waiting to acquire the queue or publish a pair.
+static void producerLock() {
+    int64_t before=hxp::nowNs();
+    __atomic_add_fetch(&waiting,1u,__ATOMIC_RELAXED);
+    pthread_mutex_lock(&lock);
+    __atomic_sub_fetch(&waiting,1u,__ATOMIC_RELAXED);
+    auto delay=hxp::nowNs()-before;
+    if(delay>worstGate)worstGate=delay;
+}
 static float maxAngle;
 // The projection layer carries the render pose in stage coordinates. Sample
 // once for the stereo pair, as late as possible after waiting for the window.
@@ -137,12 +148,14 @@ static void *run(void *p) {
     while(ok) {
         pthread_mutex_lock(&lock);
         if(closing){pthread_mutex_unlock(&lock);break;}
-        bool post=latest[0].swapchain && !queueOwners;
+        bool post=latest[0].swapchain && !queueOwners && !__atomic_load_n(&waiting,__ATOMIC_RELAXED);
         auto frame=source;
         if(post)ok=s->vulkan?wsi::compose(s->window,latest):gl.draw();
         else ++busy;
+        if(!ok)failed=true; // block reacquisition after a failed draw or submit
         pthread_mutex_unlock(&lock);
         if(post && ok && !s->vulkan)ok=eglSwapBuffers(s->display,s->surface);
+        if(!ok)break;
         int64_t now=hxp::nowNs();
         if(post && ok) {
             ++posts;
@@ -152,6 +165,13 @@ static void *run(void *p) {
             last=frame;
         }
         if(now-begin>=1000000000LL) {
+            if(s->vulkan) {
+                pthread_mutex_lock(&lock);
+                auto gate=worstGate,eye=worstEye;
+                worstGate=worstEye=0;
+                pthread_mutex_unlock(&lock);
+                LOG("XR_QUEUE gate_us=%lld eye_us=%lld",(long long)(gate/1000),(long long)(eye/1000));
+            }
             LOG("XR_WARP api=%s span_ms=%lld submitted=%llu posts=%u repeated=%u tracked=%u busy=%u peak_deg=%.4f max_us=%lld",
                 s->vulkan?"VK":"GL",(long long)((now-begin)/1000000),(unsigned long long)(frame-base),
                 posts,repeats,tracked,busy,maxAngle,(long long)(worst/1000));
@@ -175,7 +195,7 @@ void stop() {
         pthread_join(thread,nullptr);
     }
     if(produced)glDeleteSync(produced);
-    visibility={};
+    visibility={};worstGate=worstEye=0;
     produced=nullptr;source=0;queueOwners=tracked=0;maxAngle=0;
     memset(latest,0,sizeof(latest));started=closing=failed=false;
 }
@@ -186,7 +206,7 @@ bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
         done=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);glFlush();
         if(!done)return false;
     }
-    pthread_mutex_lock(&lock);
+    producerLock();
     if(produced)glDeleteSync(produced);
     produced=done;
     ++source;memcpy(latest,v,sizeof(latest));
@@ -202,12 +222,15 @@ bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
 // its eyes. Reserve its single VkQueue for this interval. The GL path has
 // independent contexts and fences in both directions.
 bool transfer(HxSwapchainGfx *sc,uint32_t i,bool acquire,bool vk) {
-    pthread_mutex_lock(&lock);
+    producerLock();
     bool ok=!failed;
     if(acquire) {
         for(auto &v:latest)if(v.swapchain==sc && v.imageIndex==i)latest[0].swapchain=nullptr;
         if(vk) {
+            int64_t before=hxp::nowNs();
             if(ok && (ok=wsi::acquire(sc,i)))++queueOwners;
+            auto elapsed=hxp::nowNs()-before;
+            if(elapsed>worstEye)worstEye=elapsed;
         } else if(auto &sync=sc->consumed[i]) {
             glWaitSync(sync,0,GL_TIMEOUT_IGNORED);
             glDeleteSync(sync);sync=nullptr;
