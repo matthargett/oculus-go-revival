@@ -108,3 +108,28 @@ The resulting framework volume is 502,468,608 bytes, SHA-256
 `7303bcbfc2a52eb4b1aeec48806233b5190698c481784afa37820318540c3912`.
 Full readback covered 2,475 entries including the root, 2,218 regular files
 and 1,116,938,967 file bytes. Keep the derived image private.
+
+## Smaller RAM image for the activity profile
+
+The activity test keeps the compressed framework in a sealed memory file
+until reboot. For a smaller copy, use an existing verified
+`--services --metadata` directory and a fresh destination. The original
+image remains available for the default loader and KeyMint build.
+
+```sh
+python3 -B test_compact_activities.py
+bash repack-activities.sh "$PRIVATE/metadata" "$PRIVATE/compact"
+```
+
+Add `--compact-activities` alongside `--activities` to the RAM image build
+and supply `$PRIVATE/compact/framework.sqfs` to that guest. Each loader
+accepts only its pinned size and digest. The default still expects the
+original archive. The repacker uses the same 128 KiB gzip blocks at level
+6 and verifies all 2,475 entries against the original manifest before
+and after compression. All 32 APEX payloads remain in place.
+
+The new image occupies 482,160,640 bytes (SHA-256
+`764990b003ae3f5907cdfc15daf53ec46d64db1eaeae9ffb57c9800975d9ab72`).
+It saves 19.37 MiB for the lifetime of the guest and 38.73 MiB during
+the brief overlap with the upload copy. Linux also uses memory for page
+cache and running apps, so `MemAvailable` will vary independently.

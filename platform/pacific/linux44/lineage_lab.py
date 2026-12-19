@@ -34,6 +34,12 @@ FIRMWARE = ("a530_pm4.fw", "a530_pfp.fw", "a530v3_gpmu.fw2", "a530v3_seq.fw2",
 PROGRAMS = {"sh", "linker64", "init", "adbd", "servicemanager", "toolbox", "toybox"}
 
 
+def activity_volume(compact=False):
+    if compact:
+        return 482160640, "764990b003ae3f5907cdfc15daf53ec46d64db1eaeae9ffb57c9800975d9ab72"
+    return 502468608, "7303bcbfc2a52eb4b1aeec48806233b5190698c481784afa37820318540c3912"
+
+
 def entries(boot):
     require(boot.stat().st_size == 29966336, "wrong donor size")
     image = boot.read_bytes()
@@ -187,8 +193,7 @@ class Lineage:
                     "full": (501686272, "004d1c467f04a2a77b31b7e3003bb1dad2095132e455738669fcb0d698e15054", 32)
                 }[self.args.framework]
                 if self.args.activities:
-                    size, digest = (502468608,
-                                    "7303bcbfc2a52eb4b1aeec48806233b5190698c481784afa37820318540c3912")
+                    size, digest = activity_volume(self.args.compact_activities)
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
                                 f"-DTEST_STEREO={int(bool(self.args.stereo))}",
@@ -325,12 +330,14 @@ if __name__ == "__main__":
     cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
+    cli.add_argument("--compact-activities", action="store_true", help="require repack-activities.sh output")
     cli.add_argument("--activities", action="store_true", help="use the offline metadata volume and disable phone-only settings")
     cli.add_argument("--software-keymint", type=Path, metavar="REGISTRAR",
                      help="register the donor's software-only KeyMint in the RAM guest")
     args = cli.parse_args()
     require(not args.stereo or args.composer, "stereo proof requires composer")
     require(not args.software_media or args.software_audio, "software media requires --software-audio")
+    require(not args.compact_activities or args.activities, "--compact-activities requires --activities")
     require(not args.software_keymint or args.activities, "software KeyMint requires --activities")
     require(args.hold <= 180 or args.activities, "longer deadlines are reserved for the activity test")
     require(not args.activities or args.software_audio, "activity profile needs software audio")
