@@ -820,6 +820,124 @@ repeat trials with the smaller size under cold and handoff load. No
 software queue or loopback measurement establishes audible latency.
 No analog output or input was connected to the RAM guest.
 
+#### Prism tracking and lens correction on Android 14
+
+A Pacific EVT ran the [calibrated reader](../openxr/prism14/MOTION.md)
+and the [rotational compositor](../openxr/prism14/LENS.md) in disposable
+LineageOS 21 guests using the 4.4.302 kernel. This is an application-level
+OpenXR runtime. The image resolved HOME to Quickstep. The package and
+settings probes found no Android XR system interface, tracking-loss option
+or Google Play services.
+
+[Prism Home](../openxr/prism14/home/README.md) supplies a stereo menu.
+It uses the owner's RGB mesh, stays fixed to the head and leaves the HOME
+role alone. In boot 159, injected Right and Select keys opened GLES.
+In 161, Up and Select toggled the tracking-loss tile. Down and Select
+opened Vulkan with the fade extra. The runtime logged that choice. Direct
+GLES and Dawn launches used hold. A host test exercised the fade and
+recovery timing. No sustained hardware outage or physical controller test
+was recorded.
+
+##### Heading while resting
+
+The diagnostic uses the unit's accelerometer and gyroscope calibration
+matrices and a stationary startup. The reader checks estimates from five
+blocks of samples before adapting gyro bias. A steady turn slower than
+roughly 0.061°/s can still be mistaken for bias. There is no absolute
+heading, position tracking, boundary or camera service.
+
+| RAM boot | Calibration | Yaw change at 120 s |
+| --- | --- | ---: |
+| 159 | Startup bias only | 10.18° |
+| 160 | Thermal profile, no accepted bias adjustments | 2.88° |
+| 161 | Thermal profile and block estimates | 0.086° |
+
+Boot 161 changed by 0.241° over 230.11 s. The IMU temperature went from
+52.5 to 59.5 °C and the reader accepted 231 adjustments. Different
+starting temperatures and launch times limit causal comparisons.
+No deliberate head sweep was recorded. Test the live yaw, pitch and
+roll directions through the lenses before using this for comfort tests.
+
+##### Shading and display cadence
+
+All three builds use uniform shading, a single sample and two independent
+1280×1440 output images. The scene pass calculates silhouettes inside a
+fullscreen primitive, so multisampling that primitive would not resolve
+the scene edges. The shader keeps the footprint-filtered floor, both
+lights, soft volumetric shadows, reflections and six-sample SSGI. Dawn
+uses its GLES backend. The user-visible panel mode was 72 Hz.
+
+| Boot | Shading per eye | Vulkan fps | GLES fps | Dawn fps |
+| --- | --- | ---: | ---: | ---: |
+| 159 | 576×648, original shader | 35.82 | 35.97 | 36.03 |
+| 159 | 576×648, conservative shadow culling | 35.90 | 36.01 | 36.00 |
+| 160 | 640×720, culling | 35.16 | 35.96 | 35.98 |
+| 161 | 576×648, culling, GPU queries off | 35.66 | 36.00 | 35.89 |
+
+Use [the interval counter](../openxr/prism14/scaling/README.md) to count
+successful projection submissions after 12 warm-up frames. Divide total
+submissions by total elapsed time over complete groups of 24. The first
+samples ran for 12.7–16.1 s, boot 160 for 26–28 s and boot 161 for
+34.8–37.0 s. Early windows included screen captures. A 512×576 Vulkan
+retest averaged 35.10 fps over 18.46 s and still showed a 153 ms gap.
+The lower setting offered no consistent advantage.
+
+At 640×720, average GPU draw times were 21.55 ms on Vulkan, 18.71 ms on
+GLES and 20.09 ms on Dawn. The corresponding SurfaceFlinger layer samples
+measured 55.60, 71.92 and 66.63 presentations/s. Each sample used about
+126 intervals. Nine later KGSL samples during Dawn measured 98.8% busy
+at 652.8 MHz. This includes other GPU work. On this guest the diagnostic
+shell needed `toybox printf` to read out the hardware sample script.
+
+In 161, the compositor posted 2,521 Vulkan, 2,438 GLES and 2,436 Dawn
+pairs in complete reporting windows after initialization. Respectively
+1,256, 1,215 and 1,221 reused a submitted pair, with the latest orientation
+applied independently. The maximum observed angular difference was only
+0.0074° in these stationary windows. These counters cannot establish
+motion-to-photon latency or behavior during a fast turn.
+
+The nine main captures across 159–161 passed per-channel checks across both
+interiors, the curved boundaries and the red-only fringe. An earlier
+flat image failed the same verifier. The final 161 left and right images
+differed at 1,399,368 Vulkan, 1,399,034 GLES and 1,399,729 Dawn pixels.
+These are coverage and stereo difference checks. The earlier byte-for-byte
+flat resolve test cannot be used on a curved and reprojected image.
+
+##### Retiring Vulkan fences
+
+Boot 162 repeated the same clients with the submission-number fence
+change. Capture ran after the timed windows. App fps uses the interval
+counter above. Posts count completed compositor calls after its first
+report. SF Hz measures successive actual presentation times in a short
+SurfaceFlinger layer sample. GPU busy combines nine KGSL busy/total pairs.
+The worst gap is between app submissions after warm-up.
+
+| Client | Time (s) | New pairs | App fps | Posts/s | SF Hz | Worst gap (ms) | GPU busy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan | 38.70 | 1392 | 35.97 | 70.15 | 67.13 | 58.1 | 98.65% |
+| GLES | 36.70 | 1320 | 35.96 | 71.54 | 71.92 | 62.0 | 84.36% |
+| Dawn | 37.53 | 1344 | 35.81 | 70.63 | 70.25 | 78.9 | 88.02% |
+
+The Vulkan worker reported 38 complete one-second intervals after startup.
+Eye reacquisition took at most 124 µs, but the application waited as long
+as 39.0 ms for the compositor mutex. The first interval included 137.5 ms
+of startup contention. The shorter maximum gap than in boot 161 is encouraging.
+Capture and thermal conditions changed as well. The panel rate alone does
+not establish 72 presentations per second, and these short runs cannot
+establish sustained thermal performance.
+
+All three post-timing captures in 162 passed the same lens checks. The
+left and right sides differed at 1,399,186 Vulkan, 1,390,543 GLES and
+1,393,415 Dawn pixels. The worker had a fresh late pose for 2,684 of
+2,684 Vulkan posts, 2,516 of 2,516 GLES posts and 2,558 of 2,560 Dawn
+posts in the counted windows. Over 260.06 s the stationary reader's yaw
+changed by 0.424°. The maximum sampled deviation was 0.465°. The extra
+failed-draw guard in the published branch was host-compiled after this
+run. No submission failure was induced.
+
+Boots 159 through 162 used temporary RAM images. Both boot partitions
+matched the pre-trial hashes after each return to Android 7.1.1 on slot B.
+
 #### Updating the same stereo layer
 
 Once the permission service was available, the shell UID repeated the

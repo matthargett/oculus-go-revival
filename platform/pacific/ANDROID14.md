@@ -12,9 +12,12 @@ The [RAM guest tests](../../docs/pacific-lab.md#app-and-media-services-in-a-ram-
 now combine the Android framework, system graphics, memory management
 and software media stack. The guest unlocks a new user, starts Lineage
 HOME and runs all three [Prism Activities](../../openxr/prism14/CAPTURE.md)
-with the stock Android OpenXR loader. Physical sound, a lens-aware
-compositor, calibrated head tracking and production frame pacing remain
-open. None of these packages persist after the temporary boot.
+with the stock Android OpenXR loader. An opt-in [3DoF build](../../openxr/prism14/LENS.md) adds
+per-unit calibration, lens correction and asynchronous rotational
+reprojection. See the [hardware runs](../../docs/pacific-lab.md#prism-tracking-and-lens-correction-on-android-14)
+and [stereo app menu](../../openxr/prism14/home/README.md). Physical sound,
+through-lens tracking checks and production pacing remain open.
+None of these packages persist after the temporary boot.
 
 The [movie test](linux44/cinema/DIRECT.md) now exercises the software
 primary in low-latency mode. The [software mixer test](linux44/cinema/loop/README.md)
