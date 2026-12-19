@@ -39,6 +39,9 @@ struct HxSwapchainGfx {
     VkDeviceMemory memory[3];
     VkImageView views[3];
     VkFence owner[3];
+#ifdef PACIFIC_WARP
+    uint64_t serial[3];
+#endif
 };
 #ifdef GFX_VK
 #ifdef PACIFIC_WARP

@@ -48,3 +48,24 @@ Each of the 33 rows contains 33 nodes per eye, left before right. The six floats
 For each pair (x,y), rotate (x,−y,−1) by inverse(render orientation) × late orientation. Interpolate this rotated ray across the triangle before dividing by forward depth. The sampler maps positive Y upward for GLES, downward for Vulkan, then applies the provided subimage rectangle. Clip each color independently when depth is behind the viewer or the tangent lies outside the rendered field. The GPU rotates the output positions for a portrait native window while retaining the same logical rays.
 
 Use an Android 14 raw RGBA/RGBX screencap of a lit Prism room while the headset is resting. The verifier checks expected RGB coverage, exterior leakage and the red fringe, and rejects identical eye images. It allows a narrow mask margin for small rotational deltas. Moving during capture can shift that mask. This test cannot establish physical lens fit, parallax of the virtual objects or tracking latency.
+
+### Queue and eye waits
+
+When the worker binds a rotating Vulkan fence to an eye it records the
+submission number. Before reusing a compositor command slot the worker
+waits for that slot's fence. After a full ring of new submissions the old
+read has therefore completed. Its handle can now refer to an unrelated
+read. Drop that stale association when the client asks for the eye again.
+Keep the fence wait for all more recent reads.
+
+`XR_QUEUE` reports the largest producer mutex delay and the largest
+eye reacquisition duration in each reporting interval, in microseconds.
+The eye duration includes the same-queue fence check. A waiting producer
+gets an opportunity to enter before the worker starts another presentation.
+Use these together with the display and client records. These maxima cannot
+be added to find end-to-end latency.
+
+```sh
+c++ -std=c++17 -Wall -Werror test-retire.cpp -o build/test-retire
+build/test-retire
+```
