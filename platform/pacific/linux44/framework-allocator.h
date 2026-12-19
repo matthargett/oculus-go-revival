@@ -88,12 +88,14 @@ static void start_hal(const char *bin,int uid) {
         int compositor=!strcmp(bin,"/system/bin/surfaceflinger") ||
                        !strcmp(bin,"/vendor/bin/hw/android.hardware.graphics.composer@2.1-service");
 #if TEST_COMPOSER && TEST_ACTIVITIES
+#if TEST_DISPLAY_RTPRIO
         // Let these two services request low FIFO priorities themselves.
         // Do not grant CAP_SYS_NICE or change the kernel RT budget.
         if(compositor && uid==1000) {
             const struct rlimit rt={2,2};
             check(!setrlimit(RLIMIT_RTPRIO,&rt));
         }
+#endif
         if(!strcmp(bin,"/vendor/bin/hw/android.hardware.graphics.composer@2.1-service"))
             composer_idle_time();
 #endif
