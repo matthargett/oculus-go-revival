@@ -20,12 +20,20 @@ events read in consecutive intervals logged as 1,000 ms each.
 | Second | 1,004 / 1,001 / 1,000 | 997 / 996 / 996 |
 
 Both runs averaged about 1,002 gyro and 996 accelerometer events per
-second. Neither reached calibrated tracking. The headset axes, calibration
-sequence, delivery to the apps and in-headset response still need live
-verification. The reader estimates rotation from the gyroscope, with a
-gravity correction at low angular rates. Linear acceleration can disturb
-tilt and yaw will drift. There is no magnetometer correction, prediction
-to scanout, lens correction or timewarp.
+second. The observation runs only establish event rates. The Pacific
+v1.1 BMI055 mount maps chip XYZ into headset right, up and back using
+the signs (+, −, −). The stock Pacific nominal calibration and one Go's
+two factory matrix formats agree on those signs. Earlier stationary
+captures with raw acceleration around (−35, −974, −63) counts corroborate
+the up axis. Verify signs by turning the headset during every bring-up.
+
+The reader uses 2,000 degrees/s at full gyro scale and 1,024 counts/g,
+as in the Pacific BMI055 driver. It applies the row-major rectification
+matrices after subtracting sensor offsets. Only the accelerometer uses the
+factory constant offset, in m/s². The reader measures gyro bias at startup.
+The low-rate gravity correction cannot distinguish sustained acceleration
+from tilt. Temperature changes and lost samples can cause yaw drift.
+This experiment has no absolute heading or optical position reference.
 
 ## Build and host tests
 
@@ -39,6 +47,7 @@ logic. Build the reader separately from the runtime.
 
 ```sh
 ./motion.sh --test
+python3 -B test-unit.py
 ./motion.sh
 USE_IMU=1 ./build.sh
 ./clients.sh
@@ -46,7 +55,8 @@ USE_IMU=1 ./verify.sh
 python3 -B test_result.py
 ```
 
-The host-only `--test` path needs just a C11 compiler. It exercises all
+The nominal host-only `--test` path needs just a C11 compiler. It covers
+automatic calibration, noise rejection and reacquisition. It exercises all
 24 right-handed signed gyro axis mappings, an independently mounted
 accelerometer, bias, pitch and yaw, tilt correction, ambiguous turns,
 backwards timestamps, gaps and invalid packets. Synthetic inputs live
@@ -54,6 +64,31 @@ only in the host test. The other commands build `build/pacific-imu`,
 `pacificxr14-imu.apk` and the usual clients, then check the packages and
 generated tracking paths. Run `./build.sh` and `./verify.sh` without
 `USE_IMU` to build and verify the original fixed viewer.
+
+### Private per-headset build
+
+For this Pacific BMI055 board you can supply the headset's own
+`imu_calibration_v01.json` via an absolute path. Python 3 validates a linear
+profile with a translation-only IMU placement and a compatible mount. A bad
+profile stops the build. The compiler receives only the acceleration offset
+and two rectification matrices, plus an optional thermal curve. Keep the resulting binaries and RAM image
+private, and use them only with the headset that supplied the profile.
+
+```sh
+IMU_PROFILE=/absolute/private/path/imu_calibration_v01.json ./motion.sh
+```
+
+To compensate for temperature, additionally set `IMU_THERMAL` to the
+absolute path to the matching `imu-temp-calibration.json`. The build
+checks that the two profiles have the same serial number and omits it
+from the generated code. The reader smooths the gyro temperature byte,
+interpolates each axis' factory bias curve and subtracts only its change
+since startup. Temperatures outside the table use the closest endpoint.
+
+Record the SHA-256 printed by this build and supply it as
+`--imu-reader-sha256 "$EXPECTED_SHA256"` when staging the guest. Omit
+`IMU_PROFILE` for a portable nominal build with zero factory offset.
+The reader writes no calibration data to the headset.
 
 ## Temporary guest integration
 
@@ -73,7 +108,7 @@ the reader out. No changes to the installed OS or boot partitions are required.
 3. Register a single guest service as UID/GID 1000 with no supplementary
    groups or new privileges. Start it after device enumeration and logging.
    Use `--observe` for the three-second rate test. Use `--calibrate` on
-   a separate run for supervised tracking. Never run concurrent sensor
+   a separate run for stationary startup. Never run concurrent sensor
    owners. SIGTERM requests disarm and register restoration. An abrupt
    reboot can interrupt cleanup.
 4. Follow the [guest installation procedure](README.md#on-the-temporary-guest)
@@ -88,7 +123,41 @@ packages come from trusted builds. Package ownership alone does not verify
 signatures. The reader and fusion module use GPL-2.0-only. The runtime
 uses GPL-3.0-only. The shared packet definition uses MIT.
 
+## Stationary calibration
+
+Set the headset down facing forward before launch. After 150 ms of warmup,
+the reader waits for at least one second of quiet gyro and gravity samples.
+Phase 5 requires valid sensor input and a stable bias estimate. The
+measured vertical initializes tilt. The starting heading defines local
+forward. A fresh 25 ms limit applies independently to both sensors.
+Duplicate or regressing timestamps, gaps longer than 25 ms and kernel
+suspend fences invalidate tracking. After successful calibration, phase 6
+preserves bias and orientation but suppresses the tracked flag until 32
+continuous gyro samples have fresh gravity data. Heading changes during
+the lost interval cannot be recovered.
+
+After startup the reader integrates every sample, including slow turns.
+Only bias estimation uses a filtered window. Each window contains five
+blocks of 200 samples (about one second in total). For each axis, the
+reader averages the three central block means. Comparing all five with
+this estimate distinguishes stable vibration from sustained motion.
+The reader rejects inconsistent sampling, strong motion, abnormal gravity,
+excessive variation between blocks, and a mean residual of at least
+one raw gyro count (about 0.061°/s). The log records the last decision
+and the root-mean-square spread of block means in raw units. Spread and
+residual values refer to the last completed window.
+Each accepted update applies 30% of the observed error. A turn slower than that
+threshold can look like drift. No gyroscope-only method can disambiguate
+a steady heading change from a constant bias. The host test checks a
+0.10°/s yaw turn and a separate 0.03°/s injected stationary error. Compare
+the actual drift across matched stationary runs using the logged
+quaternion, elapsed samples, temperature and number of accepted trims.
+
 ## Supervised calibration
+
+For a separate axis check, a diagnostic guest can launch the reader with
+`--supervised` in place of `--calibrate`. This path learns the axes from
+the guided movements independently of any factory profile.
 
 Watch the guest's `PacificIMU` logs. Hold the headset level facing forward
 for one second. For each prompt, move smoothly through about 25–40 degrees,

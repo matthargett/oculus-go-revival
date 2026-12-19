@@ -65,7 +65,7 @@ boot. Leave the standalone sensor probe off.
 | --- | --- |
 | None | Omit the executable and isolate the sensors. |
 | `--imu-reader "$READER"` | Check chip IDs, log three one-second sample counts under `PacificIMU`, restore the registers and exit. No pose socket. |
-| `--imu-reader "$READER" --imu-calibrate` | Start a single long-lived reader for [supervised calibration](../../../openxr/prism14/MOTION.md#supervised-calibration). Use the `USE_IMU=1` runtime with the same three clients. |
+| `--imu-reader "$READER" --imu-calibrate` | Start a single long-lived reader for [stationary calibration](../../../openxr/prism14/MOTION.md#stationary-calibration). Use the `USE_IMU=1` runtime with the same three clients. |
 
 The builder checks the reader's size and SHA-256 before packaging it.
 For a trusted local reader build, also supply

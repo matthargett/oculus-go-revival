@@ -70,14 +70,24 @@ static int sample(int fd,int gyroInput,Fusion *f) {
     unsigned char b[512];
     ssize_t count=read(fd,b,sizeof(b));
     if(count<0 && (errno==EAGAIN || errno==EINTR))return 1;
-    if(count!=sizeof(struct minisensor_event)+7)return 0;
+    if(count<(ssize_t)sizeof(struct minisensor_event))return 0;
     struct minisensor_event event;
     memcpy(&event,b,sizeof(event));
-    if(event.len!=7 || event.type!=minisensor_event_data || !event.timestamp || event.timestamp>imu_time())return 0;
+    if(!event.timestamp || event.timestamp>imu_time() ||
+       count!=(ssize_t)(sizeof(event)+event.len))return 0;
+    // The 4.4 minisensor driver emits a four-byte fence on each side of
+    // suspend. Invalidate both streams, wait for fresh pairs on resume.
+    if(event.len==4 && (event.type==minisensor_event_pm_suspend_fence ||
+                         event.type==minisensor_event_pm_resume_fence)) {
+        discontinuity(f);
+        return 1;
+    }
+    if(event.len!=7 || event.type!=minisensor_event_data)return 0;
     int16_t v[3];
     memcpy(v,b+sizeof(event),sizeof(v));
     if(gyroInput) {
-        gyro(f,(Vec){v[0],v[1],v[2]},event.timestamp);
+        Vec raw=compensate(f,(Vec){v[0],v[1],v[2]},(int8_t)b[sizeof(event)+6]);
+        gyro(f,raw,event.timestamp);
     } else {
         accel(f,(Vec){v[0]>>4,v[1]>>4,v[2]>>4},event.timestamp);
     }
@@ -88,7 +98,8 @@ static void announce(const Fusion *f) {
         "tilt nose UP 25-40 degrees and hold", "return to LEVEL and hold",
         "turn LEFT 25-40 degrees while level and hold", "return to CENTER and hold",
         "TRACKING active", "tracking reset, face level ahead and hold still for one second"};
-    report("XR_IMU phase=%u resets=%u %s",f->packet.phase,f->packet.resets,msg[f->packet.phase]);
+    report("XR_IMU phase=%u resets=%u %s",f->packet.phase,f->packet.resets,
+           f->calibrated && f->packet.phase==LOST?"waiting for contiguous samples":msg[f->packet.phase]);
     if(f->packet.phase==TRACK) {
         const Basis *g=&f->gyroMap,*a=&f->accelMap;
         report("XR_IMU gyro axes %.0f %.0f %.0f / %.0f %.0f %.0f / %.0f %.0f %.0f bias %.2f %.2f %.2f",
@@ -98,8 +109,9 @@ static void announce(const Fusion *f) {
     }
 }
 int main(int argc,char **argv) {
-    if(getuid()!=1000 || argc!=2 || (strcmp(argv[1],"--observe") && strcmp(argv[1],"--calibrate"))) {
-        report("Expected system UID 1000 and --observe or --calibrate");
+    if(getuid()!=1000 || argc!=2 || (strcmp(argv[1],"--observe") && strcmp(argv[1],"--calibrate")
+                                     && strcmp(argv[1],"--supervised"))) {
+        report("Expected system UID 1000 and --observe, --calibrate or --supervised");
         return 2;
     }
     int observe=!strcmp(argv[1],"--observe");
@@ -124,8 +136,16 @@ int main(int argc,char **argv) {
         }
         fds[i].fd=sensor[i].fd;
     }
-    Fusion f={};
+    Fusion f={.pacific=!strcmp(argv[1],"--calibrate")};
     reset(&f,0);
+#ifdef PACIFIC_CALIBRATION
+    if(f.pacific)report("XR_IMU Pacific BMI055 factory matrices, live gyro bias");
+#ifdef PACIFIC_THERMAL
+    if(f.pacific)report("XR_IMU Pacific BMI055 thermal compensation active");
+#endif
+#else
+    if(f.pacific)report("XR_IMU Pacific BMI055 nominal matrices, live gyro bias");
+#endif
     unsigned counts[2]={};
     uint64_t begin=imu_time(),last=begin;
     int warm=1;
@@ -138,7 +158,7 @@ int main(int argc,char **argv) {
         unsigned old=f.packet.phase;
         for(int i=0;i<2;++i)if(fds[i].revents) {
             if(!(fds[i].revents&POLLIN) || !sample(fds[i].fd,!i,&f)) {
-                report("invalid IRQ or power fence, stopping");
+                report("invalid IRQ, stopping");
                 goto out;
             }
             ++counts[i];
@@ -152,7 +172,16 @@ int main(int argc,char **argv) {
             report("XR_IMU span_ms=%llu gyro=%u accel=%u phase=%u fresh=%d resets=%u",
                    (unsigned long long)((now-last)/1000000),counts[0],counts[1],
                    f.packet.phase,poseFresh(&f.packet,imu_time()),f.packet.resets);
-            if(!counts[0] || !counts[1])goto out;
+            if(!observe && f.calibrated)
+                report("XR_IMU samples=%u quat=%.5f,%.5f,%.5f,%.5f age_us=%lld temp=%.2f trims=%u rejects=%u reason=%s gyro_spread=%.3f accel_spread=%.3f delta_counts=%.3f",
+                       f.packet.samples,f.packet.x,f.packet.y,f.packet.z,f.packet.w,
+                       f.packet.gyroNs?(long long)((imu_time()-f.packet.gyroNs)/1000):-1LL,
+                       f.temperature,f.trims,f.rejects,f.reason?f.reason:"warming",
+                       f.gyroSpread,f.accelSpread,f.deltaCounts);
+            if(!counts[0] || !counts[1]) {
+                if(observe)goto out;
+                if(f.packet.phase!=LOST)discontinuity(&f);
+            }
             if(observe && now-begin>=3000000000ULL)break;
             counts[0]=counts[1]=0;last=now;
         }
