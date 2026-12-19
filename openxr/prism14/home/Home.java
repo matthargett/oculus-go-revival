@@ -19,8 +19,9 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
     private static final String TAG="PrismHome";
     private static final String[] PKG={"org.gorevival.xr14.vulkan","org.gorevival.xr14.gles",
                                      "org.gorevival.xr14.dawn","org.gorevival.cinema14"};
-    private static final String[] LABEL={"Vulkan","OpenGL ES","Dawn","Cinema"};
+    private static final String[] LABEL={"Vulkan","OpenGL ES","Dawn","Cinema","On tracking loss"};
     private static final int[] HUE={0xff86f3df,0xffffb88c,0xffbdb5ff,0xff92cdff};
+    private final Menu menu=new Menu();
     private GLSurfaceView view;
     private volatile int selected, available;
     private volatile String message="";
@@ -32,6 +33,7 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        if(b!=null) menu.restore(b.getBoolean(Menu.EXTRA,false));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         view=new GLSurfaceView(this);
         view.setEGLContextClientVersion(3);
@@ -51,6 +53,10 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
         if(view!=null) view.removeCallbacks(longPress);
         held=0;
     }
+    @Override protected void onSaveInstanceState(Bundle state){
+        state.putBoolean(Menu.EXTRA,menu.fade());
+        super.onSaveInstanceState(state);
+    }
     @Override protected void onPause() {
         cancelHold();
         view.onPause();
@@ -61,17 +67,24 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
         int mask=0;
         for(int i=0;i<4;i++) if(intent(i)!=null) mask|=1<<i;
         available=mask;
-        if(mask!=0 && (mask&(1<<selected))==0) selected=Integer.numberOfTrailingZeros(mask);
+        selected=Menu.initial(selected,mask);
         message="";
         view.onResume();
         view.requestRender();
     }
     private Intent intent(int i){return getPackageManager().getLaunchIntentForPackage(PKG[i]);}
     private void launch(){
+        if(menu.activate(selected)){
+            Log.i(TAG,"Fade on loss="+menu.fade());
+            message="";
+            view.requestRender();
+            return;
+        }
         Intent target=intent(selected);
         if(target!=null){
             try{
-                Log.i(TAG,"Opening "+PKG[selected]);
+                if(Menu.isPrism(selected)) target.putExtra(Menu.EXTRA,menu.fade());
+                Log.i(TAG,"Opening "+PKG[selected]+" fade="+(Menu.isPrism(selected)&&menu.fade()));
                 startActivity(target);
                 return;
             } catch(RuntimeException e){Log.w(TAG,"Cannot open activity",e);}
@@ -101,7 +114,8 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
             case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN:
                 if(down && e.getRepeatCount()==0) move(
-                        k==KeyEvent.KEYCODE_DPAD_LEFT || k==KeyEvent.KEYCODE_DPAD_RIGHT ? Menu.COLUMN:Menu.ROW);
+                        k==KeyEvent.KEYCODE_DPAD_LEFT || k==KeyEvent.KEYCODE_DPAD_RIGHT ? Menu.COLUMN:
+                        k==KeyEvent.KEYCODE_DPAD_UP ? Menu.UP:Menu.DOWN);
                 return true;
             case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_BUTTON_A:
                 if(down && e.getRepeatCount()==0) launch();
@@ -153,13 +167,12 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
         p.setStrokeWidth(2);p.setColor(0x242f889c);
         for(int i=-15;i<=15;i++) c.drawLine(640+i*51,846,640+i*220,1440,p);
         for(int i=0;i<13;i++) c.drawLine(0,846+i*i*5,1280,846+i*i*5,p);
-        text(c,p,"Prism",224,478,75,0xfff5f9ff,true);
-        p.setColor(0xff193e47);c.drawRoundRect(new RectF(784,414,1055,480),32,32,p);
-        p.setColor(0xff86f3df);c.drawCircle(819,447,8,p);
-        text(c,p,"Travel · 3DoF",842,458,30,0xffa4f4e2,true);
-        text(c,p,"On tracking loss · Hold view",228,535,31,0xffafc6d9,false);
+        text(c,p,"Prism",224,429,75,0xfff5f9ff,true);
+        p.setColor(0xff193e47);c.drawRoundRect(new RectF(784,365,1055,431),32,32,p);
+        p.setColor(0xff86f3df);c.drawCircle(819,398,8,p);
+        text(c,p,"Travel · 3DoF",842,409,30,0xffa4f4e2,true);
         for(int i=0;i<4;i++){
-            int x=225+(i%2)*424,y=579+(i/2)*168;
+            int x=225+(i%2)*424,y=470+(i/2)*168;
             boolean ok=(present&(1<<i))!=0,on=ok && active==i;
             int ink=on?0xff0b2530:ok?0xffeef8fd:0xff8394a9;
             RectF tile=new RectF(x,y,x+405,y+148);
@@ -171,11 +184,20 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
             text(c,p,!ok?"Not installed":on?"Open  ›":i==3?"Media player":"Prism demo",
                  x+118,y+109,27,on?0xff1b4956:0xffa2b4cc,false);
         }
+        boolean editing=active==Menu.LOSS;
+        int ink=editing?0xff0b2530:0xffeef8fd;
+        p.setColor(editing?0xff86f3df:0xff17263c);
+        c.drawRoundRect(new RectF(225,806,1054,910),26,26,p);
+        text(c,p,LABEL[Menu.LOSS],262,870,34,ink,true);
+        p.setTextAlign(Paint.Align.RIGHT);
+        text(c,p,menu.fade()?"Fade to black  ⇄":"Hold view  ⇄",1014,870,34,
+             editing?ink:0xff86f3df,true);
         String status=message;
         p.setTextAlign(Paint.Align.CENTER);
-        text(c,p,status.isEmpty()?"Volume ± to move   ·   Hold to open":status,640,986,34,
+        String action=editing?"change":"open";
+        text(c,p,status.isEmpty()?"Volume ± to move   ·   Hold to "+action:status,640,976,34,
              status.isEmpty()?0xffe1ebf6:0xffffb88c,false);
-        text(c,p,"D-pad to select   ·   Cross to open",640,1041,28,0xffa4b6c8,false);
+        text(c,p,"D-pad to select   ·   Cross to "+action,640,1031,28,0xffa4b6c8,false);
         return b;
     }
 
