@@ -52,13 +52,26 @@ inline Report compare(const uint32_t *data,bool portrait,bool bottomUp,bool bgra
     return r;
 }
 #ifdef LOG
+#ifdef PACIFIC_WARP_AUDIT
+static inline void checkWarp(const uint32_t*,int,int,bool,bool,const float*);
+#endif
 inline void log(const uint32_t *data,int w,int h,bool gl,bool bgra) {
+#ifdef PACIFIC_WARP_AUDIT
+    auto l=warp::rotation(0),r=warp::rotation(1);
+    const float xyzw[]={l.x,l.y,l.z,l.w,r.x,r.y,r.z,r.w};
+    if(warp::gain()!=1) {ERR("XR_WARP_RGB non-unit gain");return;}
+    checkWarp(data,w,h,gl,bgra,xyzw);
+#else
     auto r=compare(data,w<h,gl,bgra);
     auto &a=r.eye[0],&b=r.eye[1];
     LOG("XR_RGB %s %s window=%dx%d eyes=1280x1440x2 released=%08x/%08x presentedBuffer=%08x/%08x mismatch=%u/%u total=%d",
         gl?"GLES":"Vulkan",r.pass()?"PASS":"FAIL",w,h,a.source,b.source,a.hash,b.hash,a.mismatches,b.mismatches,2*N);
     LOG("XR_RGB lit=%u/%u distinct=%u ownMAE=%.6f/%.6f swappedMAE=%.6f/%.6f",
         a.lit,b.lit,r.distinct,a.error/(3.*N),b.error/(3.*N),a.swappedError/(3.*N),b.swappedError/(3.*N));
+#endif
 }
 #endif
 } // namespace audit
+#ifdef PACIFIC_WARP_AUDIT
+#include "audit-warp.h"
+#endif

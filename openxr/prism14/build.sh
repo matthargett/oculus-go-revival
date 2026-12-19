@@ -24,6 +24,12 @@ case ${XR_PERF:-0} in
 esac
 files=("${prefix}adapter.cpp" "${prefix}display.cpp")
 if [[ $PACIFIC_WARP = 1 ]]; then files+=(-DPACIFIC_WARP); fi
+case ${PACIFIC_WARP_AUDIT:-0} in
+    0) ;;
+    1) [[ $PACIFIC_WARP = 1 ]] || exit 2
+       files+=(-DPACIFIC_WARP_AUDIT) ;;
+    *) exit 2 ;;
+esac
 variant=check
 manifest=AndroidManifest.xml
 if [[ $USE_IMU = 1 ]]; then
