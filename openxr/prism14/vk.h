@@ -29,18 +29,25 @@ struct HxSessionGfx {
     GLuint program;
     int uv,turn,tex;
 };
+// Only the eye swapchains change. Keep the presentation frames and
+// the Android WSI image pool independent of this setting.
+#ifdef PACIFIC_DOUBLE_BUFFER
+constexpr int EyeBuffers=2;
+#else
+constexpr int EyeBuffers=3;
+#endif
 struct HxSwapchainGfx {
     int width,height;
-    GLuint textures[3];
+    GLuint textures[EyeBuffers];
 #ifdef PACIFIC_WARP
-    GLsync consumed[3];
+    GLsync consumed[EyeBuffers];
 #endif
-    VkImage images[3];
-    VkDeviceMemory memory[3];
-    VkImageView views[3];
-    VkFence owner[3];
+    VkImage images[EyeBuffers];
+    VkDeviceMemory memory[EyeBuffers];
+    VkImageView views[EyeBuffers];
+    VkFence owner[EyeBuffers];
 #ifdef PACIFIC_WARP
-    uint64_t serial[3];
+    uint64_t serial[EyeBuffers];
 #endif
 };
 #ifdef GFX_VK
