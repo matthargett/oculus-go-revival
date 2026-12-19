@@ -205,6 +205,7 @@ class Lineage:
                                 f"-DTEST_IMU_READER={int(bool(self.reader))}",
                                 f"-DTEST_IMU_CALIBRATE={int(self.args.imu_calibrate)}",
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
+                                f"-DTEST_PACIFIC_CPU={int(self.args.interactive_cpu)}",
                                 f"-DTEST_ACTIVITIES={int(self.args.activities)}",
                                 f"-DTEST_SOFTWARE_KEYMINT={int(bool(self.args.software_keymint))}",
                                 f"-DTEST_SOFTWARE_AUDIO={int(self.args.software_audio)}",
@@ -337,6 +338,7 @@ if __name__ == "__main__":
     cli.add_argument("--trim-loop-cache", action="store_true", help="release clean pages of the sealed outer system volume before the first probe")
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
+    cli.add_argument("--interactive-cpu", action="store_true", help="use interactive scaling with reduced CPU ceilings")
     cli.add_argument("--compact-activities", action="store_true", help="require repack-activities.sh output")
     cli.add_argument("--activities", action="store_true", help="use the offline metadata volume and disable phone-only settings")
     cli.add_argument("--software-keymint", type=Path, metavar="REGISTRAR",
@@ -345,6 +347,7 @@ if __name__ == "__main__":
     require(not args.trim_loop_cache or args.activities, "--trim-loop-cache requires --activities")
     require(not args.stereo or args.composer, "stereo proof requires composer")
     require(not args.software_media or args.software_audio, "software media requires --software-audio")
+    require(not args.interactive_cpu or args.activities, "--interactive-cpu requires --activities")
     require(not args.compact_activities or args.activities, "--compact-activities requires --activities")
     require(not args.software_keymint or args.activities, "software KeyMint requires --activities")
     require(args.hold <= 180 or args.activities, "longer deadlines are reserved for the activity test")

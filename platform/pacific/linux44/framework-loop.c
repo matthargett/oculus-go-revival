@@ -52,6 +52,40 @@ static int open_cache(int image) {
 #endif
 #define logmsg(...) dprintf(logfd, "<4>pacific-fw: " __VA_ARGS__)
 #define check(x) do { if (!(x)) {int e=errno;logmsg("failed %s line=%d errno=%d\n",__FILE_NAME__,__LINE__,e);exit(1);} } while (0)
+#if TEST_ACTIVITIES && TEST_PACIFIC_CPU
+// RAM activity guest only. Honor any lower ceilings already set by the
+// kernel. Use per-policy interactive tunables where this kernel exports them.
+static int policy(int cpu,const char *key,const char *value) {
+    char path[160];
+    snprintf(path,sizeof(path),"/sys/devices/system/cpu/cpu%d/cpufreq/%s",cpu,key);
+    int fd=open(path,O_RDWR|O_CLOEXEC|O_NOFOLLOW);
+    if(fd<0)return -1;
+    int result=-1;
+    if(!strcmp(key,"scaling_max_freq")) {
+        char before[32]={0};
+        if(read(fd,before,sizeof(before)-1)<=0)goto done;
+        if(atoi(before)<=atoi(value)){result=0;goto done;}
+        if(lseek(fd,0,SEEK_SET)!=0)goto done;
+    }
+    result=write(fd,value,strlen(value))==(ssize_t)strlen(value)?0:-1;
+done:
+    close(fd);
+    return result;
+}
+static void interactive(void) {
+    for(int cpu=0;cpu<=2;cpu+=2) {
+        int cap=policy(cpu,"scaling_max_freq",cpu?"1824000":"1593600");
+        int mode=policy(cpu,"scaling_governor","interactive");
+        int tune=-1;
+        if(!mode) {
+            tune=policy(cpu,"interactive/hispeed_freq",cpu?"1248000":"960000");
+            tune|=policy(cpu,"interactive/go_hispeed_load","90");
+            tune|=policy(cpu,"interactive/target_loads",cpu?"85 1500000:90 1800000:70 2100000:95":"80");
+        }
+        logmsg("cpu%d cap=%d interactive=%d tune=%d\n",cpu,cap,mode,tune);
+    }
+}
+#endif
 static void digest(int fd,size_t size,const char *expected) {
     void *library=dlopen("libcrypto.so",RTLD_NOW|RTLD_LOCAL);
     check(library);
@@ -326,6 +360,9 @@ int main(int argc,char **argv) {
     if (argc!=1) return 2;
     logfd=open("/dev/kmsg",O_WRONLY|O_CLOEXEC);
     if (getuid() || logfd<0) return 1;
+#if TEST_ACTIVITIES && TEST_PACIFIC_CPU
+    interactive();
+#endif
     logmsg("waiting for image\n");
 #if TEST_ZYGOTE
     // Keep all mount changes private to the framework and its children.
