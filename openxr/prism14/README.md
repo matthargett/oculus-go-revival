@@ -19,8 +19,8 @@ It needs neither Play Services nor VrApi. It does not boot the OS.
 * By default clients use 1280 x 1440 per eye in quality(), including the
   multilayer scene, lighting and resolve. An [opt-in scaling experiment](scaling/README.md)
   reduces scene and lighting resolution while keeping the same eye output.
-  Both modes disable foveation. The renderer and shader source
-  files come unchanged from openxr/scene. The builds add a public window
+  Both modes disable foveation. The renderer and shaders come from
+  openxr/scene. Only the optional shadow rejection test changes shaders. The builds add a public window
   getter on a NativeActivity subclass and package visibility declarations.
   The Vulkan client links system libvulkan. The shared runtime and loader
   run in each app process. Separate triple-buffered left/right eye images
