@@ -8,16 +8,16 @@ cpu=/sys/devices/system/cpu
 sample() {
     v=na
     if [ -r "$2" ]; then IFS= read -r v <"$2" || :; fi
-    printf ' %s=[%s]' "$1" "$v"
+    toybox printf ' %s=[%s]' "$1" "$v"
 }
-printf 'XR_HW_CONFIG'
+toybox printf 'XR_HW_CONFIG'
 sample clocks "$gpu/gpu_available_frequencies"
 sample max "$gpu/max_gpuclk"
 sample online "$cpu/online"
-printf '\n'
+toybox printf '\n'
 i=0
 while [ "$i" -lt 9 ]; do
-    printf 'XR_HW'
+    toybox printf 'XR_HW'
     sample up /proc/uptime
     sample mdss "$fb/measured_fps"
     sample panel "$fb/dynamic_fps"
@@ -27,7 +27,7 @@ while [ "$i" -lt 9 ]; do
     sample khz0 "$cpu/cpu0/cpufreq/scaling_cur_freq"
     sample khz2 "$cpu/cpu2/cpufreq/scaling_cur_freq"
     sample ticks /proc/stat
-    printf '\n'
+    toybox printf '\n'
     i=$((i+1))
     if [ "$i" -lt 9 ]; then toybox sleep 1 || exit 1; fi
 done
