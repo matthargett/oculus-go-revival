@@ -59,6 +59,9 @@ void stop();
 bool images(HxSwapchainGfx*,XrSwapchainUsageFlags);
 void destroyImages(HxSwapchainGfx*);
 bool acquire(HxSwapchainGfx*,uint32_t);
+#ifdef PACIFIC_WARP
+bool dequeue(ANativeWindow*);
+#endif
 bool compose(ANativeWindow*,const HxComposeView*);
 }
 #endif
