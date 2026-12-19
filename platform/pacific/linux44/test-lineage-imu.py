@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline opt-in checks against the two built Pacific device trees."""
 import argparse
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -10,8 +11,9 @@ from lineage_lab import Lineage
 from probe import isolated
 
 
-def guest(reader=None, calibrate=False, zygote=True):
+def guest(reader=None, calibrate=False, zygote=True, digest=None):
     return Lineage(SimpleNamespace(kgsl=True, imu_reader=reader,
+                                   imu_reader_sha256=digest,
                                    imu_calibrate=calibrate, zygote=zygote))
 
 
@@ -30,6 +32,10 @@ def verify(out, reader):
     calibrate = guest(reader, True)
     rejected("--imu-calibrate requires --imu-reader", calibrate=True)
     rejected("--imu-reader requires --zygote", reader, zygote=False)
+    rejected("--imu-reader-sha256 requires --imu-reader", digest="a"*64)
+    for bad in ("", "b"*63, "z"*64, "b"*65, "a"*64+"\n"):
+        rejected("64 hexadecimal digits", reader, digest=bad)
+    rejected("digest", reader, digest="0"*64)
     with TemporaryDirectory() as folder:
         copy = Path(folder) / "reader"
         blob = reader.read_bytes()
@@ -39,6 +45,17 @@ def verify(out, reader):
         rejected("expected the ARM64", copy)
         copy.write_bytes(blob[:-1] + bytes([blob[-1] ^ 1]))
         rejected("digest", copy)
+        variant = blob + b"test"
+        copy.write_bytes(variant)
+        rejected("expected the ARM64", copy)
+        digest = sha256(variant).hexdigest()
+        local = guest(copy, True, digest=digest.upper())
+        copy.write_bytes(variant + b"mutation")
+        rejected("digest", copy, digest=digest)
+        require(local.reader == variant, "local reader changed after verification")
+        for bad in (b"z"*len(blob), blob[:18]+b"\x3e\x00"+blob[20:], blob+b"\x00"*1048576):
+            copy.write_bytes(bad)
+            rejected("expected the ARM64", copy, digest=sha256(bad).hexdigest())
         require(pinned.reader == blob, "reader changed after verification")
 
     sensors = {"/soc/spi@7579000/bmi055-gyro@2", "/soc/spi@7579000/bmi055-accel@1"}
