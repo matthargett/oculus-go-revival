@@ -8,6 +8,9 @@ Google's [Android XR OpenXR documentation](https://developer.android.com/develop
 describes an app-facing target. The Pacific runtime must supply its own
 hardware integration and report only implemented features.
 
+See [the queue and memory measurements](../../docs/pacific-queue.md)
+for a comparison of the current RAM guest with stock Android 7.1.1.
+
 The [RAM guest tests](../../docs/pacific-lab.md#app-and-media-services-in-a-ram-guest)
 now combine the Android framework, system graphics, memory management
 and software media stack. The guest unlocks a new user, starts Lineage

@@ -938,6 +938,12 @@ run. No submission failure was induced.
 Boots 159 through 162 used temporary RAM images. Both boot partitions
 matched the pre-trial hashes after each return to Android 7.1.1 on slot B.
 
+#### Queue latency and memory on Android 14
+
+[Follow-up RAM boots](pacific-queue.md) measured the app, timewarp worker
+and focused surface separately. They also compared the warped stereo
+image with Android 7 and measured app memory headroom on both systems.
+
 #### Updating the same stereo layer
 
 Once the permission service was available, the shell UID repeated the

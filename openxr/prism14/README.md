@@ -27,8 +27,9 @@ below describes the default build.
   openxr/scene. Only the optional shadow rejection test changes shaders. The builds add a public window
   getter on a NativeActivity subclass and package visibility declarations.
   The Vulkan client links system libvulkan. The shared runtime and loader
-  run in each app process. Separate triple-buffered left/right eye images
-  are rendered and composed into the live window.
+  run in each app process. Each eye has a separate swapchain.
+  Use three images by default or two with `PACIFIC_EYE_BUFFERS=2`.
+  See [window timing and memory cost](../../docs/pacific-queue.md).
 * Each API 34 demo uses a single fullscreen Activity with
   [noHistory](https://developer.android.com/guide/topics/manifest/activity-element#nohist).
   When another fullscreen app takes over, Android finishes the previous
