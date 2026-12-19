@@ -121,9 +121,9 @@ bool images(XrSwapchain eyes[2]) {
         for (auto &im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
         uint32_t n;
         XR(xrEnumerateSwapchainImages(eyes[i],count,&n,reinterpret_cast<XrSwapchainImageBaseHeader*>(set)));
-        if (n!=count) return false;
-        glGenFramebuffers(count,gl.output[i]);
-        for (int j=0;j<count;++j) {
+        if (n<2 || n>count) return false;
+        glGenFramebuffers(n,gl.output[i]);
+        for (uint32_t j=0;j<n;++j) {
             glBindFramebuffer(GL_FRAMEBUFFER,gl.output[i][j]);
             glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,set[j].image,0);
             if (!complete()) return false;

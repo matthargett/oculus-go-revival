@@ -303,8 +303,8 @@ bool images(XrSwapchain eyes[2]) {
         for (auto &im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR;
         uint32_t n;
         XR(xrEnumerateSwapchainImages(eyes[i],count,&n,reinterpret_cast<XrSwapchainImageBaseHeader*>(set)));
-        if (n!=count) return false;
-        for (int j=0;j<count;++j) if (!target(vk.eyes[i][j],set[j].image,false)) return false;
+        if (n<2 || n>count) return false;
+        for (uint32_t j=0;j<n;++j) if (!target(vk.eyes[i][j],set[j].image,false)) return false;
     }
     return true;
 }
