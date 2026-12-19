@@ -196,6 +196,7 @@ class Lineage:
                     size, digest = activity_volume(self.args.compact_activities)
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
+                                f"-DTEST_TRIM_LOOP_CACHE={int(self.args.trim_loop_cache)}",
                                 f"-DTEST_STEREO={int(bool(self.args.stereo))}",
                                 f"-DTEST_SERVICES={int(self.args.framework=='services')}",
                                 f"-DTEST_HEALTH={int(self.args.health)}",
@@ -328,6 +329,7 @@ if __name__ == "__main__":
     cli.add_argument("--imu-calibrate", action="store_true",
                      help="keep the reader running for stationary calibration and Prism orientation")
     cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
+    cli.add_argument("--trim-loop-cache", action="store_true", help="release clean pages of the sealed outer system volume before the first probe")
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
     cli.add_argument("--compact-activities", action="store_true", help="require repack-activities.sh output")
@@ -335,6 +337,7 @@ if __name__ == "__main__":
     cli.add_argument("--software-keymint", type=Path, metavar="REGISTRAR",
                      help="register the donor's software-only KeyMint in the RAM guest")
     args = cli.parse_args()
+    require(not args.trim_loop_cache or args.activities, "--trim-loop-cache requires --activities")
     require(not args.stereo or args.composer, "stereo proof requires composer")
     require(not args.software_media or args.software_audio, "software media requires --software-audio")
     require(not args.compact_activities or args.activities, "--compact-activities requires --activities")
