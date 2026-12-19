@@ -15,7 +15,8 @@ static int fd=-1;
 static int64_t retry,queried,lastDisplayTime;
 static PosePacket packet;
 static XrQuaternionf last={0,0,0,1};
-static bool active;
+static bool active,pending;
+static int64_t requestNs;
 static uint32_t seq;
 static thread_local bool measured;
 
@@ -35,10 +36,26 @@ inline int openSocket() {
 }
 inline bool request() {
     if(fd==-1 && (fd=openSocket())==-1)return false;
-    pollfd p={fd,POLLIN,0};
-    return send(fd,"P",1,MSG_DONTWAIT|MSG_NOSIGNAL)==1 && poll(&p,1,3)>0 &&
-        (p.revents&POLLIN) && recv(fd,&packet,sizeof(packet),MSG_DONTWAIT|MSG_TRUNC)==sizeof(packet) &&
-        packet.magic==POSE_MAGIC;
+    // Keep exactly one outstanding request. A missed scheduling slice
+    // should not force a 200 ms reconnect or discard a still-fresh sample.
+    for(int attempt=0;attempt<2;++attempt) {
+        if(!pending) {
+            requestNs=hxp::nowNs();
+            if(send(fd,"P",1,MSG_DONTWAIT|MSG_NOSIGNAL)!=1)return false;
+            pending=true;
+        }
+        pollfd p={fd,POLLIN,0};
+        int ready=poll(&p,1,1);
+        if(!ready)return hxp::nowNs()-requestNs<POSE_MAX_AGE*2;
+        PosePacket next{};
+        if(ready<0 || !(p.revents&POLLIN) ||
+           recv(fd,&next,sizeof(next),MSG_DONTWAIT|MSG_TRUNC)!=sizeof(next) ||
+           next.magic!=POSE_MAGIC)return false;
+        pending=false;
+        packet=next;
+        if(hxp::nowNs()-requestNs<3000000)break;
+    }
+    return true;
 }
 inline void sample(int64_t displayTime,XrQuaternionf *q) {
     pthread_mutex_lock(&mutex);
@@ -48,7 +65,7 @@ inline void sample(int64_t displayTime,XrQuaternionf *q) {
         lastDisplayTime=displayTime;
         if(!request()) {
             if(fd!=-1)close(fd);
-            fd=-1;
+            fd=-1;pending=false;
             packet={};
             retry=now+200000000;
         }
@@ -70,7 +87,7 @@ inline void sample(int64_t displayTime,XrQuaternionf *q) {
 inline void stop() {
     pthread_mutex_lock(&mutex);
     if(fd!=-1)close(fd);
-    fd=-1;retry=queried=lastDisplayTime=0;seq=0;packet={};
+    fd=-1;pending=false;requestNs=0;retry=queried=lastDisplayTime=0;seq=0;packet={};
     last={0,0,0,1};active=measured=false;
     pthread_mutex_unlock(&mutex);
 }
