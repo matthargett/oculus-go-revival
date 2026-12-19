@@ -25,16 +25,7 @@ case ${XR_GPU:-0} in
     1) python3 -B ../timing/clients.py; prefix=profile/ ;;
     *) echo 'XR_GPU must be 0 or 1' >&2; exit 2 ;;
 esac
-python3 -B - <<'PY'
-from pathlib import Path
-p=Path('prism.cpp')
-s=p.read_text()
-start=s.index('        char w[PROP_VALUE_MAX]')
-end=s.index('        Quality q;',start)
-s=s[:start]+'        const char *w="1280",*h="1440",*ffr="0",*c="0";\n'+s[end:]
-s=s.replace('if (!quality(q,w,h,ffr,c))', 'if (!quality(q,w,h,ffr,c) || q.width!=1280 || q.inner!=1280 || q.height!=1440 || q.innerHeight!=1440 || q.center!=1.f)')
-p.write_text(s)
-PY
+python3 -B ../scaling/client.py
 "$cc" -O2 -mcpu=kryo -fPIC -c "$glue/android_native_app_glue.c" -o glue.o
 python3 -B shaders.py "$SHADER_TOOLS"
 python3 -B -c 'import pathlib as p;p.Path("shader.h").write_text("constexpr const char prismShader[]=R\"wgsl(" +p.Path("prism.wgsl").read_text()+ ")wgsl\";\n")'

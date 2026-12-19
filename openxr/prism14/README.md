@@ -16,9 +16,10 @@ It needs neither Play Services nor VrApi. It does not boot the OS.
   sensor input, motion controllers, lens correction, and timewarp.
   The [optional BMI055 experiment](MOTION.md) adds a separate build for
   supervised head orientation. The default build needs no sensor service.
-* All clients select 1280 x 1440 per eye in quality(), including the
-  multilayer scene, lighting and resolve. The diagnostic explicitly rejects
-  reduced dimensions and sets foveation off. The renderer and shader source
+* By default clients use 1280 x 1440 per eye in quality(), including the
+  multilayer scene, lighting and resolve. An [opt-in scaling experiment](scaling/README.md)
+  reduces scene and lighting resolution while keeping the same eye output.
+  Both modes disable foveation. The renderer and shader source
   files come unchanged from openxr/scene. The builds add a public window
   getter on a NativeActivity subclass and package visibility declarations.
   The Vulkan client links system libvulkan. The shared runtime and loader
@@ -110,7 +111,7 @@ corrupted or mixed-session evidence.
 
 ## Interpreting the logs
 
-Prism should log eye=1280x1440 source=1280x1440 and FFR=0. The runtime
+Default clients log eye=1280x1440 source=1280x1440 and FFR=0. The runtime
 checks its first projection frame. XR_RGB compares all 3,686,400 pixels of
 the two released XR images with the composed Android window buffer, accounting
 for portrait rotation, GL row order and Vulkan BGRA. Each eye must be over
