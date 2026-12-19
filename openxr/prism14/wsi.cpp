@@ -50,6 +50,10 @@ struct Screen {
     VkSwapchainKHR chain;
     VkExtent2D size;
     bool readback,bgra;
+#ifdef PACIFIC_WARP
+    bool available;
+    uint32_t next;
+#endif
     VkRenderPass pass;
     VkPipeline pipeline;
     VkShaderModule vs,fs;
@@ -235,6 +239,16 @@ bool attach(ANativeWindow *w) {
     ci.compositeAlpha=(caps.supportedCompositeAlpha&VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)?
         VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR:VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
     ci.presentMode=VK_PRESENT_MODE_FIFO_KHR; ci.clipped=VK_TRUE;
+#ifdef PACIFIC_WARP
+    // A late frame supersedes a pending warp. Fall back to FIFO on drivers
+    // that do not expose Android's asynchronous queue mode.
+    uint32_t modes=16;
+    VkPresentModeKHR list[16];
+    if(vkGetPhysicalDeviceSurfacePresentModesKHR(go_vk::physical,s.surface,&modes,list)==VK_SUCCESS)
+        for(uint32_t i=0;i<modes;++i)
+            if(list[i]==VK_PRESENT_MODE_MAILBOX_KHR)ci.presentMode=list[i];
+    LOG("XR_WSI mode=%s min=%u",ci.presentMode==VK_PRESENT_MODE_MAILBOX_KHR?"mailbox":"fifo",caps.minImageCount);
+#endif
     CHECK(vkCreateSwapchainKHR(d.vk,&ci,nullptr,&s.chain));
     if(!pipeline(chosen.format))return false;
     n=MaxImages;
@@ -379,19 +393,43 @@ bool acquire(HxSwapchainGfx *sc,uint32_t i) {
     sc->owner[i]=VK_NULL_HANDLE;
     return true;
 }
+#ifdef PACIFIC_WARP
+// Called only by the presentation worker. Do not touch the application
+// queue, a submitted descriptor set, or a producer's eye-image state here.
+bool dequeue(ANativeWindow *w) {
+    auto &s=screen;
+    if(s.available)return true;
+    if(!s.chain && !attach(w))return false;
+    auto &f=d.frames[d.cursor%3];
+    CHECK(vkWaitForFences(d.vk,1,&f.fence,VK_TRUE,TimeoutNs));
+    VkResult r=vkAcquireNextImageKHR(d.vk,s.chain,TimeoutNs,f.available,VK_NULL_HANDLE,&s.next);
+    if(r==VK_ERROR_OUT_OF_DATE_KHR)return true; // rebuild while holding the queue
+    if(r!=VK_SUCCESS && r!=VK_SUBOPTIMAL_KHR){ERR("XR dequeue %d",r);return false;}
+    s.available=true;
+    return true;
+}
+#endif
 bool compose(ANativeWindow *w,const HxComposeView *v) {
     auto &s=screen;
     auto &f=d.frames[d.cursor%3];
     if(!s.chain && !attach(w))return false;
     if(!begin(f))return false;
     uint32_t index=0;
-    VkResult a=vkAcquireNextImageKHR(d.vk,s.chain,TimeoutNs,f.available,VK_NULL_HANDLE,&index);
-    if(a==VK_ERROR_OUT_OF_DATE_KHR) {
-        detach();
-        if(!attach(w))return false;
-        a=vkAcquireNextImageKHR(d.vk,s.chain,TimeoutNs,f.available,VK_NULL_HANDLE,&index);
+#ifdef PACIFIC_WARP
+    if(s.available) {
+        index=s.next;
+        s.available=false;
+    } else
+#endif
+    {
+        VkResult a=vkAcquireNextImageKHR(d.vk,s.chain,TimeoutNs,f.available,VK_NULL_HANDLE,&index);
+        if(a==VK_ERROR_OUT_OF_DATE_KHR) {
+            detach();
+            if(!attach(w))return false;
+            a=vkAcquireNextImageKHR(d.vk,s.chain,TimeoutNs,f.available,VK_NULL_HANDLE,&index);
+        }
+        if(a!=VK_SUCCESS && a!=VK_SUBOPTIMAL_KHR){ERR("vkAcquireNextImageKHR %d",a);return false;}
     }
-    if(a!=VK_SUCCESS && a!=VK_SUBOPTIMAL_KHR){ERR("vkAcquireNextImageKHR %d",a);return false;}
     auto &target=s.images[index];
     auto cmd=f.cmd;
     VkImage eye[2]{};

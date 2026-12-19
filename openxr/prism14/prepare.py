@@ -38,12 +38,18 @@ if os.environ.get('PACIFIC_WARP')=='1':
         '    return {-h, h, v, -v};','    return {-v, v, v, -v};')
     s=s.replace('if (s->state != XR_SESSION_STATE_STOPPING) return XR_ERROR_SESSION_NOT_STOPPING;',
                 'if (s->state != XR_SESSION_STATE_STOPPING) return XR_ERROR_SESSION_NOT_STOPPING;\n    warp::stop();')
-    s=s.replace('int64_t period = periodNs(s->instance);','int64_t period = 27777778;')
+    # An optional headroom test at a fixed, slightly faster submission
+    # cadence. The warp worker always follows the requested display rate.
+    hz=int(os.environ.get('PACIFIC_APP_HZ','36'))
+    if not 36 <= hz <= 45:
+        raise SystemExit('PACIFIC_APP_HZ must be 36..45')
+    period=f'int64_t period = {round(1e9/hz)};'
+    s=s.replace('int64_t period = periodNs(s->instance);',period)
     s=s.replace('    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period - 1000000);',
                 '    if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period);')
     s=s.replace('s->lastWaitNs = now;', 's->lastWaitNs = s->lastWaitNs && now-s->lastWaitNs<period*2 ? s->lastWaitNs + period : now;')
     s=s.replace('XrTime predicted = now + 2 * period;', 'XrTime predicted = now + period + periodNs(s->instance);')
-    if s.count('warp::stop();')!=1 or 'return {-v, v, v, -v};' not in s or 'int64_t period = 27777778;' not in s:
+    if s.count('warp::stop();')!=1 or 'return {-v, v, v, -v};' not in s or s.count(period)!=1:
         raise SystemExit('unexpected HyperXR warp paths')
 save(p,s)
 s=(root/'adapter.cpp').read_text().replace('#include "../subrect.h"','#include "bounds.h"')
