@@ -21,6 +21,24 @@ class Prepare(TestCase):
         with self.assertRaises(ValueError):
             prepare(src, '0')
 
+    def test_pre_encode(self):
+        src = (Path(__file__).resolve().parents[2] / 'scene' / 'prism.cpp').read_text()
+        for mode in ('1', 'verify'):
+            baseline = prepare(src, mode)
+            self.assertEqual(prepare(src, mode, '0'), baseline)
+            self.assertNotIn('encodeFrame(', baseline)
+            early = prepare(src, mode, '1')
+            self.assertEqual(early.count('encodeFrame('), 1)
+            self.assertEqual(early.count('xrEndFrame('), 2)
+            self.assertNotIn('draw(f,pair.index)', early)
+            markers = ['EyePair pair(eyes);', 'auto commands=encodeFrame();',
+                       'if (!commands) return false;', 'if (!pair.next()) return false;',
+                       '!drawEncoded(f,pair.index,std::move(commands)) || !pair.release()']
+            positions = [early.index(m) for m in markers]
+            self.assertEqual(positions, sorted(positions))
+            with self.assertRaises(ValueError):
+                prepare(src, mode, '2')
+
 
 if __name__ == '__main__':
     main()

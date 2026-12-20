@@ -46,6 +46,26 @@ That binary omits the diagnostic copy and readback. The default setting
 `0` keeps the existing GLES implementation. Each build replaces the
 same output APK.
 
+## Optional early command encoding
+
+Set `PACIFIC_DAWN_ENCODE=1` alongside `PACIFIC_DAWN_VULKAN=verify` and
+check for `DVK pre-encode enabled` and both eye checks. Compare timing
+with `PACIFIC_DAWN_VULKAN=1` and `PACIFIC_DAWN_ENCODE` set to 0 (default)
+and 1, holding shader settings fixed. This moves CPU work outside the
+queue reservation. It leaves the six draws and their targets unchanged.
+
+At the pinned Dawn revision, [Finish](https://github.com/google/dawn/blob/8160642ae8abc4f428f909e7d8aecfda7bd05dcb/src/dawn/native/CommandEncoder.cpp#L2415-L2451)
+retains the [CPU command stream](https://github.com/google/dawn/blob/8160642ae8abc4f428f909e7d8aecfda7bd05dcb/src/dawn/native/CommandBuffer.cpp#L43-L52).
+These direct passes reference existing Dawn resources and the stand-in.
+[Queue::SubmitImpl](https://github.com/google/dawn/blob/8160642ae8abc4f428f909e7d8aecfda7bd05dcb/src/dawn/native/vulkan/QueueVk.cpp#L105-L115)
+records the Vulkan commands. Keep the library hash check and re-audit
+these assumptions before changing Dawn or adding new pass types.
+
+Encoding now precedes both acquisitions. On failure the frame-local
+command buffer is discarded and only successfully waited eyes are
+released. Uniform uploads, target selection, submission, event processing
+and optional verification still run with both eyes held.
+
 ## How it shares the eyes
 
 The [pinned backend](https://github.com/google/dawn/blob/8160642ae8abc4f428f909e7d8aecfda7bd05dcb/src/dawn/native/vulkan/DeviceVk.cpp)
