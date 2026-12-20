@@ -57,6 +57,11 @@ case ${PACIFIC_VK_MRT_PROBE:-} in
     single|paired) [[ ${PACIFIC_VK_SUBPASS_REPLAY:-0} = 1 ]] || exit 2 ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_VK_STEREO_TEST:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0}:${PACIFIC_VK_SPARE_REPLAY:-0} in
+    0:*) ;;
+    1:1:0|1:0:1|negative:1:0) [[ -z ${PACIFIC_VK_MRT_PROBE:-} ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
 scene_replay=0
 case ${PACIFIC_VK_SPLIT_REPLAY:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0}:${PACIFIC_VK_SPARE_REPLAY:-0} in
     0:0:0) python3 -B shaders.py "$SHADER_TOOLS" ;;
