@@ -66,8 +66,8 @@ class HostFramework(unittest.TestCase):
                 digest = bytes(map(int, line.strip("{},").split(",")))
                 self.assertEqual(digest, hashlib.sha256(data).digest())
 
-    def test_activities_only_and_no_memfd_trim(self):
-        for args in ([], ["--activities", "--trim-loop-cache"]):
+    def test_activities_only(self):
+        for args in ([], ["--trim-loop-cache"]):
             command = [sys.executable, "-B", Path(__file__).parent / "lineage_lab.py",
                        *(["unused"] * 6), "--host-framework", "unused", *args]
             result = subprocess.run(command, capture_output=True, text=True)

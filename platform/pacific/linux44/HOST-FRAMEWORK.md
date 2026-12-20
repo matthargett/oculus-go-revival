@@ -18,8 +18,11 @@ Use the [activity test](ACTIVITIES.md) with `CONFIG_FUSE_FS=y` and add
 `--host-framework "$PRIVATE/metadata/framework.sqfs"` to the image build.
 Keep the same verified volume for the server. For a compact image, pass
 `--compact-activities` to both commands and point both to the compact file.
-Omit `--trim-loop-cache` for this test. That experiment requires a sealed
-memory file.
+Optionally use `--trim-loop-cache` to release the duplicate loop0 cache
+after startup. This requires a read-only loop, the exact FUSE backing
+inode and a read-only mount. The advisory does not target the underlying
+FUSE file. Compare the first `loop0 fadvise=` result, Buffers, MemFree
+and foreground direct reclaim against the same guest without the option.
 
 Follow the existing temporary boot procedure with the automatic return
 guard. Start the USB host reader promptly, alongside the normal sound and

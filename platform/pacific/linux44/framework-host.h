@@ -119,11 +119,16 @@ static void host_serve(int fd,int host) {
         struct fuse_entry_out entry={.nodeid=2,.generation=1,.entry_valid=600,
             .attr_valid=600,.attr=host_attr(2)};
         struct fuse_attr_out attr={.attr_valid=600,.attr=host_attr(buf.h.nodeid)};
+        struct fuse_statfs_out fs={.st={.bsize=4096,.frsize=4096,.blocks=FW_BYTES/4096,
+            .files=2,.namelen=255}};
         struct fuse_open_out file={.fh=1,.open_flags=FOPEN_KEEP_CACHE};
         switch(buf.h.opcode) {
         case FUSE_INIT:
             check(len>=16);
             reply=&init; bytes=HOST_INIT_BYTES;
+            break;
+        case FUSE_STATFS:
+            reply=&fs;bytes=sizeof(fs);
             break;
         case FUSE_LOOKUP:
             if(buf.h.nodeid!=1 || len!=sizeof(HOST_FILE) || memcmp(buf.body,HOST_FILE,len))
