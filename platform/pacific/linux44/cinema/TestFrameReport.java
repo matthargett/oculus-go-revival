@@ -36,6 +36,14 @@ final class TestFrameReport {
         check(!FrameReport.matches(30,72f) && !FrameReport.matches(24,60f));
         check(!FrameReport.matches(25,60f) && !FrameReport.matches(30,Float.NaN));
         bounds(1440,2560,360,0,720,2560,90);
+        FrameReport.Layout aligned=new FrameReport.Layout(1440,2560,true);
+        check(aligned.x==293 && aligned.y==0 && aligned.width==854 &&
+                aligned.height==2560 && aligned.rotation==90);
+        check(Math.abs(aligned.width*180f/256f-600f)<0.5f);
+        aligned=new FrameReport.Layout(720,2560,true);
+        check(aligned.width==720 && aligned.height==2160 && aligned.y==200);
+        aligned=new FrameReport.Layout(2560,1440,true);
+        check(aligned.width==2560 && aligned.height==720 && aligned.y==360);
         bounds(2560,1440,0,360,2560,720,0);
         bounds(720,2560,0,0,720,2560,90);
         bounds(1024,288,0,0,1024,288,0);
