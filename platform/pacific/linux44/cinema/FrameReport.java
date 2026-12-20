@@ -28,7 +28,28 @@ final class FrameReport {
     private final long[] pts=new long[N], output=new long[N], before=new long[N],
             target=new long[N], after=new long[N], picturePts=new long[N],
             picture=new long[N], notify=new long[N];
+    private final long[] fed=new long[N], audioTarget=new long[N], play=new long[N];
+    private final int[] head=new int[N],written=new int[N],stamps=new int[N];
     final long origin;
+    synchronized void input(long us,long ns) {
+        int k=index(us);
+        if (k>=0) fed[k]=ns;
+    }
+    synchronized void decision(long us,long audioNs,long played,int h,int w,int n) {
+        int k=index(us);
+        if (k<0) return;
+        audioTarget[k]=audioNs;
+        play[k]=played;
+        head[k]=h;
+        written[k]=w;
+        stamps[k]=n;
+    }
+    synchronized String timing(int k) {
+        return " fed_us="+rel(fed[k])+" play_us="+rel(play[k])+
+            " sink_target_us="+rel(audioTarget[k])+" head="+head[k]+
+            " written="+written[k]+" stamps="+stamps[k];
+    }
+
     private long input;
     private int decoded,released,callbacks,unique,duplicate,invalid,outOfOrder,prior=-1;
 
