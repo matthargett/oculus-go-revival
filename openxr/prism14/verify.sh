@@ -93,6 +93,7 @@ for target in ['runtime','gles','vulkan','dawn']:
         if target=='dawn':
             assert (b'Dawn Vulkan ready' in so.read_bytes())==(dawn_vk!='0')
             assert (b'DVK acquired XR eyes' in so.read_bytes())==(dawn_vk=='verify')
+            assert (b'DVK eye uniform' in so.read_bytes())==(os.getenv('PACIFIC_DAWN_EYE_UNIFORM')=='1')
         info=subprocess.check_output([readelf,'-h','-d','--dyn-syms',so],text=True)
         assert 'AArch64' in info and ('xrNegotiateLoaderRuntimeInterface' if target=='runtime' else 'ANativeActivity_onCreate') in info
         deps=set(re.findall(r'Shared library: \[(.*)\]',info))

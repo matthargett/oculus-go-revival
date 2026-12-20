@@ -132,6 +132,13 @@ PY
         esac ;;
       dawn)
          opts=(-std=c++20 -static-libstdc++ -ffunction-sections -fdata-sections -Wl,--gc-sections,--exclude-libs,ALL -I"$d/dawn-headers/include")
+         case ${PACIFIC_DAWN_EYE_UNIFORM:-0}:${PACIFIC_DAWN_VULKAN:-0} in
+           0:*) ;;
+           1:1|1:verify)
+             opts+=(-DPRISM_DAWN_EYE_UNIFORM)
+             python3 -B ../dawn-vk/uniform.py ;;
+           *) echo 'PACIFIC_DAWN_EYE_UNIFORM=1 requires Dawn Vulkan' >&2; exit 2 ;;
+         esac
          case ${PACIFIC_DAWN_VULKAN:-0} in
            0) backend=("${prefix}renderer.cpp" "$d"/arm64-v8a/libwebgpu_dawn.a -lEGL -lGLESv3 -lz) ;;
            1|verify)
