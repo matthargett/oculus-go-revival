@@ -65,6 +65,18 @@ class TestISA(TestCase):
             with self.assertRaises(ValueError):
                 mem(x)
 
+    def test_opcode_slots(self):
+        compare = (2 << 61) | (5 << 53)
+        select = (3 << 61) | (9 << 55)
+        mad = (3 << 61) | (7 << 55)
+        alternate = 1 << 13
+        repeated = 3 << 40
+        words = ops(compare, compare | (1 << 52), select | repeated, mad | repeated,
+                    select | alternate, mad | alternate, END) + ops(compare)
+        self.assertEqual(program(words)['opcode_slots'],
+                         {'cmps.f': 2, 'sel.b32': 1, 'mad.f32': 1})
+        self.assertEqual(program(words)['arithmetic']['mad.f32'], 4)
+
     def test_arithmetic(self):
         full = (2 << 61) | (1 << 52)
         mad = (3 << 61) | (7 << 55)
