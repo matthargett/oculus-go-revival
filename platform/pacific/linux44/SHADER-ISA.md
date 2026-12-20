@@ -64,6 +64,18 @@ and [A5xx shader registers](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main
 The [Freedreno A5xx program setup](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/gallium/drivers/freedreno/a5xx/fd5_program.c)
 also illustrates private memory configuration and flat integer varying loads.
 
+## Compare encoded slots
+
+`opcode_slots` counts selected [category 2](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/freedreno/isa/ir3-cat2.xml)
+and [category 3](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/freedreno/isa/ir3-cat3.xml)
+encodings up to END. It counts each 64-bit instruction once, including
+both input widths of `cmps.f`. It excludes the alternate category 3
+encoding. Unlike `arithmetic`, it leaves repeat modifiers unexpanded.
+This measures static program size. A compare or select can be repeated,
+skipped by a branch, or predicated. These counts cannot establish dynamic
+cost, divergence, private traffic or which compiler transformation
+introduced the instructions.
+
 ## Check the rate against the geometry
 
 A useful cross-check is to count one local-load event per 2×2 fragment
