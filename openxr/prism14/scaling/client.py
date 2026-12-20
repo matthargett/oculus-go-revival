@@ -52,6 +52,11 @@ def configure(source, option, output=None):
          'LOG("eye=%dx%d source=%dx%d mode=uniform samples=1 filter=linear",width,height,inner,innerHeight);')
     if os.getenv('XR_SHADOW_CULL') == '1':
         edit('lighting=dual ssgi=6 volume=analytic', 'lighting=dual ssgi=6 volume=analytic shadow_cull=1')
+    if os.getenv('XR_DETAIL') == '1':
+        if os.getenv('XR_SHADOW_CULL') != '1':
+            raise ValueError('XR_DETAIL=1 requires XR_SHADOW_CULL=1')
+        edit('lighting=dual ssgi=6 volume=analytic shadow_cull=1',
+             'lighting=dual ssgi=6 volume=analytic shadow_cull=1 floor_detail=1')
     return source
 
 

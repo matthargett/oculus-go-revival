@@ -27,6 +27,10 @@ for file in ['quality.h','prism.h','vulkan.cpp','gles.cpp','shaders.py','bounce.
     if os.getenv('XR_SHADOW_CULL')=='1' and file.endswith(('.glsl','.wgsl')):
         from scaling.shadow import specialize
         expected_input=specialize(Path(file).name,expected_input.decode()).encode()
+    if os.getenv('XR_DETAIL')=='1':
+        from scaling.detail import apply, gl_tile
+        tile=gl_tile((scene/'scene.glsl').read_text())
+        expected_input=apply(Path(file).name,expected_input.decode(),tile).encode()
     assert expected_input==(base/Path(file).name).read_bytes(), file
 from scaling.client import configure
 option=os.getenv('XR_RENDER_WIDTH')
@@ -70,6 +74,7 @@ for target in ['runtime','gles','vulkan','dawn']:
             assert (b'XR_PERF n=' in so.read_bytes())==(os.getenv('XR_PERF')=='1')
         else:
             assert (b'shadow_cull=1' in so.read_bytes())==(os.getenv('XR_SHADOW_CULL')=='1')
+            assert (b'floor_detail=1' in so.read_bytes())==(os.getenv('XR_DETAIL')=='1')
             assert (b'XR_CLIENT n=' in so.read_bytes())==bool(option)
             for marker in (b'XR_TIMER ', b'XR_DRAW n='):
                 assert (marker in so.read_bytes())==(os.getenv('XR_GPU')=='1')
