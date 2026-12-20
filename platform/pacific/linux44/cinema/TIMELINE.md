@@ -40,3 +40,10 @@ the Activity exits.
 If the movie exits early, a trace is cut short or a target does not match,
 keep the raw evidence. A failed join or incomplete callback sequence is
 inconclusive. Do not fill missing rows by frame order.
+
+With missing codec samples or several targets sharing one present
+timestamp, run the same command with `--layer-only`. The log argument
+is ignored in this mode. Each distinct present timestamp contributes
+once to the layer cadence. Rows shared by multiple requested targets
+retain their multiplicity but no target is selected. This cannot establish
+which picture the panel showed.
