@@ -35,6 +35,16 @@ s=s[:start]+'        const char *w="1280",*h="1440",*ffr="0",*c="0";\n'+s[end:]
 s=s.replace('if (!quality(q,w,h,ffr,c))', 'if (!quality(q,w,h,ffr,c) || q.width!=1280 || q.inner!=1280 || q.height!=1440 || q.innerHeight!=1440 || q.center!=1.f)')
 p.write_text(s)
 PY
+case ${PACIFIC_PACKET_PROBE:-0} in
+    0) ;;
+    1|pressure)
+        [[ ${XR_GPU:-0} = 0 && ${PACIFIC_VK_FAULTS:-0} = 0 && ${PACIFIC_VK_SPLIT_REPLAY:-0} = 0 && ${PACIFIC_VK_SUBPASS_REPLAY:-0} = 0 ]] || exit 2
+        if [[ $PACIFIC_PACKET_PROBE = pressure ]]; then
+            [[ $# = 1 && $1 = vulkan ]] || exit 2
+        fi
+        python3 -B ../packets/inject.py "$PACIFIC_PACKET_PROBE" ;;
+    *) echo 'PACIFIC_PACKET_PROBE must be 0, 1 or pressure' >&2; exit 2 ;;
+esac
 "$cc" -O2 -mcpu=kryo -fPIC -c "$glue/android_native_app_glue.c" -o glue.o
 scene_replay=0
 case ${PACIFIC_VK_SPLIT_REPLAY:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0} in
