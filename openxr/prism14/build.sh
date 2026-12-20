@@ -24,6 +24,12 @@ case ${XR_PERF:-0} in
 esac
 files=("${prefix}adapter.cpp" "${prefix}display.cpp")
 if [[ $PACIFIC_WARP = 1 ]]; then files+=(-DPACIFIC_WARP); fi
+case ${PACIFIC_FRAME_HISTORY:-0} in
+    0) ;;
+    1) [[ $PACIFIC_WARP = 1 ]] || exit 2
+       files+=(-DPACIFIC_FRAME_HISTORY) ;;
+    *) exit 2 ;;
+esac
 case ${PACIFIC_WARP_AUDIT:-0} in
     0) ;;
     1) [[ $PACIFIC_WARP = 1 ]] || exit 2
@@ -45,7 +51,9 @@ esac
 case ${PACIFIC_GRID_ANCHOR:-0} in
     0) ;;
     1) [[ ${PACIFIC_GRID:-0} = 1 ]] || exit 2
-       files+=(-DPACIFIC_GRID_ANCHOR=1) ;;
+       lead=${PACIFIC_GRID_LEAD_US:-9000}
+       [[ "$lead" =~ ^(0|[1-9][0-9]{0,4})$ && "$lead" -lt 13904 ]] || exit 2
+       files+=(-DPACIFIC_GRID_ANCHOR=1 "-DPACIFIC_GRID_LEAD_NS=$((lead*1000))") ;;
     *) exit 2 ;;
 esac
 variant=check
