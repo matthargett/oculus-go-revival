@@ -136,6 +136,17 @@ class TestDeadlines(unittest.TestCase):
         trace = head+'\n'+last.replace('surfaceflinger-','<...>-')
         self.assertEqual(report(log,timeline,trace)['trace']['marker_latches'],3)
 
+    def test_queue_order(self):
+        frame = Frame(1,1,0,0,100,500,0,0,0,0,14000000,0,0,0,0,0,0,0)
+        warp = dict(task='PrismWarp',queued=150,submitted=190,retired=14000000,
+                    ticks=100,start=19300,retire=57700)
+        other = dict(task='app',queued=10)
+        stats = gpu_stats({(4,10):warp, (5,9):other}, [frame], 19200000)
+        self.assertEqual(stats['same_context_queue_order'],{})
+        stats = gpu_stats({(4,10):warp, (4,9):other}, [frame], 19200000)
+        self.assertEqual(stats['same_context_queue_order'],
+                         {'over_13ms':1,'over_13ms_within_4ms':1})
+
     def test_duplicate_marker(self):
         log, timeline, trace = capture()
         with self.assertRaises(ValueError):

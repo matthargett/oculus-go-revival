@@ -129,6 +129,15 @@ def gpu_stats(batches, frames, hz):
     types = Counter()
     contexts = defaultdict(set)
     hz_samples = []
+    # Inspect queue order within one context only. External clients on
+    # another context can affect latency but cannot be ordered this way.
+    preceding = defaultdict(list)
+    for (ctx, _), b in batches.items():
+        if b.get('task') not in (None, 'PrismWarp', '<...>'):
+            preceding[ctx].append(b['queued'])
+    for values in preceding.values():
+        values.sort()
+    adjacency = Counter()
     for (ctx, ts), b in batches.items():
         task = b.get('task')
         if task and task != '<...>':
@@ -168,6 +177,14 @@ def gpu_stats(batches, frames, hz):
         stats['warp_active'].append(duration)
         stats['queue_to_retire_event'].append(r-q)
         if f.ready > 0:
+            j = bisect_right(preceding[ctx], q)-1
+            if j >= 0:
+                delta = q-preceding[ctx][j]
+                bucket = 'over_13ms' if f.ready-f.sample > 13000000 else 'at_most_13ms'
+                adjacency[bucket] += 1
+                if delta < 4000000:
+                    adjacency[bucket + '_within_4ms'] += 1
+                stats[bucket + '_since_nonwarp_queue'].append(delta)
             stats['retire_event_minus_ready'].append(r-f.ready)
         if prev.get('task') and 'retire' in prev and prev['retired'] >= q:
             phase = 'warp' if prev['task'] == 'PrismWarp' else 'other'
@@ -175,6 +192,7 @@ def gpu_stats(batches, frames, hz):
             types['behind_' + phase] += 1
     shared = any(contexts['PrismWarp'] & c for k, c in list(contexts.items()) if k != 'PrismWarp')
     return dict(counts=dict(types), shared_context=shared, ticks_per_second=hz,
+                same_context_queue_order=dict(adjacency),
                 calibration_pairs=len(hz_samples),
                 median_contiguous_mhz=round(median(hz_samples),3) if hz_samples else None,
                 ms={k:distribution(v) for k, v in stats.items()})

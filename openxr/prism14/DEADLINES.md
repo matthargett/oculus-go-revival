@@ -72,3 +72,12 @@ A rejected capture should be recorded as missing diagnostic coverage.
   retire events. GPU ticks can pause during idle and cannot provide
   absolute wall-clock times. Incomplete and implausible samples are
   counted separately.
+
+For a 12 ms wake lead and nominal 1 ms SurfaceFlinger phase, the optional
+`same_context_queue_order` breakdown splits warp batches at 13 ms from
+pose sample to signalled acquire. It counts how often the preceding
+non-warp queue entry on the same context was less than 4 ms earlier.
+These fixed comparison bins test a queue ordering hypothesis. Neither
+threshold is an observed latch deadline. Compare both counts with their
+totals and check which tasks used the context. When producer and warp
+use different contexts, the breakdown can be empty.
