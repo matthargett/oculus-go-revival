@@ -33,3 +33,22 @@ Keep those captures out of the [cadence comparison](TIMELINE.md).
 A screen capture or full display-service dump can perturb playback.
 The temporary software decoder path and the rotating display composer
 can have different outcomes on a different kernel or device.
+
+## Compare a padded decode width
+
+A 216×768 portrait stream can occupy a 256×768 buffer with an active
+crop. In one screencap the horizontal borders of the landscape image
+expanded outward by about 2.8 pixels each. To test whether removing
+the buffer crop changes this, include `--ez aligned_clip true` on a
+separate portrait direct launch. This selects a third private asset.
+Its width is 256 and the encoder pads the original with 20 black pixels
+on each side. The build strips those margins when checking the decoded
+YUV against the same SBS reference. The AAC check is unchanged.
+
+On the full panel the centered layer is 854×2560. The visible movie
+within its margins should be 600.47 pixels across the narrow dimension,
+compared with 600 before rounding. Verify the active crop and composition
+in the dump and run the same screenshot check against the original
+landscape reference. The aligned asset is an experimental control.
+It changes the encoded stream and layer size, so use the original
+assets for a like-for-like repeat of earlier timings.

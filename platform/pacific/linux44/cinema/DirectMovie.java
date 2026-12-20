@@ -25,7 +25,7 @@ final class DirectMovie extends ViewGroup implements SurfaceHolder.Callback {
     @Override protected void onMeasure(int ws,int hs) {
         int w=MeasureSpec.getSize(ws), h=MeasureSpec.getSize(hs);
         setMeasuredDimension(w,h);
-        bounds=new FrameReport.Layout(w,h);
+        bounds=new FrameReport.Layout(w,h,activity.getIntent().getBooleanExtra("aligned_clip",false));
         layer.measure(MeasureSpec.makeMeasureSpec(bounds.width,MeasureSpec.EXACTLY),
                       MeasureSpec.makeMeasureSpec(bounds.height,MeasureSpec.EXACTLY));
     }

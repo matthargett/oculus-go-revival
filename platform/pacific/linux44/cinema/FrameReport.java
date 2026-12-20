@@ -11,12 +11,17 @@ final class FrameReport {
     }
     static final class Layout {
         final int width,height,x,y,rotation;
-        Layout(int w,int h) {
+        Layout(int w,int h) { this(w,h,false); }
+        Layout(int w,int h,boolean aligned) {
             // Full SBS 768 x 216, with the left eye first. On the portrait
             // panel the first eye occupies the upper half of the surface.
             boolean portrait=w<h;
             int span=Math.min(Math.max(w,h), Math.min(w,h)*32/9)&~1;
             int band=(span*9/32)&~1;
+            if (portrait && aligned) {
+                span=Math.min(h,w*3)&~1;
+                band=Math.min(w,(span+3)/6*2)&~1;
+            }
             width=portrait?band:span;
             height=portrait?span:band;
             x=(w-width)/2;
