@@ -18,6 +18,13 @@ for file in ['scene.glsl','bounce.glsl','resolve.glsl','dawn/prism.wgsl']:
     if name in ('bounce.glsl','prism.wgsl'):
         assert new.count('horizon(') == 4
         assert 'onPlane*(1.-smoothstep(.51,.67,p.a))' in new
+    if name == 'prism.wgsl':
+        multi, resolve = new.split('@fragment fn resolve(')
+        assert 'v.eye' in multi and 'v.eye' not in resolve
+        assert 'let view=u32(u.opts.w);' in resolve
+        assert 'textureSample(scene,linearFilter,uv,i32(view))' in resolve
+        for field in ('eye', 'rot', 'tanEye'):
+            assert f'u.{field}[view]' in resolve
     if name in ('resolve.glsl','prism.wgsl'):
         assert 'tile(point,1.,span)' in new
         assert new.index('fwidth(point.xz)') < new.index('if (p.a<.002)')
