@@ -37,9 +37,9 @@ p.write_text(s)
 PY
 "$cc" -O2 -mcpu=kryo -fPIC -c "$glue/android_native_app_glue.c" -o glue.o
 scene_replay=0
-case ${PACIFIC_VK_SPLIT_REPLAY:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0} in
-    0:0) python3 -B shaders.py "$SHADER_TOOLS" ;;
-    1:0|0:1) scene_replay=1
+case ${PACIFIC_VK_SPLIT_REPLAY:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0}:${PACIFIC_VK_SPARE_REPLAY:-0} in
+    0:0:0) python3 -B shaders.py "$SHADER_TOOLS" ;;
+    1:0:0|0:1:0|0:0:1) scene_replay=1
        [[ ${XR_GPU:-0} = 0 && ${PACIFIC_VK_FAULTS:-0} = 0 ]] || exit 2
        python3 -B ../cache/scene.py
        python3 -B replay-shaders.py "$SHADER_TOOLS" ;;
