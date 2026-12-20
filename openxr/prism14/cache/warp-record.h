@@ -80,6 +80,19 @@ static bool replaySubmit(Frame &f,uint32_t index,const HxComposeView *v) {
         Params p{float(rect.offset.x)/sc->width,float(rect.offset.y)/sc->height,
                  float(rect.extent.width)/sc->width,float(rect.extent.height)/sc->height,
                  warp::rotation(e),s.size.width<s.size.height?1:0,warp::gain()};
+#ifdef PACIFIC_WARP_UNIFORMS
+        // The fragment shader needs the crop center and half extents.
+        // Reserve negative half-width for the validated fast projection.
+#ifdef PACIFIC_UNIFORM_PROJECTION
+        const auto &q=p.q;
+        const bool full=p.x==0 && p.y==0 && p.w==1 && p.h==1;
+        const bool fast=full && q.x*q.x + q.y*q.y + q.z*q.z <= 0.000036f;
+#endif
+        p.w*=.5f;p.h*=.5f;p.x+=p.w;p.y+=p.h;
+#ifdef PACIFIC_UNIFORM_PROJECTION
+        if(fast)p.w=-1.0f;
+#endif
+#endif
         d.uniforms.write(2*key+e,p);
     }
     if(!submit(f,s.images[index].ready,r.cmd))return false;

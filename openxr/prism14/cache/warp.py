@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Prepare private runtime source for replayable Android warp commands."""
 from pathlib import Path
+import os
 
-def apply(source):
+def apply(source, uniforms=False, fast=False):
     def edit(old,new):
         nonlocal source
         if source.count(old)!=1:
@@ -58,18 +59,51 @@ struct Device {
     auto &target=s.images[index];
 '''+source[b:]
     edit('    if(inspect && !capture.read(f.fence)) ERR("XR_RGB Vulkan readback failed");\n','')
+    if uniforms:
+        edit('2*replayCount,stage)', '2*replayCount,stage|VK_SHADER_STAGE_FRAGMENT_BIT)')
+        source='#define PACIFIC_WARP_UNIFORMS 1\n'+source
+        if fast:
+            source='#define PACIFIC_UNIFORM_PROJECTION 1\n'+source
     return source
 
 
-def shader(source):
-    key='layout(push_constant) uniform Warp'
-    if source.count(key)!=1:
-        raise ValueError('unexpected warp shader')
-    return source.replace(key,'layout(std140,set=1,binding=0) uniform Warp')
+def shader(source, uniforms=False):
+    def edit(old, new):
+        nonlocal source
+        if source.count(old)!=1:
+            raise ValueError('unexpected warp shader at '+old)
+        source=source.replace(old,new)
+
+    edit('layout(push_constant) uniform Warp', 'layout(std140,set=1,binding=0) uniform Warp')
+    if not uniforms:
+        return source
+
+    # Only Vulkan drops the two flat varyings. Keep the existing GLES source
+    # and assemble matching std140 blocks on both Vulkan stages.
+    edit("        layout = f'layout(location={i}) ' if vulkan else ''",
+         """        if vulkan and name == 'crop':
+            break
+        layout = f'layout(location={i}) ' if vulkan else ''""")
+    edit("    code.append(layout+'flat '+('out' if vertex else 'in')+' float light;')",
+         """    if vulkan:
+        code.append('layout(std140,set=1,binding=0) uniform Warp { vec4 crop; vec4 q; int turn; float light; };')
+    else:
+        code.append(layout+'flat '+('out' if vertex else 'in')+' float light;')""")
+    edit('#ifdef GO_VK\nlayout(std140,set=1,binding=0) uniform Warp { vec4 uv; vec4 q; int turn; float gain; };\n#else', '#ifndef GO_VK')
+    for assignment in ('light = gain;', 'crop = vec4(uv.xy + 0.5*uv.zw, 0.5*uv.zw);'):
+        edit(assignment, '#ifndef GO_VK\n    '+assignment+'\n#endif')
+    if 'GO_FAST_WARP' in source:
+        k='if(dot(q.xyz, q.xyz) <= 0.000036 && all(equal(uv,vec4(0.,0.,1.,1.)))) {'
+        edit(k, '#ifdef GO_VK\n    if(crop.z < 0.) {\n#else\n    '+k+'\n#endif')
+        edit('crop.z = -1.0;', '#ifndef GO_VK\n        crop.z = -1.0;\n#endif')
+    return source
 
 
 if __name__=='__main__':
     out=Path('build/replay')
     out.mkdir(exist_ok=True)
-    (out/'wsi.cpp').write_text(apply(Path('wsi.cpp').read_text()))
-    (out/'warp.py').write_text(shader(Path('warp.py').read_text()))
+    lens=Path('warp.py').read_text()
+    uniforms=os.environ.get('PACIFIC_WARP_UNIFORMS')=='1'
+    fast='GO_FAST_WARP' in lens and os.environ.get('PACIFIC_FAST_WARP')=='1'
+    (out/'wsi.cpp').write_text(apply(Path('wsi.cpp').read_text(),uniforms,fast))
+    (out/'warp.py').write_text(shader(lens,uniforms))
