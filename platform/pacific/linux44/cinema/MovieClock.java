@@ -64,6 +64,16 @@ final class MovieClock {
             queueFrames.add(written-head);
         }
     }
+    // Startup uses the same presentation clock as the rest of the stream.
+    // The software sink can report zero position before it starts advancing.
+    // A stalled or unsupported timestamp must never block video indefinitely.
+    synchronized boolean awaitSink(long now,long playNs) {
+        if (now-playNs>=160000000L) return false;
+        return count==0 || syncFrame[count-1]==0 || now-syncNs[count-1]>FRESH;
+    }
+    static long pollMs(long left,long lead) {
+        return Math.min(4,Math.max(1,(left-lead)/1000000L));
+    }
     synchronized long targetNs(long ptsUs,long now) {
         if (count==0 || now-syncNs[count-1]>FRESH) return NO_TIME;
         return syncNs[count-1]+ptsUs*1000L-nanos(syncFrame[count-1]);

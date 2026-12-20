@@ -50,6 +50,17 @@ public final class TestMovieClock {
             c.sample(origin+MovieClock.nanos(f),f+960,f,2,false,0,0);
         }
         must(c.underruns()==0 && c.stamps()==0 && c.summary().contains("tail_us_p50=n/a"));
+        c=new MovieClock();
+        must(c.awaitSink(origin,origin));
+        c.sample(origin+10000000L,3072,0,0,true,0,origin+10000000L);
+        must(c.awaitSink(origin+10000000L,origin));
+        c.sample(origin+90000000L,4800,1920,0,true,480,origin+90000000L);
+        must(!c.awaitSink(origin+90000000L,origin));
+        must(c.targetNs(0,origin+90000000L)==origin+80000000L);
+        must(c.awaitSink(origin+180000000L,origin+90000000L));
+        must(!new MovieClock().awaitSink(origin+160000000L,origin));
+        must(MovieClock.pollMs(35000000L,34000000L)==1);
+        must(MovieClock.pollMs(43000000L,34000000L)==4);
         System.out.println("PASS synthetic clock alignment, jitter rejection, underruns and growth");
     }
 }
