@@ -50,7 +50,41 @@ varying for the eye. The two full-size resolves read separate uniforms.
 This takes two draws per intermediate. It does not restore reliable
 single-draw mask-3 replay on the affected driver.
 
-Set both replay options to 0 to restore the default producer. As with
+Set all scene replay options to 0 to restore the default producer. As with
 split replay, use chronological captures of both eyes. A single stereo
 pair and an app frame-rate counter can both look correct with a frozen
 first eye.
+
+## Opt-in single draw with an unused first layer
+
+The Pixel driver writes new target addresses for the views after the
+first. To try native single-draw replay while keeping both real eyes
+on those views, export the following before building and verifying.
+
+```sh
+export PACIFIC_VK_SPLIT_REPLAY=0 PACIFIC_VK_SUBPASS_REPLAY=0
+export PACIFIC_VK_SPARE_REPLAY=1
+python3 -B cache/test_scene.py
+```
+
+Both intermediate passes use view mask 7. The vertex shader clips view
+0 and maps views 1 and 2 to eye indices 0 and 1. It passes this value
+to the fragment shader as a flat varying. Direct fragment ViewIndex
+combined with vertex clipping failed on the Pixel shader compiler.
+Only layers 1 and 2 are in the sampled array view, so the clipped
+layer can remain undefined. The two full-size output images, sampling
+equations and per-slot fences are unchanged. Startup rejects devices
+with fewer than three multiview views or array layers.
+
+Each intermediate has one more RGBA8 layer. At 640 × 720 the two
+extra layers contain 3,686,400 bytes of texels. The driver may pad
+the allocation. `XR_SPARE` compares actual image allocation sizes to
+an otherwise identical two-layer configuration without allocating a
+second pair. It reports both intermediate allocations together and
+the exact difference in bytes. This excludes host bookkeeping and
+any internal image-view metadata.
+
+Check motion, disparity and presentation timings on every new driver.
+A single draw does not guarantee fewer GPU invocations. If replay
+starts on the last view, it may shade that view twice. Use
+`PACIFIC_VK_SPARE_REPLAY=0` to disable this experiment.
