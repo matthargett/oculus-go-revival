@@ -3,6 +3,7 @@
 """Read private Pacific PMU collector stdout. No root or Android tools needed."""
 import argparse
 import json
+import re
 from itertools import combinations
 from pathlib import Path
 
@@ -26,6 +27,8 @@ def records(text):
             continue
         _, kind, data = entry.split(' ', 2)
         row = dict(decode(data))
+        if kind=='fault' and len(row)!=len(data.split()):
+            raise ValueError('duplicate fault field')
         if kind in ('watch','lease') and lines is None:
             continue
         if kind == 'begin':
@@ -68,6 +71,26 @@ def ratio(d, num, den):
         return round(d[num]*100/d[den], 4)
 
 
+# Match fault-sites.h. Do not accept paths, raw addresses or arbitrary names.
+MODULES = {
+    'libc.so', 'vulkan.msm8996.so', 'libprism.so', 'libpacificxr.so',
+    'libGLESv2_adreno.so', 'libEGL_adreno.so', 'libart.so', 'libvulkan.so',
+    'libopenxr_loader.so', 'libandroid_runtime.so', 'libGLESv2.so', 'linker64',
+    'libstagefright.so', 'libstagefright_foundation.so', 'libart-compiler.so', 'libmedia.so'
+}
+AREAS = {'unknown','kgsl-3d0','anon','file','dmabuf'}
+FAULT_FIELDS = {'pid','tid','ns','cpu','major'}
+
+
+def location(text):
+    if text=='unknown':
+        return text
+    module, _, offset = text.partition('+')
+    if module not in MODULES or not re.fullmatch('[0-9a-f]{1,8}',offset):
+        raise ValueError('invalid fault site')
+    return text
+
+
 def faults(lines, results):
     if 'streams' not in lines:
         return
@@ -82,10 +105,18 @@ def faults(lines, results):
     seen = {key:[0,0] for key in results['targets']}
     events = []
     for row in lines.get('fault',[]):
-        event = {k:int(v) for k,v in row.items()}
+        if not FAULT_FIELDS.issubset(row):
+            raise ValueError('missing fault field')
+        event = {k:int(row[k]) for k in FAULT_FIELDS}
+        extra = set(row)-FAULT_FIELDS
         owner = workers.get((event['pid'],event['tid']))
         if owner is None or event['major'] not in (0,1):
             raise ValueError('unknown fault source')
+        if extra:
+            if (owner!=results['app'] or extra!={'pc','lr','area'} or
+                    row['area'] not in AREAS):
+                raise ValueError('invalid fault site fields')
+            event.update(pc=location(row['pc']),lr=location(row['lr']),area=row['area'])
         if not when['first_ns'] <= event['ns'] < when['last_ns']:
             raise ValueError('fault outside collection window')
         seen[owner][event['major']] += 1

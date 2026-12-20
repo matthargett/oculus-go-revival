@@ -98,6 +98,9 @@ DISPLAY_AUDITS = {
         "cb1b9743c627c1dcb2314d3d64f50d345966b47f57080f4f06607350c032ed2e",
         "1321ed53199b4145da9d29de4262c5d6248be8c194444d6081eeca065ca0261a",
     ),
+    # App-only fault sites, alone and with the held LM slot audit.
+    904776: ("eb15981da1216f7ccfbd2a93b16af3c94e50d3bf2ff86f37138a7ffaf9d30ceb",),
+    906792: ("1d53f05874ce2cea1d7b1916aac6343f4c5cc429d3392a7a69ba0a139a7306b6",),
 }
 
 def display_profile(args):
