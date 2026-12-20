@@ -4,7 +4,9 @@ from pathlib import Path
 import os
 
 
-def apply(filename, source, subpasses=False):
+def apply(filename, source, subpasses=False, probe=''):
+    if probe and (not subpasses or probe not in ('single','paired')):
+        raise ValueError('the MRT probe needs the multiview replay build')
     def edit(old, new):
         nonlocal source
         if source.count(old) != 1:
@@ -116,6 +118,9 @@ bool draw(const Frame &f,const uint32_t indices[2]) {
             edit('    for(int eye=0;eye<2;++eye) {', '''    vk.uniforms.write(3*slot,f);
     for(int eye=0;eye<2;++eye) {''')
             edit('2*slot+eye,constants','3*slot+1+eye,constants')
+            if probe=='single':
+                from mrt import stamp
+                return stamp(source,True)
             edit('    VkPipeline pipe;', '    VkPipeline pipe, right;')
             edit('    uint32_t mask=3;', '''    // The Pixel A530 driver patches the target address in place
     // when a single subpass visits two views. Keep each target fixed.
@@ -157,6 +162,9 @@ bool draw(const Frame &f,const uint32_t indices[2]) {
         if (pipeline->pipe)''')
             edit('Vulkan 1.1 native multiview enabled mask=3',
                  'Vulkan 1.1 multiview replay masks=1,2')
+            if probe=='paired':
+                from mrt import stamp
+                return stamp(source,False)
     return source
 
 
@@ -164,4 +172,5 @@ if __name__=='__main__':
     for name in ('vulkan.cpp','shaders.py'):
         p=Path(name)
         subpasses=os.getenv('PACIFIC_VK_SUBPASS_REPLAY')=='1'
-        Path("replay-"+name).write_text(apply(name,p.read_text(),subpasses))
+        probe=os.getenv('PACIFIC_VK_MRT_PROBE','')
+        Path("replay-"+name).write_text(apply(name,p.read_text(),subpasses,probe))
