@@ -71,7 +71,7 @@ def refreshes(shown, start, end):
 def summary(result, shown):
     if 'faults' not in result:
         raise ValueError('missing PMU fault streams')
-    if any(k.startswith('fault_') or k.startswith('partial_') for k in result['warnings']):
+    if any(k.startswith('fault_') or k in ('partial_sf','partial_hwc','partial_'+result['app']) for k in result['warnings']):
         raise ValueError('incomplete PMU fault coverage')
     if set(result['targets']) != {result['app'], 'sf', 'hwc'}:
         raise ValueError('missing target')

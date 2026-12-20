@@ -183,6 +183,14 @@ def report(lines):
         else:
             results['warnings']['partial_'+target] = [p['tick'] for p in procs]
         d['cpu'] = cpu_data(tasks)
+        # Some active tasks can return a partial set of hardware counters.
+        # Do not silently mix a subset of instructions with all task cycles.
+        for field in tuple(d['cpu']):
+            missing = [int(t['tid']) for t in tasks if field not in t and
+                       (any(k in t for k in FIELDS) or int(t.get('ut',0))>0)]
+            if missing:
+                results['warnings'].setdefault('partial_events_'+target,{})[field]=missing
+                d.setdefault('partial_cpu',{})[field] = d['cpu'].pop(field)
         if (d.get('ut',0) or d.get('st',0)) and not d['cpu']:
             results['warnings']['no_perf_'+target] = True
         d['task'] = [dict(tid=int(t['tid']),comm=t['comm'],

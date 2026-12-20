@@ -70,6 +70,12 @@ SF_END
         r['warnings']['fault_stream']={'lost':1}
         with self.assertRaises(ValueError):
             summary(r,shown)
+    def test_partial_cpu(self):
+        raw = TEXT.replace('cycles=100/5/5','cycles=100/5/5 insns=500/5/5')
+        r=report(next(records(raw)))
+        self.assertNotIn('insns',r['targets']['gles']['cpu'])
+        self.assertEqual(r['targets']['gles']['partial_cpu']['insns']['scaled'],500)
+        self.assertEqual(r['warnings']['partial_events_gles']['insns'],[12])
     def test_partial(self):
         with self.assertRaises(ValueError):
             list(records(TEXT.split('PMU end')[0]))

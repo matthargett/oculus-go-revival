@@ -94,6 +94,8 @@ python3 -B pmu_report.py --json "$OUT/counters" > "$OUT/pmu.json"
   enabled / running and then adds them. `coverage` is total running time
   divided by total enabled time. The count is an estimate under
   multiplexing. Check `n`, the number of reporting tasks, and the errors.
+  If a counter is absent for a task reporting other events or user CPU
+  time, look under `partial_cpu` for the subtotal from other tasks.
   A task asleep for the whole capture can have zero running time and no
   count. The cap is 144 attached tasks across the three processes.
 * The Marlin Kryo driver maps generic PMUv3 hardware and cache events.
