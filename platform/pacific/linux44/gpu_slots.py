@@ -10,7 +10,7 @@ from pmu_report import records
 
 # LOW word offset of slot zero, count of consecutive 64-bit RBBM slots.
 # Marlin drivers/gpu/msm/{a5xx_reg.h,adreno_a5xx.c}.
-BLOCKS = {7:(0x400,4), 8:(0x408,8), 9:(0x418,8), 10:(0x428,12), 24:(0x3f0,4)}
+BLOCKS = {7:(0x400,4), 8:(0x408,8), 9:(0x418,8), 10:(0x428,12), 11:(0x440,8), 23:(0x450,2), 24:(0x3f0,4)}
 STAMP = re.compile(r'\[\s*(\d+)\.(\d{1,9})\]\s+pacific-pc (cp|read)=(\d+) '
                    r'epoch=(\d+) pid=(\d+) (.*)$')
 
