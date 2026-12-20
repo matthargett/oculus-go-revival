@@ -31,8 +31,8 @@ Report the first requested and displayed intervals, steady gaps and
 audio underruns separately. A startup improvement alone cannot establish
 smooth sustained output.
 
-On the Go guest the six-second sample produced 4 long display gaps with
-the original scheduling, 5 waiting for audio at 15 ms, and 10 and 7
-waiting at 34 ms. The sink gate eliminated the large first target jump
+The raw layer history showed 4 long intervals for the original
+scheduling. Only 2 survived the [release and adjacency checks](INTERVALS.md).
+The corresponding gated counts were 5 at 15 ms and 10 and 7 at 34 ms. The sink gate eliminated the large first target jump
 but a longer lead did not improve steady presentation. Keep the old lead
 as the control and measure the layer before changing it.

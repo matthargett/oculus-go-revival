@@ -1,5 +1,9 @@
 # Where the Go waits for a frame
 
+The [counter and movie follow-up](pacific-counters.md) identifies the
+source of the extra Vulkan page faults, tests A530 selector lifetime
+and checks which Cinema timestamps represent plausible intervals.
+
 The three Prism clients produce about 37 stereo pairs/s. A second GPU pass
 was costing many of the display updates between those pairs. On the same
 Go, we replaced the rotated composition pass with a native portrait window
@@ -246,8 +250,10 @@ periods per image. A gap over 50 ms exceeds that regular pattern.
 | 176 | 180 | 103.9 | 178 | 111.3 | 10 |
 | 177 | 180 | 100.9 | 180 | 111.2 | 7 |
 
-All runs returned all 180 callbacks. Several actual presentation gaps
-exceeded 100 ms. The first-to-last callback result alone is insufficient
+All runs returned all 180 callbacks. Several raw timestamp gaps
+exceeded 100 ms. Later tracing showed that initial timestamps can
+precede release or latch. Treat these early values as unverified.
+The first-to-last callback result alone is insufficient
 for a smooth-playback claim. Prism's private producer frame IDs are
 unavailable for the codec surface. Do not infer per-frame IMU age there.
 
