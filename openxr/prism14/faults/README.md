@@ -35,3 +35,16 @@ a storage access, a GPU page fault or a shader register spill.
 A syscall at every mark changes CPU scheduling. Verify the result in a
 separate run with PACIFIC_VK_FAULTS=0, using process counters and layer
 timestamps. Do not use these instrumented runs for a performance claim.
+
+## Check a suspected allocation site
+
+See the [Go measurements and symbol matching steps](findings.md). Use
+the matching driver and libc before interpreting the defaults. Obtain a
+private log with frame history enabled and counters with optional app
+fault sites. The analysis expects one Vulkan session and the Go test
+thread names. An empty series gives no evidence of per-frame behavior.
+
+```sh
+python3 -B test_attribution.py
+python3 -B attribution.py "$PRIVATE/counters" "$PRIVATE/vulkan.log"
+```
