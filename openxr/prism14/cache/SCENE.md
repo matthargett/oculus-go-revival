@@ -45,7 +45,8 @@ The scene and lighting render passes each use the original array
 attachment and two Vulkan multiview subpasses. View masks 1 then 2 keep
 each subpass on a fixed layer. Each subpass has its own compatible
 pipeline and binds all state again. Both read a single frame uniform
-through `gl_ViewIndex`. The two full-size resolves read separate uniforms.
+through `gl_ViewIndex` in the fragment shader, without a flat vertex
+varying for the eye. The two full-size resolves read separate uniforms.
 This takes two draws per intermediate. It does not restore reliable
 single-draw mask-3 replay on the affected driver.
 
