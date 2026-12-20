@@ -59,3 +59,9 @@ It cannot establish visual stability or the GPU cost on a headset.
 
 The [lighting profile](LIGHTING.md) trades the third GI pair for a lower
 lighting cost and adds scene-specific shadow and intersection shortcuts.
+
+Dawn resolves the two eyes separately. Each final draw already binds
+a uniform containing the selected eye in `opts.w`. Use it for the layer,
+view and rotation in the detail shader. The preceding multiview passes
+still require their varying. If the resolve becomes a multiview draw,
+switch it back to a per-view source and repeat both eye checks.
