@@ -100,6 +100,16 @@ PY
                  "$d"/arm64-v8a/libwebgpu_dawn.a | shasum -a 256 -c -
              opts+=(-DPRISM_DAWN_VULKAN_ONLY -DPRISM_VK -Wl,--wrap=dlsym)
              python3 -B ../dawn-vk/prepare.py "$PACIFIC_DAWN_VULKAN"
+             case ${PACIFIC_DAWN_COMPARE:-0}:${PACIFIC_DAWN_VULKAN} in
+               0:*) ;;
+               1:verify) opts+=(-DPRISM_DAWN_COMPARE) ;;
+               *) echo 'PACIFIC_DAWN_COMPARE=1 requires Dawn Vulkan verification' >&2; exit 2 ;;
+             esac
+             case ${PACIFIC_DAWN_EXTREMA:-0} in
+               0) ;;
+               1) opts+=(-DPRISM_DAWN_EXTREMA) ;;
+               *) echo 'PACIFIC_DAWN_EXTREMA must be 0 or 1' >&2; exit 2 ;;
+             esac
              if [[ $PACIFIC_DAWN_VULKAN == verify ]]; then opts+=(-DPRISM_DAWN_VERIFY); fi
              backend=(../dawn-vk/renderer.cpp "$d"/arm64-v8a/libwebgpu_dawn.a -lvulkan -lz) ;;
            *) echo 'PACIFIC_DAWN_VULKAN must be 0, 1 or verify' >&2; exit 2 ;;

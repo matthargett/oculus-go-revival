@@ -14,3 +14,5 @@ for sub in vulkan vk_video; do ln -s "${toolchains[0]}/$sub" "$tmp/$sub"; done
 "$tmp/test_bridge"
 python3 -B test_prepare.py
 python3 -B test_uniform.py
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror test-extrema.cpp -o "$tmp/test-extrema"
+"$tmp/test-extrema"

@@ -3,6 +3,9 @@
 // Only linked into the experimental Prism Vulkan client. Dawn's native
 // proc resolver is private to this DSO. No system table is changed.
 #include <cstring>
+#ifdef PRISM_DAWN_EXTREMA
+#include "extrema.h"
+#endif
 #include <type_traits>
 #include <dlfcn.h>
 
@@ -181,10 +184,30 @@ static VkResult VKAPI_CALL device(VkPhysicalDevice p,const VkDeviceCreateInfo* c
     }
     return r;
 }
+#ifdef PRISM_DAWN_EXTREMA
+static VkResult VKAPI_CALL shaderModule(VkDevice d,const VkShaderModuleCreateInfo *info,
+                                        const VkAllocationCallbacks *a,VkShaderModule *out){
+    auto fn=reinterpret_cast<PFN_vkCreateShaderModule>(originalDevice(d,"vkCreateShaderModule"));
+    if(!fn)return VK_ERROR_INITIALIZATION_FAILED;
+    extrema::Edit edit;
+    if(info && !info->pNext && !(info->codeSize%4) &&
+       edit.prepare(info->pCode,info->codeSize/4)){
+        auto copy=*info;
+        copy.pCode=edit.words.data();
+        LOG("DVK extrema bytes=%zu min=%u max=%u clamp=%u",info->codeSize,
+            edit.mins,edit.maxes,edit.clamps);
+        return fn(d,&copy,a,out);
+    }
+    return fn(d,info,a,out);
+}
+#endif
 static PFN_vkVoidFunction VKAPI_CALL resolveDevice(VkDevice d,const char* name) {
     auto p=originalDevice(d,name);
     if(!p || d!=binding.device)return p;
 #define PROC(api,call) if(!strcmp(name,"vk" #api))return (PFN_vkVoidFunction)call
+#ifdef PRISM_DAWN_EXTREMA
+    PROC(CreateShaderModule,shaderModule);
+#endif
     PROC(CreateRenderPass,renderPass);
     if(!strcmp(name,"vkCreateRenderPass2KHR") || !strcmp(name,"vkCreateRenderPass2")) {
         createPass2KHR=(PFN_vkCreateRenderPass2KHR)p;
