@@ -42,11 +42,17 @@ for name in "${@:-}"; do
     mkdir -p "$dir"
     cp "$loader" "$dir/libopenxr_loader.so"
     cp classes.dex "$name/"
-    python3 -B - "$s/AndroidManifest.xml" "$name" <<'PY'
+    python3 -B - "$s/AndroidManifest.xml" "$name" "${PACIFIC_PANEL_NATIVE:-0}" <<'PY'
 from pathlib import Path
 import sys
 n=sys.argv[2]
 s=Path(sys.argv[1]).read_text().replace('org.gorevival.prism','org.gorevival.xr14.'+n).replace('"25"','"34"')
+native=sys.argv[3]
+if native not in ('0','1'):
+    raise SystemExit("Expected PACIFIC_PANEL_NATIVE=0 or 1")
+if native=='1':
+    assert s.count('android:screenOrientation="landscape"')==1
+    s=s.replace('android:screenOrientation="landscape"', 'android:screenOrientation="portrait"')
 s=s.replace('android:versionCode="1"','android:versionCode="3"')
 # Once another fullscreen task takes over, let NativeActivity run its teardown.
 # A paused XR session still owns both triple-buffered swapchains.
