@@ -13,3 +13,4 @@ for sub in vulkan vk_video; do ln -s "${toolchains[0]}/$sub" "$tmp/$sub"; done
     -I"$HYPERXR/include" -I"$tmp" test_bridge.cpp -o "$tmp/test_bridge"
 "$tmp/test_bridge"
 python3 -B test_prepare.py
+python3 -B test_uniform.py

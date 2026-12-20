@@ -95,3 +95,19 @@ For the full `verify.sh` audit, build the regular apps and runtime first.
 Build Dawn last and export `PACIFIC_DAWN_VULKAN` with the same value
 when running the audit so its dependency and scratch-source checks
 select the matching backend.
+
+## Separate-draw eye uniform
+
+The scene and bounce draws already bind a separate 128-byte uniform
+buffer per eye. Set `PACIFIC_DAWN_EYE_UNIFORM=1` with the Dawn Vulkan
+client to read that eye index directly in each fragment. The build
+removes the flat integer output and uses first instance zero for both
+eyes. Eye selection, draw count and sample locations are unchanged.
+The optional build leaves the GLES WGSL untouched. The default is
+`0`, which retains the original first-instance varying.
+
+Compare verification builds before timing. Check the `DVK eye uniform`
+marker, both eye hashes, ceiling diagnostics, then repeat without
+readback. A native program comparison can establish whether the
+compiler removed an LDLV instruction. Flat varying loads, cache events
+and private register spills are distinct measurements.
