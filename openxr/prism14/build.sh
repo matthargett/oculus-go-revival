@@ -65,7 +65,13 @@ if [[ $USE_IMU = 1 ]]; then
     sed -e 's/versionCode="15"/versionCode="16"/' -e 's/display prototype/BMI055 diagnostic/' \
         AndroidManifest.xml > "$manifest"
 fi
-if [[ $USE_VK = 1 ]]; then files+=(-DGFX_VK "${prefix}wsi.cpp" -lvulkan); fi
+case ${PACIFIC_VK_FAULTS:-0} in
+    0) if [[ $USE_VK = 1 ]]; then files+=(-DGFX_VK "${prefix}wsi.cpp" -lvulkan); fi ;;
+    1) [[ $PACIFIC_WARP = 1 && ${PACIFIC_WARP_AUDIT:-0} = 0 && ${PACIFIC_VK_REPLAY:-0} = 0 ]] || exit 2
+       python3 -B faults/phase.py warp
+       files+=(-DGFX_VK build/wsi-fault.cpp -lvulkan) ;;
+    *) exit 2 ;;
+esac
 lib=build/lib/arm64-v8a/libpacificxr.so
 "$TOOL/aarch64-linux-android34-clang++" -std=c++17 -O2 -mcpu=kryo -fPIC -shared -nostdlib++ -fno-exceptions -fno-rtti \
   -fvisibility=hidden -I. -I"$HYPERXR/src" -I"$HYPERXR/include" \

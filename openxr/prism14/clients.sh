@@ -84,7 +84,14 @@ PY
     files=(classes.dex lib/arm64-v8a/libopenxr_loader.so lib/arm64-v8a/libprism.so)
     case "$name" in
       gles) backend=("${prefix}gles.cpp" -lEGL -lGLESv3);;
-      vulkan) backend=(-DPRISM_VK "${prefix}vulkan.cpp" -lvulkan);;
+      vulkan)
+        case ${PACIFIC_VK_FAULTS:-0} in
+          0) backend=(-DPRISM_VK "${prefix}vulkan.cpp" -lvulkan) ;;
+          1) [[ ${XR_GPU:-0} = 0 && ${PACIFIC_VK_REPLAY:-0} = 0 ]] || exit 2
+             python3 -B ../faults/phase.py scene
+             backend=(-DPRISM_VK vulkan-fault.cpp -lvulkan) ;;
+          *) exit 2 ;;
+        esac ;;
       dawn)
          opts=(-std=c++20 -static-libstdc++ -ffunction-sections -fdata-sections -Wl,--gc-sections,--exclude-libs,ALL -I"$d/dawn-headers/include")
          backend=("${prefix}renderer.cpp" "$d"/arm64-v8a/libwebgpu_dawn.a -lEGL -lGLESv3 -lz)
