@@ -18,9 +18,6 @@ def apply(filename, source, subpasses=False, spare=False):
     if filename=='shaders.py':
         edit('layout(push_constant) uniform Frame', 'layout(std140,set=1,binding=0) uniform Frame')
         if multiview:
-            if spare:
-                import spare_view
-                return spare_view.apply(filename,source)
             # Fetch ViewIndex where the eye is used. Retain the multiview
             # extension and leave both GLES stages unchanged.
             edit('        if multi:\n            eye =',
@@ -31,6 +28,9 @@ def apply(filename, source, subpasses=False, spare=False):
                  """        if multi and not gl:
             expr=expr.replace('viewID','int(gl_ViewIndex)')
         frag += '\\nvoid main(){color='""")
+            if spare:
+                import spare_view
+                return spare_view.apply(filename,source)
             return source
         # GLES remains multiview. Vulkan selects each eye via a uniform.
         if source.count('        if multi:\n')!=3:
