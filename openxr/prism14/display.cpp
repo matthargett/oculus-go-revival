@@ -341,9 +341,13 @@ XrResult gfxEnumerateFormats(int64_t *formats,uint32_t capacity,uint32_t *count)
     return XR_SUCCESS;
 }
 XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSwapchainGfx **out,uint32_t *count) {
+    // wsi::images includes VK_IMAGE_USAGE_TRANSFER_SRC_BIT for all
+    // Vulkan eyes. Let clients request that use for explicit readback.
+    XrSwapchainUsageFlags usage=XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT|XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+    if(s->vulkan)usage|=XR_SWAPCHAIN_USAGE_TRANSFER_SRC_BIT;
     if(ci->arraySize!=1 || ci->faceCount!=1 || ci->sampleCount!=1 || ci->mipCount!=1 ||
        ci->createFlags || ci->width>2560 || ci->height>2560 ||
-       ci->usageFlags & ~(XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT|XR_SWAPCHAIN_USAGE_SAMPLED_BIT))
+       (ci->usageFlags & ~usage))
         return XR_ERROR_FEATURE_UNSUPPORTED;
     auto sc=static_cast<HxSwapchainGfx*>(calloc(1,sizeof(HxSwapchainGfx)));
     if(!sc) return XR_ERROR_OUT_OF_MEMORY;
