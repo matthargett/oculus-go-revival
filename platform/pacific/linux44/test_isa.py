@@ -46,6 +46,14 @@ class TestISA(TestCase):
             with self.assertRaises(ValueError):
                 mem(x)
 
+    def test_arithmetic(self):
+        full = (2 << 61) | (1 << 52)
+        mad = (3 << 61) | (7 << 55)
+        words = ops(full, full | (3 << 53), full | (9 << 53) | (2 << 40),
+                    mad | (1 << 40), mad | (1 << 13), 2 << 61, END)
+        self.assertEqual(program(words)['arithmetic'],
+                         {'add.f': 1, 'mul.f': 1, 'floor.f': 3, 'mad.f32': 2})
+
     def test_bounds(self):
         for data in (bytes(127), bytes(128), b'', ops(END, END), ops(END, 1),
                      ops(END)[:-8], ops(END) + ops(END)):
