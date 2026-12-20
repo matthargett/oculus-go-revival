@@ -7,6 +7,10 @@ separate these three stages. All tests used one stationary Pacific EVT.
 The Linux 4.4.302 tests used temporary RAM boots. Each returned to Android
 7.1.1 with matching before and after SHA-256 digests for both boot partitions.
 
+See the [later frame and memory study](pacific-latch.md) for direct
+hardware composition, higher detail, per-frame pose age and the USB-backed
+framework trial.
+
 ## Frame cadence
 
 The apps used the Android OpenXR loader and two independent 1280×1440
