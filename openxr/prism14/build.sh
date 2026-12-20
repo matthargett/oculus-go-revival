@@ -8,11 +8,19 @@ export USE_VK=${USE_VK:-1}
 export USE_IMU=${USE_IMU:-0}
 case "$USE_IMU" in 0|1) ;; *) echo 'USE_IMU must be 0 or 1' >&2; exit 2;; esac
 export PACIFIC_WARP=${PACIFIC_WARP:-0}
+warp_source=warp.py
+case ${PACIFIC_VK_REPLAY:-0} in
+    0) ;;
+    1) [[ $PACIFIC_WARP = 1 && ${PACIFIC_WARP_AUDIT:-0} = 0 && ${PACIFIC_VK_FAULTS:-0} = 0 ]] || exit 2
+       python3 -B cache/warp.py
+       warp_source=build/replay/warp.py ;;
+    *) exit 2 ;;
+esac
 case $PACIFIC_WARP in
     0) ;;
     1) [[ $USE_IMU = 1 && $USE_VK = 1 && ${XR_PERF:-0} = 0 ]] || exit 2
        python3 -B lens.py "${PACIFIC_MESH:?Set PACIFIC_MESH to the private v6 mesh}" build/lens.h
-       python3 -B warp.py build/warp.h ;;
+       PYTHONPATH=. python3 -B "$warp_source" build/warp.h ;;
     *) exit 2 ;;
 esac
 python3 -B prepare.py
@@ -50,6 +58,8 @@ case ${PACIFIC_GRID_ANCHOR:-0} in
 esac
 variant=check
 manifest=AndroidManifest.xml
+# Only the WSI translation unit uses generated source in replay mode.
+if [[ ${PACIFIC_VK_REPLAY:-0} = 1 ]]; then prefix=build/replay/; fi
 if [[ $USE_IMU = 1 ]]; then
     files+=(-DPACIFIC_IMU)
     variant=imu

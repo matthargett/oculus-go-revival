@@ -69,5 +69,7 @@ for target in ['runtime','gles','vulkan','dawn']:
         assert 'AArch64' in info and ('xrNegotiateLoaderRuntimeInterface' if target=='runtime' else 'ANativeActivity_onCreate') in info
         deps=set(re.findall(r'Shared library: \[(.*)\]',info))
         assert set(expected)<=deps and deps<=set(expected+['liblog.so','libandroid.so','libdl.so','libm.so','libc.so']),deps
+        if target=='runtime':
+            assert (b'XR_REPLAY api=warp' in so.read_bytes())==(os.getenv('PACIFIC_VK_REPLAY')=='1')
         print(target,hashlib.sha256(so.read_bytes()).hexdigest(),' '.join(sorted(deps)))
 PY
