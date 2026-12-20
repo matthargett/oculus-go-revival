@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Accept only one preselected, hashed image in a storage-free RAM lab.
-// Never mount a mutable ADB upload. Copy into a sealed anonymous fd first.
+// The storage-free lab accepts only pinned image data. Seal and verify local
+// uploads. With the optional host reader, verify each chunk before use.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <dlfcn.h>
@@ -351,6 +351,9 @@ static void run_app_checks(void) {
     }
 }
 
+#if TEST_HOST_FRAMEWORK
+#include "framework-host.h"
+#endif
 int main(int argc,char **argv) {
 #if TEST_ZYGOTE
     if (argc==2 && !strcmp(argv[1],"--idmap2d")) return idmap_request();
@@ -369,7 +372,11 @@ int main(int argc,char **argv) {
     check(!unshare(CLONE_NEWNS));
     check(!mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL));
 #endif
+#if TEST_HOST_FRAMEWORK
+    int src=host_stage();
+#else
     int src=stage(INPUT,FW_BYTES,FW_HASH);
+#endif
     check(!mkdir(ROOT,0755));
     mount_loop(src,ROOT,"squashfs",0,0,FW_BYTES);
 #if TEST_ACTIVITIES && TEST_TRIM_LOOP_CACHE
