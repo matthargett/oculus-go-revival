@@ -10,7 +10,7 @@ To test producer replay alongside [warp replay](README.md), set
 the APKs. Run `python3 -B cache/test_scene.py` as well. This setting
 changes only the Vulkan producer. It is incompatible with per-API
 fault probes and GPU timers. It does not enable Vulkan multiview.
-Rebuild with `PACIFIC_VK_SPLIT_REPLAY=0` for native multiview.
+Disable this mode before selecting native multiview.
 
 The replay producer records two scene passes, two lighting passes
 and two resolves. The first four passes use separate 2D attachment
@@ -24,3 +24,32 @@ are written for both eyes on every frame.
 Check XR_REPLAY scene and warp counts separately, measure actual
 presentation timing and run both static and chronological eye checks.
 Keep private APKs, raw frames and calibration files local.
+
+## Native multiview with one eye per subpass
+
+On the Adreno 530 with the Pixel Vulkan 1.1.87 driver, the first replay
+of a render pass using view mask 3 leaves layer 0 stale. In a diagnostic
+capture, each intermediate target's color and flag addresses advanced
+one array pitch during the first execution. Reusing the recording left
+the left eye motionless even as the right eye continued to animate.
+
+To try an alternative on this device, set the following variables before
+building the clients and verifying the APKs.
+
+```sh
+export PACIFIC_VK_SPLIT_REPLAY=0 PACIFIC_VK_SUBPASS_REPLAY=1
+python3 -B cache/test_scene.py
+```
+
+The scene and lighting render passes each use the original array
+attachment and two Vulkan multiview subpasses. View masks 1 then 2 keep
+each subpass on a fixed layer. Each subpass has its own compatible
+pipeline and binds all state again. Both read a single frame uniform
+through `gl_ViewIndex`. The two full-size resolves read separate uniforms.
+This takes two draws per intermediate. It does not restore reliable
+single-draw mask-3 replay on the affected driver.
+
+Set both replay options to 0 to restore the default producer. As with
+split replay, use chronological captures of both eyes. A single stereo
+pair and an app frame-rate counter can both look correct with a frozen
+first eye.
