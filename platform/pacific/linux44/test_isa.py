@@ -65,6 +65,22 @@ class TestISA(TestCase):
             with self.assertRaises(ValueError):
                 mem(x)
 
+    def test_compare_operands(self):
+        cmp = (2 << 61) | (5 << 53) | (5 << 48) | 0x001d001d
+        step_a, step_b, repeat = 1 << 43, 1 << 51, 2 << 40
+        # Both widths, unequal NOP bits, fixed and incrementing repeats.
+        matches = (cmp, cmp | (1 << 52), cmp | step_b, cmp | repeat,
+                   cmp | repeat | step_a | step_b)
+        # Different component, modifier, condition, and mismatched stepping.
+        others = (cmp ^ 1, cmp ^ (1 << 31), cmp ^ (1 << 48),
+                  cmp | repeat | step_a, cmp | repeat | step_b)
+        for word in matches + others:
+            counts = program(ops(word, END))['opcode_slots']
+            self.assertEqual(counts['cmps.f'], 1)
+            self.assertEqual(counts['cmps.f_same_src_cond5'], int(word in matches))
+        for word in (cmp ^ (1 << 53), cmp ^ (1 << 61)):
+            self.assertEqual(program(ops(word, END))['opcode_slots']['cmps.f_same_src_cond5'], 0)
+
     def test_opcode_slots(self):
         compare = (2 << 61) | (5 << 53)
         select = (3 << 61) | (9 << 55)
@@ -74,7 +90,7 @@ class TestISA(TestCase):
         words = ops(compare, compare | (1 << 52), select | repeated, mad | repeated,
                     select | alternate, mad | alternate, END) + ops(compare)
         self.assertEqual(program(words)['opcode_slots'],
-                         {'cmps.f': 2, 'sel.b32': 1, 'mad.f32': 1})
+                         {'cmps.f': 2, 'cmps.f_same_src_cond5': 0, 'sel.b32': 1, 'mad.f32': 1})
         self.assertEqual(program(words)['arithmetic']['mad.f32'], 4)
 
     def test_arithmetic(self):
