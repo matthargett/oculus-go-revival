@@ -12,6 +12,13 @@ if [[ -z ${TOOL:-} ]]; then
     TOOL=${toolchains[0]}
 fi
 export PATH="$JAVA_HOME/bin:$PATH" TOOL
+
+# The first mask-7 submission alone cannot validate persistent eye targets.
+# Share the startup check selection between clients.sh and verify.sh.
+if [[ ${PACIFIC_VK_SPARE_REPLAY:-0} = 1 && -z ${PACIFIC_VK_STEREO_TEST+x} ]]; then
+    export PACIFIC_VK_STEREO_TEST=1
+fi
+
 # A clean checkout does not require building or packaging any VrApi code.
 local_key() {
     if [[ ! -f "$ks" ]]; then

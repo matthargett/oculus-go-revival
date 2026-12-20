@@ -64,8 +64,16 @@ on those views, export the following before building and verifying.
 ```sh
 export PACIFIC_VK_SPLIT_REPLAY=0 PACIFIC_VK_SUBPASS_REPLAY=0
 export PACIFIC_VK_SPARE_REPLAY=1
+unset PACIFIC_VK_STEREO_TEST
 python3 -B cache/test_scene.py
+python3 -B cache/test_stereo.py
 ```
+
+With this option, building and verifying the app automatically selects
+the [hidden stereo check](STEREO.md). The log must show either three
+passing submissions or the verified fresh-command fallback. Use an
+explicit `PACIFIC_VK_STEREO_TEST=0` only to reproduce the earlier
+unguarded bench control.
 
 Both intermediate passes use view mask 7. The vertex shader clips view
 0 and the fragment shader reads `gl_ViewIndex` directly. A right

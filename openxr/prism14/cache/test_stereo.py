@@ -11,6 +11,26 @@ base = Path(__file__).resolve().parents[2] / 'scene'
 
 
 class StereoTest(unittest.TestCase):
+    def test_build_and_audit_default(self):
+        # Source the shared build setup with placeholder dependency paths.
+        root = Path(__file__).resolve().parents[1]
+        env = {k: '/unused' for k in ('REPO', 'HYPERXR', 'JAVA_HOME', 'BUILD_TOOLS',
+                                      'ANDROID_JAR', 'ANDROID_NDK_HOME', 'SHADER_TOOLS')}
+        for spare, override, want in ((None, None, '-'), ('0', None, '-'),
+                                      ('1', None, '1'), ('1', '0', '0'),
+                                      ('1', '1', '1'), ('0', 'negative', 'negative'),
+                                      ('1', 'bad', 'bad')):
+            opts = env.copy()
+            if spare is not None:
+                opts['PACIFIC_VK_SPARE_REPLAY'] = spare
+            if override is not None:
+                opts['PACIFIC_VK_STEREO_TEST'] = override
+            # A separate process must inherit the same value as the build.
+            cmd = """set -eu; source ./common.sh
+                /bin/bash -c 'echo "${PACIFIC_VK_STEREO_TEST--}"'"""
+            value = subprocess.check_output(['/bin/bash', '-c', cmd], env=opts, cwd=root, text=True)
+            self.assertEqual(value.strip(), want, (spare, override))
+
     source = (base / 'vulkan.cpp').read_text()
     shader = (base / 'shaders.py').read_text()
 
