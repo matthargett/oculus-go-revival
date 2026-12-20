@@ -105,10 +105,15 @@ struct task {
     struct statrow first,last;
 };
 static struct task tasks[MAX_TASKS];
-// One metadata page plus 1, 4 or 16 data pages per initial task and fault type.
-// Store TID, CPU and time only. Never request memory addresses or call chains.
+// Default samples carry TID, CPU and time. The opt-in probe uses a
+// separate input layout for the foreground application's threads only.
 #define RING_PAGE 4096
+#if PACIFIC_FAULT_SITES
+#define MAX_FAULTS 12288
+static unsigned app_pid;
+#else
 #define MAX_FAULTS 8192
+#endif
 struct fault {
     struct perf_event_header h;
     uint32_t pid, tid;
@@ -135,6 +140,13 @@ static void open_fault_streams(size_t n){
             .config=k?PERF_COUNT_SW_PAGE_FAULTS_MAJ:PERF_COUNT_SW_PAGE_FAULTS_MIN,
             .sample_period=1,.sample_type=PERF_SAMPLE_TID|PERF_SAMPLE_TIME|PERF_SAMPLE_CPU,
             .use_clockid=1,.clockid=CLOCK_MONOTONIC,.disabled=1};
+#if PACIFIC_FAULT_SITES
+        int with_sites=(unsigned)tasks[i].p->pid==app_pid;
+        if(with_sites){
+            a.sample_type|=PERF_SAMPLE_IP|PERF_SAMPLE_ADDR|PERF_SAMPLE_REGS_USER;
+            a.sample_regs_user=UINT64_C(1)<<30; // AArch64 LR
+        }
+#endif
         struct fault_stream *s=&stream[i][k];
         s->fd=syscall(__NR_perf_event_open,&a,tasks[i].tid,-1,-1,PERF_FLAG_FD_CLOEXEC);
         if(s->fd<0){error=errno;fail++;continue;}
@@ -146,6 +158,9 @@ static void open_fault_streams(size_t n){
                      (!strncmp(name,"Cinema",6)||!strcmp(name,"Jit_thread_pool"))?8:
 #endif
                      (!strcmp(name,"PrismWarp")||!strncmp(name,"Thread-",7))?4:1;
+#if PACIFIC_FAULT_SITES
+        if(with_sites)pages*=2;
+#endif
         s->bytes=RING_PAGE*pages;
         s->map=mmap(NULL,RING_PAGE+s->bytes,PROT_READ|PROT_WRITE,MAP_SHARED,s->fd,0);
         if(s->map==MAP_FAILED){error=errno;goto failed;}
@@ -165,7 +180,12 @@ static void ring_copy(size_t bytes,void *dst,const uint8_t *data,uint64_t pos,si
     memcpy(dst,data+offset,part);
     if(part<size)memcpy((uint8_t*)dst+part,data,size-part);
 }
+#if PACIFIC_FAULT_SITES
+#include "fault-sites.h"
+static void drain(struct perf_event_mmap_page *m,int tid,int k,size_t bytes,int with_sites){
+#else
 static void drain(struct perf_event_mmap_page *m,int tid,int k,size_t bytes){
+#endif
     const uint8_t *data=(const uint8_t*)m+RING_PAGE;
     uint64_t tail=m->data_tail;
     uint64_t head=__atomic_load_n(&m->data_head,__ATOMIC_ACQUIRE);
@@ -174,6 +194,19 @@ static void drain(struct perf_event_mmap_page *m,int tid,int k,size_t bytes){
         struct perf_event_header h;
         ring_copy(bytes,&h,data,tail,sizeof h);
         if(h.size<sizeof h||h.size>head-tail)break;
+#if PACIFIC_FAULT_SITES
+        if(h.type==PERF_RECORD_SAMPLE&&with_sites){
+            struct fault item;
+            struct attribution site;
+            if(!decode_site(bytes,data,tail,h.size,&item,&site)||item.tid!=(uint32_t)tid)bad++;
+            else if(nfault==MAX_FAULTS)skipped++;
+            else{
+                sites[nfault]=site;
+                faults[nfault]=item;
+                fault_kind[nfault++]=k;
+            }
+        }else
+#endif
         if(h.type==PERF_RECORD_SAMPLE&&h.size==sizeof(struct fault)){
             struct fault item;
             ring_copy(bytes,&item,data,tail,sizeof item);
@@ -195,7 +228,11 @@ static void collect_faults(size_t n,int end){
         struct fault_stream *s=&stream[i][k];
         if(s->fd<0)continue;
         if(end)ioctl(s->fd,PERF_EVENT_IOC_DISABLE,0);
+#if PACIFIC_FAULT_SITES
+        drain(s->map,tasks[i].tid,k,s->bytes,(unsigned)tasks[i].p->pid==app_pid);
+#else
         drain(s->map,tasks[i].tid,k,s->bytes);
+#endif
         if(end){munmap(s->map,RING_PAGE+s->bytes);close(s->fd);s->fd=-1;}
     }
 }
@@ -205,8 +242,15 @@ static void report_faults(int64_t first,int64_t last){
     for(unsigned i=0;i<nfault;i++){
         const struct fault *e=&faults[i];
         if((int64_t)e->ns<first||(int64_t)e->ns>=last)continue;
+#if PACIFIC_FAULT_SITES
+        printf("PMU fault ns=%"PRIu64" pid=%u tid=%u cpu=%u major=%u",
+               e->ns,e->pid,e->tid,e->cpu,fault_kind[i]);
+        if(e->pid==app_pid)report_site(i);
+        putchar('\n');
+#else
         printf("PMU fault ns=%"PRIu64" pid=%u tid=%u cpu=%u major=%u\n",
                e->ns,e->pid,e->tid,e->cpu,fault_kind[i]);
+#endif
     }
 }
 
@@ -433,6 +477,9 @@ static void collect(int app,int seconds){
     int64_t stamps[MAX_SEC+1]={0};
     int ok[MAX_SEC+1]={0},gpu_error=0;
     struct statrow process[MAX_SEC+1][N(p)]={0};
+#if PACIFIC_FAULT_SITES
+    site_snapshot(p[0].pid);
+#endif
     open_fault_streams(n);
     int64_t start=now();
     read_cpu(n,0);

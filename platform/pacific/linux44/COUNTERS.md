@@ -41,8 +41,8 @@ and the ART JIT pool to handle concentrated startup faults.
 
 Use the [activities profile](STAGE-FRAMEWORK.md) with all its normal
 services, compositor and GPU inputs. Add `--profile-display HELPER` to the
-`lineage_lab.py` build. HELPER is one of the two static executables built
-above with Android NDK 30.0.16248370. Pass the physical path, for example
+`lineage_lab.py` build. HELPER must match a pinned static build made
+with Android NDK 30.0.16248370. Pass the physical path, for example
 `/private/tmp/...` on macOS. The builder rejects symbolic links in all
 components, multiple hard links and unrecognized binaries. It copies the
 verified bytes directly into the ramdisk. There is no pin override.
@@ -114,6 +114,34 @@ bank conflict event was busy. All five trace requests completed on each
 of those runs. The stricter packaging and runtime checks in this harness
 require their own device verification.
 
+## Optional app fault sites
+
+Use a private RAM guest. This probe leaves the perf access policy in
+place. It changes sampling cost and memory use. Build either the standalone
+profile or the held [slot audit](GPU-SLOTS.md) with forward slot order.
+
+```sh
+PACIFIC_FAULT_SITES=1 ./build-pacific-counters.sh "$OUT/sites"
+PACIFIC_FAULT_SITES=1 PACIFIC_KEEP=1 PACIFIC_LM=1 PACIFIC_GPU_AUDIT=1 \
+  ./build-pacific-counters.sh "$OUT/held-sites"
+python3 -B -m unittest test_fault_sites test_pmu test_display_profile
+```
+
+Pass the resulting helper to the same `--profile-display` harness. Run
+`pmu_report.py --json` on its output. Only the selected application gets
+IP, fault address and user x30 sampling. SurfaceFlinger and the hardware
+composer keep the original format. The helper doubles app ring data
+pages and allows 12,288 records per capture.
+
+The probe takes one snapshot of up to 8,192 app mappings before sampling.
+For user faults, `pc` and `lr` are known executable basenames with
+hexadecimal file offsets or `unknown`. Only 64-bit samples provide LR.
+The `area` field gives a mapping class, such as `kgsl-3d0`, without a
+mapping offset. No virtual addresses or paths are printed by this probe.
+Keep logs private. A map can change or be reused. LR is a return-site
+clue, not a call stack. Match the exact ELF build ID and translate file
+offsets through its load segments before checking instructions.
+
 ## Interpret the results
 
 * The `PMU timing` first and last timestamps are monotonic nanoseconds.
@@ -123,10 +151,10 @@ require their own device verification.
   copy-on-write or first touch. It does not imply disk I/O.
 * The optional evidence for individual faults comes from per-task Linux
   software perf rings. Each event includes PID, TID, CPU, monotonic time
-  and minor or major classification. No program counter, fault address or
-  memory contents are requested. Group by timestamp, since ring order
+  and minor or major classification. Default profiles omit addresses.
+  No profile samples memory contents. Group by timestamp, since ring order
   follows TID. Only threads attached at the start have a ring. Watch for
-  setup failures, lost or throttled samples, the 8,192-record cap and
+  setup failures, lost or throttled samples, the default 8,192-record cap and
   a mismatch with the process totals. Boundary reads occur consecutively.
   Keep both counts if they differ.
 * Hardware samples cover the attached tasks' user mode. Each event gives
