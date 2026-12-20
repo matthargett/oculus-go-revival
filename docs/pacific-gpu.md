@@ -1,5 +1,8 @@
 # Why one Prism eye froze on the Go
 
+See [guarded single-draw replay and missed presentations](pacific-replay.md)
+for the startup check, Dawn Vulkan measurements and the MSAA comparison.
+
 These tests cover a Go RAM guest running Linux 4.4.302, Android 14 and the
 Pixel Vulkan 1.1.87 driver (Adreno 530, driver 0x80180000). Keep ordinary
 one-draw multiview with **fresh commands** as the default. Never cache the
