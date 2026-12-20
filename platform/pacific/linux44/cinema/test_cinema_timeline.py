@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import unittest
-from cinema_timeline import join, PANEL_NS
+from cinema_timeline import join, intervals, PANEL_NS
 
 def fixture():
     layer = 'SurfaceView[org.gorevival.cinema14/org.gorevival.cinema14.Cinema](BLAST)#3'
@@ -41,6 +41,14 @@ class Timeline(unittest.TestCase):
         with self.assertRaises(ValueError):join(log.replace('frame=1 ','frame=2 '),t)
         with self.assertRaises(ValueError):join(log,t.replace(r[0],r[0].replace(r[0].split()[0],'1')))
         with self.assertRaises(ValueError):join(log,t.replace('SF_END','',1))
+    def test_shared_present(self):
+        log,t,r=fixture()
+        t=t.replace(r[10].split()[1],r[9].split()[1])
+        with self.assertRaises(ValueError):join(log,t)
+        a,rows=intervals(t)
+        self.assertEqual((a['distinct_presents'],a['shared_presents']),(179,1))
+        self.assertIsNone(rows[9]['desired_ns'])
+        self.assertEqual(a['gaps_gt50ms'],1)
     def test_disjoint(self):
         log,t,r=fixture()
         for row in r[78:96]:

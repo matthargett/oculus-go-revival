@@ -42,7 +42,7 @@ def samples(log):
     return origin, rows
 
 
-def presentations(text):
+def groups(text):
     layer = one(r"^LAYER=(.*)$", text).strip()
     if not re.fullmatch(r"SurfaceView\[org\.gorevival\.cinema14/[^\s\]]+\]\(BLAST\)#\d+", layer):
         raise ValueError("expected one direct movie layer")
@@ -62,8 +62,9 @@ def presentations(text):
             # A present can precede the requested time slightly.
             if not 0 < present < 2**62 or not 0 < desired < 2**62:
                 continue
-            if shown.setdefault(present, (desired, ready)) != (desired, ready):
-                raise ValueError("conflicting layer timestamp")
+            by_target = shown.setdefault(present, {})
+            if by_target.setdefault(desired, ready) != ready:
+                raise ValueError("conflicting readiness timestamp")
             current.add(present)
         if not current:
             continue
@@ -72,7 +73,42 @@ def presentations(text):
         prior = current
     if not shown:
         raise ValueError("no layer timestamps")
-    return layer, sorted((p,d,a) for p,(d,a) in shown.items())
+    return layer, sorted(shown.items())
+
+
+def presentations(text):
+    layer, timestamps = groups(text)
+    if any(len(entries) != 1 for _, entries in timestamps):
+        raise ValueError("shared present time, use --layer-only for intervals")
+    return layer, [(p, *next(iter(entries.items()))) for p, entries in timestamps]
+
+
+def intervals(text):
+    # Consecutive distinct layer timestamps remain observable even when
+    # codec logs are missing or several buffers share one present fence.
+    layer, timestamps = groups(text)
+    prior = None
+    rows = []
+    ticks = Counter()
+    for p, entries in timestamps:
+        row = dict(present_ns=p, requests=len(entries),
+                   desired_ns=next(iter(entries)) if len(entries) == 1 else None)
+        if prior is not None:
+            gap = p-prior
+            steps = round(gap/PANEL_NS)
+            if steps < 1:
+                raise ValueError("shorter than half a panel period")
+            row.update(previous_gap_ns=gap, panel_ticks=steps)
+            ticks[steps] += 1
+        rows.append(row)
+        prior = p
+    gaps = [r["previous_gap_ns"] for r in rows[1:]]
+    report = dict(layer=layer, distinct_presents=len(rows),
+                  shared_presents=sum(r["requests"] > 1 for r in rows),
+                  ticks=dict(sorted(ticks.items())),
+                  max_layer_gap_us=max(gaps, default=0)//1000,
+                  gaps_gt50ms=sum(g > 50000000 for g in gaps))
+    return report, rows
 
 
 def join(log, timeline):
@@ -122,8 +158,14 @@ if __name__ == "__main__":
     cli.add_argument("log", type=Path)
     cli.add_argument("timeline", type=Path)
     cli.add_argument("--csv", type=Path)
+    cli.add_argument("--layer-only", action="store_true",
+                     help="report layer intervals only, without assigning frame IDs")
     args = cli.parse_args()
-    report, frames = join(args.log.read_text(errors='replace'), args.timeline.read_text())
+    text = args.timeline.read_text()
+    if args.layer_only:
+        report, frames = intervals(text)
+    else:
+        report, frames = join(args.log.read_text(errors='replace'), text)
     if args.csv:
         with args.csv.open('x', newline='') as stream:
             fields = list(dict.fromkeys(k for f in frames for k in f))
