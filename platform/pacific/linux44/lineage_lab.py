@@ -300,6 +300,7 @@ class Lineage:
                                 f"-DTEST_HEALTH={int(self.args.health)}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_SDM_EXTENSION={int(self.args.sdm_extension)}",
+                                f"-DTEST_DISPLAY_NICE={int(self.args.display_nice)}",
                                 f"-DTEST_DISPLAY_RTPRIO={int(self.args.display_rtprio)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
                                 f"-DTEST_IMU_READER={int(bool(self.reader))}",
@@ -434,6 +435,8 @@ if __name__ == "__main__":
     cli.add_argument("--health", action="store_true", help="add read-only vendor battery diagnostics")
     cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
     cli.add_argument("--sdm-extension", action="store_true", help="require the display strategy plugin in the health volume")
+    cli.add_argument("--display-nice", action="store_true",
+                     help="start SurfaceFlinger and HWC with niceness -10 in the activity guest")
     cli.add_argument("--display-rtprio", action="store_true", help="allow HWC and SurfaceFlinger to request FIFO priority up to 2")
     cli.add_argument("--zygote", action="store_true")
     cli.add_argument("--suspend-service",type=Path)
@@ -467,6 +470,8 @@ if __name__ == "__main__":
     require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
     require(not args.health or args.composer, "health test requires composer")
     require(not args.sdm_extension or args.health, "--sdm-extension requires --health")
+    require(not args.display_nice or (args.activities and args.composer),
+            "--display-nice requires --activities and --composer")
     require(not args.display_rtprio or (args.activities and args.composer),
             "--display-rtprio requires --activities and --composer")
     require(not args.composer or args.zygote, "composer requires Zygote")

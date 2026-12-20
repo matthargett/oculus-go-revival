@@ -91,6 +91,12 @@ static void start_hal(const char *bin,int uid) {
         int compositor=!strcmp(bin,"/system/bin/surfaceflinger") ||
                        !strcmp(bin,"/vendor/bin/hw/android.hardware.graphics.composer@2.1-service");
 #if TEST_COMPOSER && TEST_ACTIVITIES
+#if TEST_DISPLAY_NICE
+        // Only these children start with higher CFS priority. Keep the
+        // system UID transition, no-new-privileges and RT budget intact.
+        if(compositor && uid==1000)
+            check(!setpriority(PRIO_PROCESS,0,-10));
+#endif
 #if TEST_DISPLAY_RTPRIO
         // Let these two services request low FIFO priorities themselves.
         // Do not grant CAP_SYS_NICE or change the kernel RT budget.
