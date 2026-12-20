@@ -101,6 +101,11 @@ DISPLAY_AUDITS = {
     # App-only fault sites, alone and with the held LM slot audit.
     904776: ("eb15981da1216f7ccfbd2a93b16af3c94e50d3bf2ff86f37138a7ffaf9d30ceb",),
     906792: ("1d53f05874ce2cea1d7b1916aac6343f4c5cc429d3392a7a69ba0a139a7306b6",),
+    # Held tile diagnostic with application fault sites, both slot orders.
+    907240: (
+        "bdb24294b968864057ba6c4786f15f4603752e2fc7ac7efc09d64513317a279b",
+        "c12375ee73fc03c1e15267e92d5710d279d381c77ce3b46d35477ac854b75659",
+    ),
 }
 
 def display_profile(args):
