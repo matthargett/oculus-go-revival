@@ -42,6 +42,7 @@ def verified_spans(log, timeline, trace=None, streamed=False, hz=19200000):
         start = i+1
     spans.append((start,len(windows)))
     out = []
+    whole = {}
     for start, end in spans:
         if end-start < 2:
             reasons['isolated'] += end-start
@@ -57,8 +58,11 @@ def verified_spans(log, timeline, trace=None, streamed=False, hz=19200000):
             if any(f.id in data[1] for _,_,f in matched):
                 # Keep whole-trace counter and GPU statistics out of the spans.
                 stats = trace_stats(data, matched, frames, hz)
+                # GPU matching uses all worker posts and does not require the
+                # corresponding layer row. Preserve one copy for this run.
+                whole['whole_trace_gpu'] = stats.pop('gpu')
                 for k in ('commits','mdp_commits','present_markers','commit_gap_ms','dispatch_gap_ms',
-                          'gpu','sf_scheduler_events'):
+                          'sf_scheduler_events'):
                     stats.pop(k)
                 result['trace'] = stats
         out.append(result)
@@ -67,7 +71,7 @@ def verified_spans(log, timeline, trace=None, streamed=False, hz=19200000):
     slots = sum(max(0,round((b[0]-a[0])/SCAN)-1) for a,b in zip(windows,windows[1:]))
     return dict(layer_rows=len(windows), full_layer_missing_slots=slots,
                 verified_rows=sum(r['matched'] for r in out), excluded=dict(reasons),
-                verified_missing_slots=sum(r['missing_slots'] for r in out), spans=out)
+                verified_missing_slots=sum(r['missing_slots'] for r in out), spans=out, **whole)
 
 
 if __name__ == '__main__':
