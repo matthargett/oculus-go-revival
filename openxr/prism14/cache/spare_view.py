@@ -13,7 +13,8 @@ def apply(name,source):
         edit("        vertex += '}\\n'", """        if multi and not gl:
             vertex += 'if(gl_ViewIndex==0)gl_Position=vec4(0.,0.,2.,1.);\\n'
         vertex += '}\\n'""")
-        edit("else 'int(gl_ViewIndex)'", "else 'max(int(gl_ViewIndex)-1,0)'")
+        edit("expr=expr.replace('viewID','int(gl_ViewIndex)')",
+             "expr=expr.replace('viewID','(int(gl_ViewIndex)>>1)')")
         return source
 
     edit('    uint32_t mask=3;', '    uint32_t mask=7;')
