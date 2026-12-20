@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Record each eye separately to avoid stale first views on the A530."""
+from pathlib import Path
+
+
+def apply(filename, source):
+    def edit(old, new):
+        nonlocal source
+        if source.count(old) != 1:
+            raise ValueError('unexpected source at '+old)
+        source=source.replace(old,new)
+    def remove(start,end):
+        edit(source[source.index(start):source.index(end,source.index(start))],'')
+    if filename=='shaders.py':
+        edit('layout(push_constant) uniform Frame', 'layout(std140,set=1,binding=0) uniform Frame')
+        # GLES remains multiview. Vulkan selects each eye via a uniform.
+        if source.count('        if multi:\n')!=3:
+            raise ValueError('unexpected multiview stages')
+        source=source.replace('        if multi:\n','        if gl and multi:\n')
+        edit("        frag += '\\nvoid main(){color='",
+             """        if multi and not gl:
+            expr=expr.replace('viewID','int(opts.w)')
+        frag += '\\nvoid main(){color='""")
+    if filename=='vulkan.cpp':
+        edit('    Target stereo[2], eyes[2][count];','''    Target layers[2][2], eyes[2][count];
+    VkImageView stereo[2];''')
+        edit('bool target(Target &out, VkImage image, bool multi) {',
+             'bool target(Target &out, VkImage image, bool multi, uint32_t layer=0) {')
+        edit('view.viewType=multi?VK_IMAGE_VIEW_TYPE_2D_ARRAY:VK_IMAGE_VIEW_TYPE_2D;',
+             'view.viewType=VK_IMAGE_VIEW_TYPE_2D;')
+        edit('view.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,multi?2u:1u};',
+             'view.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,layer,1};')
+        remove('    uint32_t mask=3;', '    VkRenderPassCreateInfo rp')
+        edit('    rp.pNext=multi?&views:nullptr;\n','')
+        edit('    if (!target(vk.stereo[i],vk.image[i],true)) return false;', '''    for(uint32_t e=0;e<2;++e)
+        if(!target(vk.layers[i][e],vk.image[i],true,e))return false;
+    VkImageViewCreateInfo read{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    read.image=vk.image[i];
+    read.viewType=VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    read.format=format;
+    read.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,2};
+    VK(vkCreateImageView(d,&read,nullptr,&vk.stereo[i]));''')
+        edit('vk.stereo[i].view','vk.stereo[i]')
+        remove('    auto features=(PFN_vkGetPhysicalDeviceFeatures2)', '    uint32_t n=16;')
+        edit('    dc.pNext=&views;\n','')
+        edit('Vulkan 1.1 native multiview enabled mask=3', 'Vulkan 1.1 two-pass stereo replay')
+        edit('        begin.renderArea.extent={size,uint32_t(eye<0?innerHeight:height)};',
+             '        begin.renderArea.extent={size,uint32_t(p.pipe==vk.resolve.pipe?height:innerHeight)};')
+        edit('vk.set[eye>=0?1:0]','vk.set[p.pipe==vk.resolve.pipe?1:0]')
+        edit('        pass(i?vk.bounce:vk.scene, vk.stereo[i], inner, -1);',
+             '''        for(int eye=0;eye<2;++eye)
+            pass(i?vk.bounce:vk.scene,vk.layers[i][eye],inner,eye);''')
+        edit('        release(vk.stereo[i]);', '''        for(auto target:vk.layers[i])release(target);
+        if(vk.stereo[i])vkDestroyImageView(d,vk.stereo[i],nullptr);''')
+
+        edit('#include "prism.h"', '#include "prism.h"\n#include "../cache/uniforms.h"')
+        edit('    uint32_t frame;', '''    RenderUniforms uniforms;
+    uint32_t right[count], recorded, submissions;
+    bool valid[count];''')
+        edit('    VkPushConstantRange push{VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame)};', '''    if(!vk.uniforms.init(vk.binding.physicalDevice,d,count*2,VK_SHADER_STAGE_FRAGMENT_BIT))return false;
+    VkDescriptorSetLayout sets[]={vk.setLayout,vk.uniforms.layout};''')
+        edit('''    layout.setLayoutCount=layout.pushConstantRangeCount=1;
+    layout.pSetLayouts=&vk.setLayout;
+    layout.pPushConstantRanges=&push;''', '''    layout.setLayoutCount=2;
+    layout.pSetLayouts=sets;''')
+        edit('''bool draw(const Frame &f,const uint32_t indices[2]) {
+    auto slot=vk.frame++%count;
+    VkCommandBuffer cmd=vk.cmds[slot];
+    auto fence=&vk.done[slot];
+    auto d=vk.binding.device;
+    VK(vkWaitForFences(d,1,fence,VK_TRUE,UINT64_MAX));
+    VK(vkResetFences(d,1,fence));''', '''static bool record(VkCommandBuffer cmd,uint32_t slot,const uint32_t indices[2]) {''')
+        edit('    bi.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;\n','')
+        edit('        Frame constants=f;\n','')
+        edit('            constants.opts[3]=float(eye);\n','')
+        edit('        vkCmdPushConstants(cmd,vk.layout,VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(constants),&constants);',
+             '        vk.uniforms.bind(cmd,vk.layout,2*slot+uint32_t(eye));')
+        edit('    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};', '''    return true;
+}
+
+bool draw(const Frame &f,const uint32_t indices[2]) {
+    // Two eyes are acquired independently. A changed right eye invalidates
+    // the command buffer indexed by the left eye, never its neighbours.
+    uint32_t slot=indices[0];
+    if(slot>=count || indices[1]>=count)return false;
+    VkCommandBuffer cmd=vk.cmds[slot];
+    auto fence=&vk.done[slot];
+    auto d=vk.binding.device;
+    VK(vkWaitForFences(d,1,fence,VK_TRUE,UINT64_MAX));
+    if(!vk.valid[slot] || vk.right[slot]!=indices[1]) {
+        if(!record(cmd,slot,indices))return false;
+        vk.right[slot]=indices[1];
+        vk.valid[slot]=true;
+        ++vk.recorded;
+    }
+    for(int eye=0;eye<2;++eye) {
+        Frame constants=f;
+        constants.opts[3]=float(eye);
+        vk.uniforms.write(2*slot+eye,constants);
+    }
+    VK(vkResetFences(d,1,fence));
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};''')
+        edit('    VK(vkQueueSubmit(vk.queue,1,&submit,*fence));','''    VK(vkQueueSubmit(vk.queue,1,&submit,*fence));
+    if(++vk.submissions%256==0)LOG("XR_REPLAY api=scene recorded=%u submitted=%u",vk.recorded,vk.submissions);''')
+        edit('    if (vk.layout) vkDestroyPipelineLayout(d,vk.layout,nullptr);',
+             '    if (vk.layout) vkDestroyPipelineLayout(d,vk.layout,nullptr);\n    vk.uniforms.destroy(d);')
+    return source
+
+
+if __name__=='__main__':
+    for name in ('vulkan.cpp','shaders.py'):
+        p=Path(name)
+        Path("replay-"+name).write_text(apply(name,p.read_text()))
