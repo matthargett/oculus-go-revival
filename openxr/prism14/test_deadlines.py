@@ -116,6 +116,26 @@ class TestDeadlines(unittest.TestCase):
         with self.assertRaises(ValueError):
             report(log, timeline, trace)
 
+    def test_elided_task_name(self):
+        def queued(tid, name, ctx, ts):
+            return event(ts*1000, f'ctx={ctx} ctx_prio=8 ts={ts} queued=1',
+                         'adreno_cmdbatch_queued', f'{name}-{tid}')
+        trace = '\n'.join((queued(44,'PrismWarp',5,1),queued(44,'<...>',5,2),
+                           queued(45,'<...>',5,3),queued(44,'<...>',6,4)))
+        *_,batches = trace_data(trace,LAYER,True)
+        self.assertEqual(batches[5,2]['task'],'PrismWarp')
+        self.assertTrue(batches[5,2]['inferred'])
+        self.assertEqual(batches[5,3]['task'],'<...>')
+        self.assertEqual(batches[6,4]['task'],'<...>')
+        *_,conflict = trace_data(trace+'\n'+queued(44,'Other',5,5),LAYER,True)
+        self.assertEqual(conflict[5,2]['task'],'<...>')
+
+    def test_elided_latch(self):
+        log,timeline,trace = capture()
+        head,last = trace.rsplit('\n',1)
+        trace = head+'\n'+last.replace('surfaceflinger-','<...>-')
+        self.assertEqual(report(log,timeline,trace)['trace']['marker_latches'],3)
+
     def test_duplicate_marker(self):
         log, timeline, trace = capture()
         with self.assertRaises(ValueError):

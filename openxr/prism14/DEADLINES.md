@@ -60,6 +60,10 @@ A rejected capture should be recorded as missing diagnostic coverage.
   to incomplete transitions.
 * KGSL batches are joined on context and nonzero command timestamp.
   A PrismWarp queue event must fall between pose sample and swap return.
+  When ftrace loses a task name, the analyzer uses only a unique observed
+  name on the same thread and GPU context. It reports these in
+  `matched_warp_inferred_comm`. A missing SurfaceFlinger name is accepted
+  only for a uniquely identified main thread with a named commit marker.
   `warp_wait_active` spans hardware submission ticks to execution start.
   `warp_active` spans start to retire. `other_active` includes all
   non-warp batches, which can include unrelated clients. The default
