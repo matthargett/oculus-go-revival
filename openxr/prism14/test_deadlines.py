@@ -147,6 +147,20 @@ class TestDeadlines(unittest.TestCase):
         self.assertEqual(stats['same_context_queue_order'],
                          {'over_13ms':1,'over_13ms_within_4ms':1})
 
+    def test_preempted_inside_latch_buffers(self):
+        log, timeline, trace = capture()
+        latch = 9*SCAN
+        trace = trace.replace(event(latch-100000, 'B|33|commit 10'),
+                              event(latch-4600000, 'B|33|commit 10')+'\n'+
+                              event(latch-4000000, 'B|33|latchBuffers'))
+        self.assertEqual(report(log, timeline, trace)['trace']['marker_latches'],3)
+        trace = trace.replace(event(latch-4000000, 'B|33|latchBuffers'),
+                              event(latch+200000, 'B|33|latchBuffers'))
+        trace = trace.replace(event(latch+10000, f'I|33|latchBuffer {LAYER} - 10'),
+                              event(latch+350000, f'I|33|latchBuffer {LAYER} - 10'))
+        with self.assertRaises(ValueError):
+            report(log, timeline, trace)
+
     def test_duplicate_marker(self):
         log, timeline, trace = capture()
         with self.assertRaises(ValueError):

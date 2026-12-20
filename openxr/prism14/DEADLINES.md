@@ -42,9 +42,10 @@ A rejected capture should be recorded as missing diagnostic coverage.
   native window deadline alone cannot establish a dropped frame.
 * In `trace`, compare `marker_latches` and `counts.intervals` against the
   complete history. Each layer latch marker must match an actual frame
-  ID inside the same commit. The native latch timestamp must match the
-  latchBuffers entry within 3 ms, using the layer marker if no group
-  marker exists. A commit without that layer's latch
+  ID inside the same commit. The native latch must fall between group
+  entry and the matching per-layer marker, allowing 0.1 ms of timestamp
+  uncertainty. Without a group marker only a latch within 3 ms before
+  the matching layer marker is accepted. A commit without that layer's latch
   is distinct from a long commit interval. A gap with consecutive commits
   and latch intervals no greater than 1.5 scans is grouped under
   `after_latch`. Inspect `gaps` to see when frame readiness, dispatch,
