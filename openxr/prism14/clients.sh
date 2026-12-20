@@ -43,13 +43,13 @@ case ${XR_GPU:-0} in
 esac
 case ${PACIFIC_PACKET_PROBE:-0} in
     0) ;;
-    1|pressure)
+    1|pressure|relief)
         [[ ${XR_GPU:-0} = 0 && ${PACIFIC_VK_FAULTS:-0} = 0 && ${PACIFIC_VK_SPLIT_REPLAY:-0} = 0 && ${PACIFIC_VK_SUBPASS_REPLAY:-0} = 0 ]] || exit 2
-        if [[ $PACIFIC_PACKET_PROBE = pressure ]]; then
+        if [[ $PACIFIC_PACKET_PROBE != 1 ]]; then
             [[ $# = 1 && $1 = vulkan ]] || exit 2
         fi
         python3 -B ../packets/inject.py "$PACIFIC_PACKET_PROBE" ;;
-    *) echo 'PACIFIC_PACKET_PROBE must be 0, 1 or pressure' >&2; exit 2 ;;
+    *) echo 'PACIFIC_PACKET_PROBE must be 0, 1, pressure or relief' >&2; exit 2 ;;
 esac
 "$cc" -O2 -mcpu=kryo -fPIC -c "$glue/android_native_app_glue.c" -o glue.o
 scene_replay=0

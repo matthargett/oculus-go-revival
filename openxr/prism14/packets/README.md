@@ -16,9 +16,12 @@ python3 -B packets/test_probe.py
 PACIFIC_PACKET_PROBE=1 ./clients.sh gles vulkan dawn
 # After collecting those three runs
 PACIFIC_PACKET_PROBE=pressure ./clients.sh vulkan
+# Keep the pressure report and APK separate from the relief control
+PACIFIC_PACKET_PROBE=relief ./clients.sh vulkan
+python3 -B packets/test_pressure.py
 ```
 
-The default is `0` and builds the ordinary clients. The two diagnostic
+The default is `0` and builds the ordinary clients. The diagnostic
 settings cannot be combined with GPU timing, page-fault or scene
 replay instrumentation. The preparation script edits only build copies.
 Use fresh build output directories for separate experiments.
@@ -68,3 +71,22 @@ them in reverse order without an indexed array. A compiler may spill,
 recompute or transform them. Check the generated ISA and private allocation
 before calling either a spill. Both controls feed clip-space depth within
 the valid range, leaving XY, UV and the fragment programs unchanged.
+
+### Recompute the prefix
+
+The relief control keeps the indexed-array test unchanged. In the
+resolve vertex shader it consumes the upper 161 values first and then
+recomputes the initial 120 values before finishing the same reverse-order
+reduction. The recomputation depends on the current accumulator. Every
+step takes the fractional part of a finite nonnegative input, so converting
+the accumulator to an integer produces zero and preserves the vertex ID.
+Both paths use the same precise FP32 expressions.
+
+Run `test_pressure.py` with `SHADER_TOOLS` set to the pinned compiler
+directory. It validates optimized SPIR-V and checks all three vertex IDs.
+The expected peak of simultaneously live fractional results falls from
+281 to 161. Each multiply, add and fractional-part count rises from
+561 to 681, plus conversion and index arithmetic. This deliberately trades
+extra computations for lower peak register demand. Use the ISA reports
+to compare private accesses on each device. These control shaders are
+synthetic and cannot establish frame-rate gains for normal content.
