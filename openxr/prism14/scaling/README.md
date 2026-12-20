@@ -100,3 +100,8 @@ and 1.2 million box queries. It includes nearly parallel and perpendicular
 rays. The test requires zero false rejections and less than 1 mm chord
 length difference. The synthetic sample distribution does not estimate
 a frame's rejection rate.
+
+## Higher detail on the direct floor
+
+See [mixed-rate floor shading](DETAIL.md) for per-output-pixel checker
+footprints while keeping reflections and lighting at the source size.
