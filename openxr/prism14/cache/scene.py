@@ -4,7 +4,12 @@ from pathlib import Path
 import os
 
 
-def apply(filename, source, subpasses=False, spare=False):
+def apply(filename, source, subpasses=False, spare=False, check='0'):
+    if check!='0':
+        if not (subpasses ^ spare):
+            raise ValueError('stereo test requires one uninstrumented multiview variant')
+        if check not in ('1','negative') or (check=='negative' and not subpasses):
+            raise ValueError('negative control requires paired build')
     if subpasses and spare:
         raise ValueError('choose either paired subpasses or a spare view')
     multiview=subpasses or spare
@@ -17,6 +22,9 @@ def apply(filename, source, subpasses=False, spare=False):
         edit(source[source.index(start):source.index(end,source.index(start))],'')
     if filename=='shaders.py':
         edit('layout(push_constant) uniform Frame', 'layout(std140,set=1,binding=0) uniform Frame')
+        if check=='negative':
+            # Use the original flat view ID for the mask-3 regression.
+            return source
         if multiview:
             # Fetch ViewIndex where the eye is used. Retain the multiview
             # extension and leave both GLES stages unchanged.
@@ -132,6 +140,13 @@ bool draw(const Frame &f,const uint32_t indices[2]) {
             edit('    for(int eye=0;eye<2;++eye) {', '''    vk.uniforms.write(3*slot,f);
     for(int eye=0;eye<2;++eye) {''')
             edit('2*slot+eye,constants','3*slot+1+eye,constants')
+            if check!='0':
+                import stereo_test
+                if check=='negative':
+                    return stereo_test.apply(source,0)
+                if spare:
+                    import spare_view
+                    return stereo_test.apply(spare_view.apply(filename,source),1)
             if spare:
                 import spare_view
                 return spare_view.apply(filename,source)
@@ -176,6 +191,8 @@ bool draw(const Frame &f,const uint32_t indices[2]) {
         if (pipeline->pipe)''')
             edit('Vulkan 1.1 native multiview enabled mask=3',
                  'Vulkan 1.1 multiview replay masks=1,2')
+            if check=='1':
+                return stereo_test.apply(source,0)
     return source
 
 
@@ -184,4 +201,5 @@ if __name__=='__main__':
         p=Path(name)
         subpasses=os.getenv('PACIFIC_VK_SUBPASS_REPLAY')=='1'
         spare=os.getenv('PACIFIC_VK_SPARE_REPLAY')=='1'
-        Path("replay-"+name).write_text(apply(name,p.read_text(),subpasses,spare))
+        check=os.getenv('PACIFIC_VK_STEREO_TEST','0')
+        Path("replay-"+name).write_text(apply(name,p.read_text(),subpasses,spare,check))

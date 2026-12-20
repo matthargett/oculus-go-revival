@@ -75,11 +75,17 @@ for target in ['runtime','gles','vulkan','dawn']:
             split=os.getenv('PACIFIC_VK_SPLIT_REPLAY')=='1'
             subpasses=os.getenv('PACIFIC_VK_SUBPASS_REPLAY')=='1'
             spare=os.getenv('PACIFIC_VK_SPARE_REPLAY')=='1'
+            check=os.getenv('PACIFIC_VK_STEREO_TEST','0')
+            assert check in ('0','1','negative')
+            negative=check=='negative'
+            assert check=='0' or (subpasses or spare)
+            assert not negative or subpasses
+            assert (b'XR_STEREO_TEST mode=' in so.read_bytes())==(check!='0')
             assert sum((split,subpasses,spare))<=1
             assert (b'Vulkan 1.1 multiview replay mask=7 eyes=1,2' in so.read_bytes())==spare
             assert (b'XR_REPLAY api=scene' in so.read_bytes())==(split or subpasses or spare)
-            assert (b'Vulkan 1.1 multiview replay masks=1,2' in so.read_bytes())==subpasses
+            assert (b'Vulkan 1.1 multiview replay masks=1,2' in so.read_bytes())==(subpasses and not negative)
             assert (b'Vulkan 1.1 two-pass stereo replay' in so.read_bytes())==split
-            assert (b'Vulkan 1.1 native multiview enabled' in so.read_bytes())!=(split or subpasses or spare)
+            assert (b'Vulkan 1.1 native multiview enabled' in so.read_bytes())==(negative or not (split or subpasses or spare))
         print(target,hashlib.sha256(so.read_bytes()).hexdigest(),' '.join(sorted(deps)))
 PY
