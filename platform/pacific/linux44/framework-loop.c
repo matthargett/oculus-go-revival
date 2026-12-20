@@ -29,18 +29,36 @@ static int logfd;
 #if TEST_ACTIVITIES && TEST_TRIM_LOOP_CACHE
 // Advice for loop0 only. Never target a nested APEX loop, the memfd or any disk.
 #include <sys/statvfs.h>
+#if TEST_HOST_FRAMEWORK
+#include <linux/magic.h>
+#include <sys/vfs.h>
+#endif
 static int cache_fd = -1;
 static int open_cache(int image) {
-    const int seals=F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_WRITE|F_SEAL_SEAL;
     struct stat src,dev,mounted;
     struct statvfs fs;
-    if (fstat(image,&src) || !S_ISREG(src.st_mode) || src.st_size!=FW_BYTES ||
-            fcntl(image,F_GET_SEALS)!=seals) return -1;
+    if (fstat(image,&src) || !S_ISREG(src.st_mode) || src.st_size!=FW_BYTES) return -1;
+#if TEST_HOST_FRAMEWORK
+    // Only the private, read-only, chunk-verified FUSE mount has this fd.
+    // Keep the FUSE page cache warm. Advise only its duplicate loop layer.
+    struct statfs host;
+    int flags=fcntl(image,F_GETFL);
+    if (flags<0 || (flags&O_ACCMODE)!=O_RDONLY || src.st_ino!=2 || src.st_uid ||
+            (src.st_mode&07777)!=0400 || fstatfs(image,&host) ||
+            host.f_type!=FUSE_SUPER_MAGIC || fstatvfs(image,&fs) || !(fs.f_flag&ST_RDONLY))
+        return -1;
+#else
+    const int seals=F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_WRITE|F_SEAL_SEAL;
+    if (fcntl(image,F_GET_SEALS)!=seals) return -1;
+#endif
     int fd=open("/dev/block/loop0",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
     if (fd<0) return -1;
     struct loop_info64 info={0};
     if (fd<3 || fstat(fd,&dev) || !S_ISBLK(dev.st_mode) ||
             ioctl(fd,LOOP_GET_STATUS64,&info) || info.lo_number || info.lo_offset ||
+#if TEST_HOST_FRAMEWORK
+            !(info.lo_flags&LO_FLAGS_READ_ONLY) ||
+#endif
             stat(ROOT,&mounted) || mounted.st_dev!=dev.st_rdev ||
             statvfs(ROOT,&fs) || !(fs.f_flag&ST_RDONLY) || !(info.lo_flags&LO_FLAGS_AUTOCLEAR) ||
             info.lo_sizelimit!=FW_BYTES || info.lo_device!=src.st_dev || info.lo_inode!=src.st_ino) {
