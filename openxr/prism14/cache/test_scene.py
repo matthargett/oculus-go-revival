@@ -40,7 +40,10 @@ class Replay(unittest.TestCase):
 
     def test_subpass_replay(self):
         shader=scene.apply('shaders.py',(base/'shaders.py').read_text(),subpasses=True)
-        self.assertIn('int(gl_ViewIndex)',shader)
+        self.assertIn("expr=expr.replace('viewID','int(gl_ViewIndex)')",shader)
+        self.assertIn("if multi:\n            header +=",shader)
+        self.assertIn("if gl and multi:\n            eye =",shader)
+        self.assertIn("if gl and multi:\n            vertex +=",shader)
         self.assertIn('layout(std140,set=1,binding=0)',shader)
         self.assertNotIn('int(opts.w)',shader)
         vk=scene.apply('vulkan.cpp',(base/'vulkan.cpp').read_text(),subpasses=True)
