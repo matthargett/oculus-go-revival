@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "prism.h"
 #include "frame.h"
+#include "dawn-encode-mode.h"
+#if PRISM_DAWN_ENCODE
+#include "encode.h"
+#endif
 #include "start.h"
 #include <dawn/native/VulkanBackend.h>
 #include "shader.h"
@@ -45,6 +49,9 @@ bool init(XrInstance xr,XrSystemId id){
         ERR("DVK missing shared enable2 device/queue");return false;
     }
     LOG("Dawn Vulkan ready: enable2 matched instance, device, graphics queue");
+#if PRISM_DAWN_ENCODE
+    LOG("DVK pre-encode enabled");
+#endif
 #ifdef PRISM_DAWN_EYE_UNIFORM
     LOG("DVK eye uniform for separate draws");
 #endif
@@ -105,18 +112,7 @@ bool images(XrSwapchain eyes[2]){
     return !state->errors;
 }
 
-bool draw(const Frame& f,const uint32_t indices[2]){
-    wgpu::Device dev(state->device);
-    wgpu::Queue queue(state->queue);
-    bridge::Submission s{};
-    for(unsigned e=0;e<2;++e){
-        if(indices[e]>=bridge::available[e])return false;
-        s.targets[e]=&bridge::eye[e][indices[e]];
-        auto data=eyeData(f,e);
-        queue.WriteBuffer(r.uniform[e],0,&data,sizeof data);
-    }
-    if(s.targets[0]->image==s.targets[1]->image)return false;
-    auto enc=dev.CreateCommandEncoder();
+static void recordPasses(wgpu::CommandEncoder& enc){
     for(unsigned i=0;i<3;++i)for(unsigned e=0;e<2;++e){
         wgpu::RenderPassColorAttachment color{.view=r.view[i][i==2?0:e],.loadOp=wgpu::LoadOp::Clear,.storeOp=wgpu::StoreOp::Store};
         wgpu::RenderPassDescriptor desc{.colorAttachmentCount=1,.colorAttachments=&color};
@@ -130,7 +126,42 @@ bool draw(const Frame& f,const uint32_t indices[2]){
 #endif
         pass.End();
     }
+}
+
+#if PRISM_DAWN_ENCODE
+// The pinned Vulkan backend only retains CPU commands in Finish. It binds
+// the acquired targets later, in Queue::SubmitImpl during RecordCommands.
+wgpu::CommandBuffer encodeFrame(){
+    if(!state || !state->device || state->errors)return {};
+    wgpu::Device dev(state->device);
+    auto enc=dev.CreateCommandEncoder();
+    if(!enc)return {};
+    recordPasses(enc);
     auto cb=enc.Finish();
+    if(state->errors)return {};
+    return cb;
+}
+
+bool drawEncoded(const Frame& f,const uint32_t indices[2],wgpu::CommandBuffer cb){
+    if(!cb || state->errors || bridge::bad)return false;
+#else
+bool draw(const Frame& f,const uint32_t indices[2]){
+    wgpu::Device dev(state->device);
+#endif
+    wgpu::Queue queue(state->queue);
+    bridge::Submission s{};
+    for(unsigned e=0;e<2;++e){
+        if(indices[e]>=bridge::available[e])return false;
+        s.targets[e]=&bridge::eye[e][indices[e]];
+        auto data=eyeData(f,e);
+        queue.WriteBuffer(r.uniform[e],0,&data,sizeof data);
+    }
+    if(s.targets[0]->image==s.targets[1]->image)return false;
+#if !PRISM_DAWN_ENCODE
+    auto enc=dev.CreateCommandEncoder();
+    recordPasses(enc);
+    auto cb=enc.Finish();
+#endif
     bridge::current=&s;
     queue.Submit(1,&cb);
     wgpuInstanceProcessEvents(state->instance);
