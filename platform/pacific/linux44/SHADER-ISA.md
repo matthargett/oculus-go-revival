@@ -35,6 +35,11 @@ the expected shader stages and render passes before interpreting zeros.
   The observed Vulkan binaries have a single END followed by padding up to
   this boundary. HLSQ instruction length alone was inconsistent on this
   driver. The parser rejects ambiguous ENDs and unexpected layouts.
+* `arithmetic` counts selected full-precision input opcodes, expanding the
+  instruction's repeat modifier. See Mesa's [category 2](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/freedreno/isa/ir3-cat2.xml)
+  and [category 3](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/freedreno/isa/ir3-cat3.xml)
+  definitions. A static count measures generated code. The MAD mnemonic
+  alone does not establish rounding behavior or execution time.
 * `full` and `half` are encoded register footprint fields from
   `SP_{VS,FS}_CTRL_REG0`. They describe allocated register ranges. Peak
   live scalar values, occupancy and spill counts need separate evidence.
