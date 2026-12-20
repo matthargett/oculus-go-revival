@@ -19,6 +19,16 @@ class TestSpans(unittest.TestCase):
         self.assertEqual(r['excluded']['of_which_desired_equals_ready'],1)
         self.assertEqual((r['verified_missing_slots'],r['full_layer_missing_slots']),(0,1))
 
+    def test_whole_trace_gpu(self):
+        log, timeline, trace = capture()
+        expected = report(log, timeline, trace)['trace']['gpu']
+        bad = timeline.splitlines()
+        bad[4] = '1 ' + bad[4].split()[1] + ' 1'
+        result = verified_spans(log, '\n'.join(bad), trace)
+        self.assertEqual(result['whole_trace_gpu'], expected)
+        self.assertNotIn('gpu', result['spans'][0]['trace'])
+        self.assertNotIn('whole_trace_gpu', verified_spans(log, timeline))
+
     def test_exact(self):
         r = verified_spans(*capture())
         self.assertEqual(r['verified_rows'],3)

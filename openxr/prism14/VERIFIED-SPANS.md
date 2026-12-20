@@ -20,4 +20,7 @@ equality does not prove the origin of a mismatch.
 
 The optional filtered trace still has to pass the ring and byte checks.
 Only spans with overlapping layer markers include commit details.
-Whole-trace GPU counters are excluded from individual spans.
+With at least one matched marker, `whole_trace_gpu` covers the entire
+trace, including posts outside verified spans. GPU queue matching uses the
+worker's pose and swap timestamps, independently of the layer's ready
+column. Do not treat these GPU totals as counts of presented frames.
