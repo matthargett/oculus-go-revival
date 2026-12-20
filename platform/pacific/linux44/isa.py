@@ -52,6 +52,21 @@ def mem(x):
     return OPS[op], TYPES[(x >> 49) & 7], base, off, size
 
 
+def alu(words):
+    """Selected full-input A5xx FP arithmetic, including repeat modifiers."""
+    counts = {'add.f': 0, 'mul.f': 0, 'floor.f': 0, 'mad.f32': 0}
+    binary = {0: 'add.f', 3: 'mul.f', 9: 'floor.f'}
+    for x in words:
+        key = None
+        if x >> 61 == 2 and (x >> 52) & 1:
+            key = binary.get((x >> 53) & 63)
+        elif x >> 61 == 3 and ((x >> 55) & 15) == 7 and not (x >> 13) & 1:
+            key = 'mad.f32'
+        if key:
+            counts[key] += 1 + ((x >> 40) & 3)
+    return counts
+
+
 def end(x):
     # Category 0, zero immediate, opcode 6. Ignore optional sync flags.
     return (x >> 61 == 0 and (x >> 55) & 15 == 6 and
@@ -84,7 +99,7 @@ def program(data):
             counts[hit[0]] += 1
             sites.append((pc,) + hit)
     return dict(slots=slots, groups=padded // 16, sites=sites, counts=dict(counts),
-                sha256=sha256(data[:slots * 8]).hexdigest())
+                arithmetic=alu(words[:slots]), sha256=sha256(data[:slots * 8]).hexdigest())
 
 
 def shader_packets(files):
