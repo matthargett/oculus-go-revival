@@ -61,13 +61,25 @@ def entries(boot):
         pos = (pos+meta[6]+3) & ~3
 
 
-# Two reviewed NDK r30 static binaries. The alternate holds the Home
+# Default NDK r30 static binaries. The alternate holds the Home
 # selector references and measures local/global memory instructions.
 DISPLAY_PROFILES = {
     902216: "e892b57f24c284a24c2f5fc414176a97711b0b013e63566d495817610cd57793",
     903400: "2b4ab9b0283a0c65aacf41f320a92ce8544717e01309c47df56c77c6d4ae0b4d",
 }
 
+# The two slot orders have equal length. Pin both by digest.
+# Index by size only to bound the read before checking the digest.
+DISPLAY_AUDITS = {
+    902952: (
+        "dea75a4871387f7efee70fac87da386149b0b34305f8a9a621a45ad15d65e6da",
+        "edfc2d380b7163f3f529ed6a36382008324af2982df9a962713ae2f3275ebc4c",
+    ),
+    904104: (
+        "cb1b9743c627c1dcb2314d3d64f50d345966b47f57080f4f06607350c032ed2e",
+        "1321ed53199b4145da9d29de4262c5d6248be8c194444d6081eeca065ca0261a",
+    ),
+}
 
 def display_profile(args):
     path = getattr(args, "profile_display", None)
@@ -91,13 +103,16 @@ def display_profile(args):
     try:
         info = os.fstat(fd)
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and
-                info.st_size in DISPLAY_PROFILES, "unexpected display helper file")
+                (info.st_size in DISPLAY_PROFILES or info.st_size in DISPLAY_AUDITS),
+                "unexpected display helper file")
         with os.fdopen(fd, "rb", closefd=False) as stream:
             data = stream.read(info.st_size + 1)
     finally:
         os.close(fd)
+    digest = hashlib.sha256(data).hexdigest()
     require(len(data) == info.st_size and
-            hashlib.sha256(data).hexdigest() == DISPLAY_PROFILES[info.st_size],
+            (digest == DISPLAY_PROFILES.get(info.st_size) or
+             digest in DISPLAY_AUDITS.get(info.st_size, ())),
             "unexpected display helper digest")
     return data
 
@@ -235,7 +250,7 @@ class Lineage:
                              "CONFIG_SECURITY_PERF_EVENTS_RESTRICT=y"} <= config,
                             "missing restricted task PMU or kernel tracing support")
                     profile_flags = ["-DTEST_DISPLAY_PROFILE=1", f"-DPROFILE_BYTES={len(self.profile)}",
-                                     f'-DPROFILE_HASH="{DISPLAY_PROFILES[len(self.profile)]}"']
+                                     f'-DPROFILE_HASH="{hashlib.sha256(self.profile).hexdigest()}"']
                 if self.reader:
                     require({"CONFIG_MISCFIFO=y", "CONFIG_OCULUS_MINISENSOR_SPI=y"} <= config,
                             "BMI055 reader requires the Pacific minisensor and FIFO drivers")
