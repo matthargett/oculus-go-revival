@@ -110,7 +110,7 @@ for target in ['runtime','gles','vulkan','dawn']:
             spare=os.getenv('PACIFIC_VK_SPARE_REPLAY')=='1'
             probe=os.getenv('PACIFIC_VK_MRT_PROBE','')
             check=os.getenv('PACIFIC_VK_STEREO_TEST','0')
-            assert not samples or (subpasses and check=='0')
+            assert not samples or (subpasses and check=='0' and not probe)
             assert check in ('0','1','negative')
             negative=check=='negative'
             assert check=='0' or ((subpasses or spare) and not probe)

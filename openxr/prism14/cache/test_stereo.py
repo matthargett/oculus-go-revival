@@ -41,6 +41,7 @@ class StereoTest(unittest.TestCase):
         self.assertIn('vk.freshOnly=true;', cpp)
         self.assertNotIn('vkCmdNextSubpass', cpp)
         for args in (dict(check='1'), dict(spare=True, check='negative'),
+                     dict(subpasses=True, check='1', probe='single'),
                      dict(subpasses=True, check='typo')):
             with self.assertRaises(ValueError):
                 scene.apply('vulkan.cpp', self.source, **args)
