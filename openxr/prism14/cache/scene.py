@@ -87,6 +87,28 @@ def apply(filename, source, subpasses=False, spare=False, probe='', check='0'):
         edit('    uint32_t frame;', '''    RenderUniforms uniforms;
     uint32_t right[count], recorded, submissions;
     bool valid[count];''')
+        # If the compositor skips a published pair, there may be no warp
+        # read or layout transition before the next resolve into that eye.
+        # Order the actual acquired images irrespective of slot pairing.
+        edit('struct Target {','struct Target {\n    VkImage image;')
+        edit('    view.image=image;', '    out.image=image;\n    view.image=image;')
+        edit('    for (int i=0;i<2;++i) pass(vk.resolve,', '''    if (indices) {
+        VkImageMemoryBarrier output[2]{};
+        for (int i=0;i<2;++i) {
+            auto &b=output[i];
+            b.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            b.image=vk.eyes[i][indices[i]].image;
+            b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+            b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            b.oldLayout=b.newLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            b.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT;
+            b.dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        }
+        vkCmdPipelineBarrier(cmd,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,0,0,nullptr,0,nullptr,2,output);
+    }
+    for (int i=0;i<2;++i) pass(vk.resolve,''')
         edit('    VkPushConstantRange push{VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame)};', '''    if(!vk.uniforms.init(vk.binding.physicalDevice,d,count*2,VK_SHADER_STAGE_FRAGMENT_BIT))return false;
     VkDescriptorSetLayout sets[]={vk.setLayout,vk.uniforms.layout};''')
         edit('''    layout.setLayoutCount=layout.pushConstantRangeCount=1;

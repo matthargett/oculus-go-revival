@@ -103,6 +103,19 @@ class Replay(unittest.TestCase):
             positions=[vk.index(s,start) for s in order]
             self.assertEqual(positions,sorted(positions))
 
+    def test_resolve_reuse_after_unseen_pair(self):
+        source=(base/'vulkan.cpp').read_text()
+        for args in ({},{'subpasses':True},{'spare':True},
+                     {'spare':True,'check':'1'}, {'subpasses':True,'check':'negative'}):
+            vk=scene.apply('vulkan.cpp',source,**args)
+            order=['out.image=image;', 'if (indices) {', 'VkImageMemoryBarrier output[2]',
+                   'b.image=vk.eyes[i][indices[i]].image;',
+                   'b.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT;',
+                   'b.dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;',
+                   '0,nullptr,2,output);', 'pass(vk.resolve,', 'vkEndCommandBuffer(']
+            positions=[vk.index(t) for t in order]
+            self.assertEqual(positions,sorted(positions))
+
     def test_corrupt_source(self):
         for name in ('shaders.py','vulkan.cpp'):
             with self.assertRaises(ValueError):
