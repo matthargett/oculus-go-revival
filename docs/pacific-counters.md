@@ -79,6 +79,11 @@ with this evidence. Neither a zero store counter nor nonzero bank
 conflicts prove whether the compiler spilled. GMEM traffic alone cannot
 establish tile or SRAM exhaustion.
 
+The [follow-up with shader and render-target captures](pacific-gpu.md)
+separates these paths, reproduces the stale first eye across fences and
+checks two multiview replay workarounds. It also includes a positive
+register-spill control and a measured reduction in scratch use.
+
 ## Why Vulkan faulted three times as often
 
 Run 181, eight seconds per app, ordinary recording without phase probes.
