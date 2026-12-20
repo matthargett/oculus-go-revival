@@ -48,6 +48,26 @@ case ${PACIFIC_VK_SAMPLES:-}:${PACIFIC_VK_SAMPLE_RATE:-0} in
             { echo 'Sample tests need paired Vulkan subpasses without a stereo or target probe' >&2; exit 2; } ;;
     *) echo 'Expected 1, 2 or 4 samples. Per-sample shading requires 2 or 4.' >&2; exit 2 ;;
 esac
+case ${PACIFIC_VK_RESOLVE:-} in
+    '') ;;
+    ray|pixel|both)
+        if [[ ! -f ../scaling/detail.py || ! -f ../scaling/client.py ]] ||
+           ! grep -Fq 'vec3 ray=floorRay(at,view);' resolve.glsl; then
+            echo 'Merge Prism scaling and checkerboard detail, then build with XR_DETAIL=1' >&2
+            exit 2
+        fi
+        [[ ${XR_DETAIL:-0} = 1 && -n ${XR_RENDER_WIDTH:-} &&
+           -z ${XR_EYE_WIDTH:-} && -z ${PACIFIC_VK_MRT_PROBE:-} &&
+           -z ${PACIFIC_VK_SAMPLES:-} && ${PACIFIC_VK_STEREO_TEST:-0} != negative &&
+           ( ${PACIFIC_VK_SUBPASS_REPLAY:-0} = 1 || ${PACIFIC_VK_SPARE_REPLAY:-0} = 1 ) ]] ||
+            { echo 'Resolve tests need native outputs, floor detail, and multiview replay' >&2; exit 2; } ;;
+    *) echo 'Expected ray, pixel or both' >&2; exit 2 ;;
+esac
+case ${PACIFIC_VK_RESOLVE_COMPARE:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_VK_RESOLVE:-} = both && ${PACIFIC_VK_STEREO_TEST:-0} = 1 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
 scene_replay=0
 case ${PACIFIC_VK_SPLIT_REPLAY:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0}:${PACIFIC_VK_SPARE_REPLAY:-0} in
     0:0:0) python3 -B shaders.py "$SHADER_TOOLS" ;;
@@ -56,6 +76,13 @@ case ${PACIFIC_VK_SPLIT_REPLAY:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0}:${PACIFIC_VK_
        python3 -B ../cache/scene.py
        if [[ -n ${PACIFIC_VK_SAMPLES:-} ]]; then
            python3 -B ../cache/msaa.py "$PACIFIC_VK_SAMPLES" "${PACIFIC_VK_SAMPLE_RATE:-0}"
+       fi
+       if [[ -n ${PACIFIC_VK_RESOLVE:-} ]]; then
+           if [[ ${PACIFIC_VK_RESOLVE_COMPARE:-0} = 1 ]]; then
+               python3 -B replay-shaders.py "$SHADER_TOOLS"
+               python3 -B ../cache/compare.py
+           fi
+           python3 -B ../cache/resolve.py "$PACIFIC_VK_RESOLVE"
        fi
        python3 -B replay-shaders.py "$SHADER_TOOLS" ;;
     *) exit 2 ;;
