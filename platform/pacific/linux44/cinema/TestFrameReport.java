@@ -14,6 +14,10 @@ final class TestFrameReport {
     static long pts(int k) { return k*1000000L/30; }
     static FrameReport run(int missing, int retimed, int broken) {
         FrameReport f=new FrameReport(ZERO);
+        f.input(pts(2),ZERO+100000L);
+        f.decision(pts(2),ZERO+1000000L,ZERO+30000L,7,123,9);
+        check(f.timing(2).equals(" fed_us=100 play_us=30 sink_target_us=1000 head=7 written=123 stamps=9"));
+        check(f.timing(0).contains(" sink_target_us=n/a "));
         f.firstInput(ZERO+1000000L);
         f.firstInput(ZERO+2000000L);
         for (int i=0;i<180;i++) {

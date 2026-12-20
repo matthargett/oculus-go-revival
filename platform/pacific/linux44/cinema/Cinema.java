@@ -185,7 +185,11 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                     codec.queueInputBuffer(i,0,Math.max(n,0),endIn?0:ex.getSampleTime(),
                         endIn?MediaCodec.BUFFER_FLAG_END_OF_STREAM:0);
                     if (!endIn) {
-                        if (video!=null) video.firstInput(System.nanoTime());
+                        if (video!=null) {
+                            long now=System.nanoTime();
+                            video.firstInput(now);
+                            video.input(ex.getSampleTime(),now);
+                        }
                         ex.advance();
                     }
                 }
@@ -278,6 +282,7 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                 v.codec.releaseOutputBuffer(i,when);
                 if (report!=null) {
                     report.released(pts,submit,when,System.nanoTime());
+                    report.decision(pts,timestamp?target:0,audio.playNs,audio.head,audio.written,audio.clock.stamps());
                     if (queued==0) log("movie first_submit %s",report.first());
                 }
                 queued++;
@@ -316,7 +321,7 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                     !callbacks.isAlive(),report.summary());
                 if (!stopped && getIntent().getBooleanExtra("frame_samples",false)) {
                     for (int i=0;i<FrameReport.N && !stopped;i++)
-                        log("movie sample %s",report.row(i));
+                        log("movie sample %s%s",report.row(i),report.timing(i));
                 }
             }
         }
