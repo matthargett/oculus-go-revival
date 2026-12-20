@@ -67,7 +67,7 @@ Bytes stock(const Bytes &file) {
     return pixels;
 }
 
-Bytes read(const char *path, bool png) {
+Bytes read(const char *path, bool png, uint32_t *metadata=nullptr) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     auto size = f.tellg();
     check(f && size>0 && size<32*1024*1024, "missing, empty or oversized capture");
@@ -80,6 +80,7 @@ Bytes read(const char *path, bool png) {
     bool rotated = h[0]==H && h[1]==2*W;
     check((rotated || (h[0]==2*W && h[1]==H)) && (h[2]==1 || h[2]==2),
           "expected Android 14 little-endian RGBA/RGBX raw");
+    if (metadata) std::memcpy(metadata,h,sizeof(h));
     if (!rotated) return Bytes(file.begin()+16, file.end());
     Bytes rows(8*N);
     for (int y=0; y<H; ++y) for (int x=0; x<2*W; ++x)
@@ -216,11 +217,132 @@ void coverage(const Bytes &a, const Bytes &b) {
         check(iou(1)>.99, "green coverage mismatch");
     }
 }
+
+// An upside-down image with the eyes exchanged can still have positive
+// horizontal disparity. Check a separate landmark in both corrected eyes.
+// The illuminated pavilion has two bright, closely spaced ceiling rings.
+int ringColumns(const Bytes &g, bool invert) {
+    int result=0;
+    for (int x=128; x<W-128; x+=8) {
+        int start=0, last=0;
+        for (int y=80; y<500; ++y) {
+            if (g[(invert?H-1-y:y)*W+x]>=158) {
+                if (!start) start=y;
+            } else if (start) {
+                if (y-start>=2 && y-start<=20) {
+                    if (last && start-last>=32 && start-last<=80) {
+                        ++result;
+                        break;
+                    }
+                    last=start;
+                }
+                start=0;
+            }
+        }
+    }
+    return result;
+}
+
+// Measure isolated high-contrast near-axis transitions in the lower
+// checker region. Average the adjacent plateaus and interpolate the
+// 20% and 80% crossing positions. Report in corrected green pixels.
+void detail(const Maps &maps, const Bytes &f) {
+    for (int e=0; e<2; ++e) {
+        auto g=green(maps,f,e);
+        int top=ringColumns(g,false), bottom=ringColumns(g,true);
+        std::printf("eye=%d ring_columns=%d inverted=%d\n",e,top,bottom);
+        check(top>=64 && top>bottom*2, "expected upright pavilion");
+        for (int step : {1,W}) {
+            std::vector<float> widths, contrasts;
+            int orthogonal=step==1?W:1;
+            for (int y=1176; y<1384; y+=(step==1?4:1))
+                for (int x=160; x<1120; x+=(step==1?1:4)) {
+                    int i=y*W+x;
+                    auto p=[&](int n) { return float(g[i+n*step]); };
+                    float a=0, b=0;
+                    for(int n=6;n<=9;++n) {a+=p(-n);b+=p(n+1);}
+                    a*=.25f;
+                    b*=.25f;
+                    if (std::abs(a-b)<32 || std::min(a,b)<10) continue;
+                    float variation=0;
+                    for(int n=6;n<=9;++n)
+                        variation=std::max({variation,std::abs(p(-n)-a),std::abs(p(n+1)-b)});
+                    if (variation>5) continue;
+                    auto normalized=[&](int n) {return (p(n)-a)/(b-a);};
+                    if (normalized(0)>.5f || normalized(1)<=.5f) continue;
+                    int across=std::abs(g[i+2*orthogonal]-g[i-2*orthogonal]);
+                    if (across>.35f*std::abs(p(2)-p(-2))) continue;
+                    auto crossing=[&](float t) {
+                        for (int n=-6;n<=6;++n) {
+                            float left=normalized(n), right=normalized(n+1);
+                            if (left<=t && right>t) return n+(t-left)/(right-left);
+                        }
+                        return -100.f;
+                    };
+                    float w=crossing(.8f)-crossing(.2f);
+                    if (!(w>0 && w<12)) continue;
+                    widths.push_back(w);
+                    contrasts.push_back(std::abs(a-b));
+                }
+            check(widths.size()>=24, "too few floor transitions");
+            std::sort(widths.begin(),widths.end());
+            std::sort(contrasts.begin(),contrasts.end());
+            size_t n=widths.size();
+            std::printf("eye=%d axis=%c count=%zu width20_80_px=%.3f,%.3f,%.3f contrast=%.1f\n",
+                e,step==1?'x':'y',n,widths[n/4],widths[n/2],widths[3*n/4],contrasts[n/2]);
+        }
+    }
+}
+
+void single(const char *stockPath,const char *priorPath,const char *trialPath) {
+    auto maps=inverse();
+    auto a=read(stockPath,true), b=read(priorPath,false), c=read(trialPath,false);
+    for (auto f:{&a,&b,&c}) {
+        std::printf("frame=%s\n",f==&a?"stock":f==&b?"baseline":"trial");
+        verify(maps,f==&a?7:14,1,*f,{});
+        detail(maps,*f);
+    }
+    std::puts("coverage=stock_vs_trial");
+    coverage(a,c);
+    std::puts("coverage=baseline_vs_trial");
+    coverage(b,c);
+}
+
+void landscape(const char *path,const char *output) {
+    uint32_t header[4];
+    auto frame=read(path,false,header);
+    header[0]=W*2;
+    header[1]=H;
+    auto *file=std::fopen(output,"wbx");
+    check(file, "cannot create new output");
+    bool ok=std::fwrite(header,sizeof(header),1,file)==1 &&
+            std::fwrite(frame.data(),1,frame.size(),file)==frame.size();
+    if (std::fclose(file) || !ok) {
+        std::remove(output);
+        throw std::runtime_error("failed writing landscape output");
+    }
+}
 }
 
 int main(int argc, char **argv) {
+    try {
+        if (argc==5 && !std::strcmp(argv[1],"--single")) {
+            single(argv[2],argv[3],argv[4]);
+            std::puts("PASS");
+            return 0;
+        }
+        if (argc==4 && !std::strcmp(argv[1],"--landscape")) {
+            landscape(argv[2],argv[3]);
+            return 0;
+        }
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 1;
+    }
     if (argc!=7) {
-        std::fprintf(stderr, "usage: verify_series stock{1,2,3}.png trial{1,2,3}.raw\n");
+        std::fprintf(stderr, "usage: verify_series stock{1,2,3}.png trial{1,2,3}.raw\n"
+                             "       verify_series --single stock.png baseline.raw trial.raw\n"
+                             "       verify_series --landscape input.raw new.raw\n");
         return 2;
     }
     try {
