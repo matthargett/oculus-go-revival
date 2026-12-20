@@ -117,7 +117,22 @@ PY
         esac ;;
       dawn)
          opts=(-std=c++20 -static-libstdc++ -ffunction-sections -fdata-sections -Wl,--gc-sections,--exclude-libs,ALL -I"$d/dawn-headers/include")
-         backend=("${prefix}renderer.cpp" "$d"/arm64-v8a/libwebgpu_dawn.a -lEGL -lGLESv3 -lz)
+         case ${PACIFIC_DAWN_VULKAN:-0} in
+           0) backend=("${prefix}renderer.cpp" "$d"/arm64-v8a/libwebgpu_dawn.a -lEGL -lGLESv3 -lz) ;;
+           1|verify)
+             [[ $# == 1 && $1 == dawn && ${XR_GPU:-0} == 0 && ${PACIFIC_PACKET_PROBE:-0} == 0 &&
+                ${XR_RENDER_WIDTH:-0} == 640 && ${XR_EYE_WIDTH:-1280} == 1280 ]] || {
+               echo 'Dawn Vulkan requires only dawn, XR_RENDER_WIDTH=640 and no GPU/packet instrumentation' >&2
+               exit 2
+             }
+             printf '%s  %s\n' 6d77c0032dfbd5f5af35e0dabcf31658ab84f7ceeeb68e54b1f0faa92df250e4 \
+                 "$d"/arm64-v8a/libwebgpu_dawn.a | shasum -a 256 -c -
+             opts+=(-DPRISM_DAWN_VULKAN_ONLY -DPRISM_VK -Wl,--wrap=dlsym)
+             python3 -B ../dawn-vk/prepare.py "$PACIFIC_DAWN_VULKAN"
+             if [[ $PACIFIC_DAWN_VULKAN == verify ]]; then opts+=(-DPRISM_DAWN_VERIFY); fi
+             backend=(../dawn-vk/renderer.cpp "$d"/arm64-v8a/libwebgpu_dawn.a -lvulkan -lz) ;;
+           *) echo 'PACIFIC_DAWN_VULKAN must be 0, 1 or verify' >&2; exit 2 ;;
+         esac
          mkdir -p "$name/assets/licenses"
          cp "$d/dawn-license.txt" "$name/assets/licenses/"
          files+=(assets/licenses/dawn-license.txt);;
