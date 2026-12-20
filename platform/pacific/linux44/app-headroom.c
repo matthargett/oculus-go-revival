@@ -28,7 +28,7 @@ enum {
 static unsigned char residency[PAGES];
 struct counters {
     int64_t time;
-    long avail, free, cma, anon, swap, direct, compact, in, out;
+    long avail, free, cma, anon, shmem, swap, direct, compact, in, out;
 };
 
 static int64_t us(void) {
@@ -74,13 +74,14 @@ static int snapshot(struct counters *s) {
     s->free = value(text, "MemFree");
     s->cma = value(text, "CmaFree");
     s->anon = value(text, "AnonPages");
+    s->shmem = value(text, "Shmem");
     s->swap = value(text, "SwapTotal");
     if (proc("/proc/vmstat", text, sizeof(text))) return -1;
     s->direct = value(text, "allocstall");
     s->compact = value(text, "compact_stall");
     s->in = value(text, "pswpin");
     s->out = value(text, "pswpout");
-    return (s->avail < 0 || s->free < 0 || s->cma < 0 || s->anon < 0 || s->swap < 0 ||
+    return (s->avail < 0 || s->free < 0 || s->cma < 0 || s->shmem < 0 || s->anon < 0 || s->swap < 0 ||
             s->direct < 0 || s->compact < 0 || s->in < 0 || s->out < 0) ? -1 : 0;
 }
 static int room(const struct counters *s, unsigned needed) {
@@ -93,8 +94,8 @@ static int stalled(const struct counters *now, const struct counters *start) {
 }
 static void show(const char *name, const struct counters *s) {
     printf("HEADROOM %s uptime_us=%" PRId64 " available_kib=%ld free_kib=%ld cma_kib=%ld "
-           "anon_kib=%ld allocstall=%ld compact_stall=%ld pswpin=%ld pswpout=%ld\n",
-           name, s->time, s->avail, s->free, s->cma, s->anon, s->direct, s->compact,
+           "anon_kib=%ld shmem_kib=%ld allocstall=%ld compact_stall=%ld pswpin=%ld pswpout=%ld\n",
+           name, s->time, s->avail, s->free, s->cma, s->anon, s->shmem, s->direct, s->compact,
            s->in, s->out);
 }
 static uint64_t mark(size_t i) { return ((uint64_t)i + 1) * UINT64_C(1000000007); }
@@ -102,7 +103,8 @@ static uint64_t mark(size_t i) { return ((uint64_t)i + 1) * UINT64_C(1000000007)
 int main(int argc, char **argv) {
     struct utsname kernel;
     struct statfs fs;
-    if (argc != 2 || strcmp(argv[1], "--touch-200-mib") || getuid()!=2000 ||
+    int shared = argc == 2 && !strcmp(argv[1], "--shared-200-mib");
+    if (argc != 2 || (!shared && strcmp(argv[1], "--touch-200-mib")) || getuid()!=2000 ||
         geteuid()!=2000 || uname(&kernel) || strcmp(kernel.release, "4.4.302-pacific") ||
         statfs("/data", &fs) || fs.f_type != TMPFS_MAGIC ||
         sysconf(_SC_PAGESIZE)!=PAGE_BYTES || us() >= INT64_C(288000000)) return 2;
@@ -111,13 +113,14 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     struct counters before, during, after;
     if (snapshot(&before)) return 3;
+    printf("HEADROOM mapping=%s\n", shared ? "shared" : "private");
     show("before", &before);
     if (before.anon < 150 * 1024L || !room(&before, TOTAL_BYTES)) {
         puts("HEADROOM SKIP reserve or swap check");
         return 4;
     }
     void *base = mmap(NULL, TOTAL_BYTES, PROT_READ|PROT_WRITE,
-                      MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+                      (shared ? MAP_SHARED : MAP_PRIVATE) | MAP_ANONYMOUS, -1, 0);
     if (base == MAP_FAILED) return 5;
     memset(residency, 0, sizeof(residency));
     struct rusage start, stop;
