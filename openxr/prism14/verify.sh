@@ -106,11 +106,22 @@ for target in ['runtime','gles','vulkan','dawn']:
             assert (samples,rate) in [('','0'),('1','0'),('2','0'),('4','0'),('2','1'),('4','1')]
             assert (b'XR_MSAA requested=' in so.read_bytes())==bool(samples)
             assert (b'XR_MSAA samples=' in so.read_bytes())==(samples in ('2','4'))
+            resolve=os.getenv('PACIFIC_VK_RESOLVE','')
+            assert resolve in ('','ray','pixel','both')
+            assert (b'XR_EYEEFF mode=' in so.read_bytes())==bool(resolve)
+            if resolve:
+                assert not samples and os.getenv('PACIFIC_VK_STEREO_TEST')!='negative'
+                assert ('XR_EYEEFF mode='+resolve).encode() in so.read_bytes()
             split=os.getenv('PACIFIC_VK_SPLIT_REPLAY')=='1'
             subpasses=os.getenv('PACIFIC_VK_SUBPASS_REPLAY')=='1'
             spare=os.getenv('PACIFIC_VK_SPARE_REPLAY')=='1'
             probe=os.getenv('PACIFIC_VK_MRT_PROBE','')
             check=os.getenv('PACIFIC_VK_STEREO_TEST','0')
+            comparison=os.getenv('PACIFIC_VK_RESOLVE_COMPARE','0')
+            assert comparison in ('0','1')
+            assert (b'XR_RESOLVE_DIFF done' in so.read_bytes())==(comparison=='1')
+            assert comparison=='0' or (check=='1' and resolve=='both')
+            assert not resolve or ((subpasses or spare) and not probe)
             assert not samples or (subpasses and check=='0' and not probe)
             assert check in ('0','1','negative')
             negative=check=='negative'
