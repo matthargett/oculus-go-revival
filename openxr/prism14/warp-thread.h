@@ -10,6 +10,9 @@
 #include "frame-history.h"
 #endif
 #include "pacific-grid.h"
+#if PACIFIC_WARP_HANDOFF
+#include "warp-handoff.h"
+#endif
 #if PACIFIC_GRID_ANCHOR
 #include "panel-clock.h"
 #endif
@@ -18,6 +21,9 @@ static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_t thread;
 static bool started,closing,failed;
 static unsigned queueOwners;
+#if PACIFIC_WARP_HANDOFF
+static WarpHandoff handoff;
+#endif
 static HxComposeView latest[2];
 static uint64_t source;
 #ifdef PACIFIC_FRAME_HISTORY
@@ -199,6 +205,9 @@ static void *run(void *p) {
         if(grid && post)lastWarp=hxp::nowNs();
         if(post)ok=s->vulkan?wsi::compose(s->window,latest):gl.draw();
         else ++busy;
+#if PACIFIC_WARP_HANDOFF
+        if(grid && post && s->vulkan)handoff.complete();
+#endif
         if(!ok)failed=true; // block reacquisition after a failed draw or submit
         pthread_mutex_unlock(&lock);
         if(post && ok && !s->vulkan)ok=eglSwapBuffers(s->display,s->surface);
@@ -219,8 +228,15 @@ static void *run(void *p) {
             if(s->vulkan) {
                 pthread_mutex_lock(&lock);
                 auto gate=worstGate,eye=worstEye;
+#if PACIFIC_WARP_HANDOFF
+                auto stats=handoff.resetStats();
+#endif
                 worstGate=worstEye=0;
                 pthread_mutex_unlock(&lock);
+#if PACIFIC_WARP_HANDOFF
+                if(grid)LOG("XR_HANDOFF wait=%u timeout=%u max_us=%lld",
+                            stats.waits,stats.timeouts,(long long)(stats.worst/1000));
+#endif
                 LOG("XR_QUEUE gate_us=%lld eye_us=%lld",(long long)(gate/1000),(long long)(eye/1000));
             }
             LOG("XR_COST dequeue_us=%lld submit_us=%lld",(long long)(maxDequeue/1000),(long long)(maxSubmit/1000));
@@ -232,7 +248,11 @@ static void *run(void *p) {
         }
         // A busy producer is a short retry, not a shift of the clock.
         if(grid && post) {
-            pacific_grid::sleepTo(pacific_grid::next(now,lastWarp,period,0));
+            auto next=pacific_grid::next(now,lastWarp,period,0);
+#if PACIFIC_WARP_HANDOFF
+            if(s->vulkan)handoff.arm(next);
+#endif
+            pacific_grid::sleepTo(next);
             continue;
         }
         if(post)tick+=period;
@@ -258,6 +278,10 @@ void stop() {
     }
     if(produced)glDeleteSync(produced);
     visibility={};worstGate=worstEye=0;
+#if PACIFIC_WARP_HANDOFF
+    handoff.complete();
+    handoff.resetStats();
+#endif
     produced=nullptr;source=0;queueOwners=tracked=0;maxAngle=0;
     memset(latest,0,sizeof(latest));started=closing=failed=false;
 }
@@ -290,7 +314,14 @@ bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
 // independent contexts and fences in both directions.
 bool transfer(HxSwapchainGfx *sc,uint32_t i,bool acquire,bool vk) {
     producerLock();
-    bool ok=!failed;
+#if PACIFIC_WARP_HANDOFF
+    // The first acquire is the last place to grant the warp worker a
+    // turn without revoking the application's exclusive queue access.
+    if(acquire && vk && started && grid && !closing && !failed &&
+       !queueOwners && latest[0].swapchain)
+        handoff.yieldIfDue(&lock);
+#endif
+    bool ok=!failed && !closing;
     if(acquire) {
         for(auto &v:latest)if(v.swapchain==sc && v.imageIndex==i)latest[0].swapchain=nullptr;
         if(vk) {
