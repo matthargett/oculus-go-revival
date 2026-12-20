@@ -214,6 +214,9 @@ static void *run(void *p) {
         if(!ok)break;
         int64_t now=hxp::nowNs();
         if(post && now-dequeued>maxSubmit)maxSubmit=now-dequeued;
+#if PACIFIC_WARP_DRAIN
+        bool defer=false;
+#endif
         if(post && ok) {
 #ifdef PACIFIC_FRAME_HISTORY
             history.record(info,lateNs,now);
@@ -221,6 +224,23 @@ static void *run(void *p) {
             ++posts;
             if(prev && now-prev>worst)worst=now-prev;
             prev=now;
+#if PACIFIC_WARP_DRAIN
+            // A qualified recovery only defers a predicted repeat.
+            if(grid && last && frame==last+1 && history.drain.take(now,lastWarp,
+                    pacific_grid::next(now,lastWarp,period,0),info.id)) {
+                // The six-swap observer can miss a recent queue contraction.
+                // Only a qualified candidate pays for a live check. Retain
+                // the cooldown even on veto to avoid querying on each frame.
+                frame_history::DrainCheck gate;
+                gate.query(history.window,history.perform,history.present,info.id);
+                const auto checked=hxp::nowNs();
+                defer=gate.allows(lastWarp,now,checked);
+                LOG("XR_DRAIN_CHECK pair=%llu rc=%d acquire=%d latch=%d first=%d dequeue=%d elapsed_us=%lld allow=%d",
+                    (unsigned long long)frame,gate.rc,gate.state(gate.acquire),gate.state(gate.latch),
+                    gate.state(gate.first),gate.state(gate.dequeue),(long long)((checked-now)/1000),defer);
+                if(defer)LOG("XR_RECOVER pair=%llu",(unsigned long long)frame);
+            }
+#endif
             repeats+=last==frame;
             last=frame;
         }
@@ -249,6 +269,9 @@ static void *run(void *p) {
         // A busy producer is a short retry, not a shift of the clock.
         if(grid && post) {
             auto next=pacific_grid::next(now,lastWarp,period,0);
+#if PACIFIC_WARP_DRAIN
+            if(defer)next+=period;
+#endif
 #if PACIFIC_WARP_HANDOFF
             if(s->vulkan)handoff.arm(next);
 #endif

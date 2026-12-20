@@ -76,6 +76,14 @@ case ${PACIFIC_WARP_HANDOFF:-0} in
        files+=(-DPACIFIC_WARP_HANDOFF=1) ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_WARP_DRAIN:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_GRID_ANCHOR:-0} = 1 && ${PACIFIC_FRAME_HISTORY:-0} = 1 ]] || exit 2
+       # The repeat prediction requires the tested two-to-one cadence.
+       [[ ${PACIFIC_APP_HZ:-0} = 36 && $lead = 3500 ]] || exit 2
+       files+=(-DPACIFIC_WARP_DRAIN=1) ;;
+    *) exit 2 ;;
+esac
 variant=check
 manifest=AndroidManifest.xml
 # Only the WSI translation unit uses generated source in replay mode.
