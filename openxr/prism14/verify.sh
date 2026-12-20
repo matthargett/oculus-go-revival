@@ -59,6 +59,8 @@ for target in ['runtime','gles','vulkan','dawn']:
             assert apk.read(prefix+'libopenxr_loader.so')==loader
         assert set(libs)==expect and len(libs)==len(expect)
         so=Path(apk.extract(prefix+name,td))
+        if target in ('vulkan','runtime'):
+            assert (b'XR_FAULT api=' in so.read_bytes())==(os.getenv('PACIFIC_VK_FAULTS')=='1')
         if target=='runtime':
             assert (b'XR_MOTION' in so.read_bytes())==imu
             assert (b'XR_PERF n=' in so.read_bytes())==(os.getenv('XR_PERF')=='1')
