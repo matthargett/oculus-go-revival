@@ -45,3 +45,30 @@ gap between layer presentations at the measured 13.9038 ms period.
 An old pose is a separate test, more than three periods from sample to
 presentation. No timestamp here measures the sensor sample age, panel
 illumination or total motion-to-photon latency.
+
+## Did an earlier buffer hold up the next one?
+
+    python3 -B -m unittest test_history test_backlog
+    python3 -B backlog.py "$PRIVATE" > queue.csv
+    python3 -B backlog.py --detail "$PRIVATE" > intervals.csv
+
+A positive ready fence for the next shown frame at or before the previous
+shown frame's latch is direct evidence of ready work in the queue. Divide
+by valid_previous. A missing prior latch contributes to neither count.
+The layer can intentionally pace a ready frame. This observation alone
+cannot identify the reason it waited.
+
+For gaps only, estimate the first missed opportunity one scan after the
+preceding presentation, minus the run's median latch-to-present time.
+Compare with the earliest known acquire fence of all intervening posts
+including the next shown frame. Allow a 1 ms margin on either side.
+An early gap has at least one already-ready buffer. A late gap has
+only late buffers and every acquire fence is known. Unclassified gaps
+are inside the margin or lack evidence. A real latch can move within
+a scan. Treat the split as a sensitivity check.
+
+A long gap may cost more than one refresh slot. The estimate of old held
+ticks assumes the previous frame stayed visible on empty slots and adds
+one measured period per tick to the age of that frame. Use the observed
+presentations for the measured age distribution. Skip the entire run on
+a missing worker ID, failed history query or contradictory presentation.
