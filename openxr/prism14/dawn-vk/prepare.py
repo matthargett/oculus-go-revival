@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Patch only the dedicated Dawn Vulkan build's scratch Prism loop."""
 from pathlib import Path
+import os
 import sys
 
 
-def prepare(source, mode):
+def prepare(source, mode, encode='0'):
     def change(old, new):
         nonlocal source
         if source.count(old) != 1:
@@ -13,6 +14,8 @@ def prepare(source, mode):
 
     if mode not in ('1', 'verify'):
         raise ValueError('expected 1 or verify')
+    if encode not in ('0', '1'):
+        raise ValueError('PACIFIC_DAWN_ENCODE must be 0 or 1')
     if mode == 'verify':
         flags = 'swap.usageFlags=XR_SWAPCHAIN_USAGE_SAMPLED_BIT|XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT'
         change(flags + ';', flags + '|XR_SWAPCHAIN_USAGE_TRANSFER_SRC_BIT;')
@@ -34,6 +37,13 @@ def prepare(source, mode):
                     if (XR_FAILED(rc)) ERR("DVK failed discard %d",rc);
                     return false;
                 }''')
+    if encode == '1':
+        change('#include "../dawn-vk/held.h"',
+               '#include "../dawn-vk/held.h"\n#include "../dawn-vk/encode.h"')
+        change('        EyePair pair(eyes);', """        EyePair pair(eyes);
+        auto commands=encodeFrame();
+        if (!commands) return false;""")
+        change('draw(f,pair.index)', 'drawEncoded(f,pair.index,std::move(commands))')
     return source
 
 
@@ -41,4 +51,10 @@ if __name__ == '__main__':
     path = Path('prism.cpp')
     if path.is_symlink() or path.resolve().parent.name != 'clients' or len(sys.argv) != 2:
         raise SystemExit('expected a scratch Prism client and build mode')
-    path.write_text(prepare(path.read_text(), sys.argv[1]))
+    header = Path('dawn-encode-mode.h')
+    if header.is_symlink():
+        raise SystemExit('expected a scratch Dawn mode header')
+    encode = os.getenv('PACIFIC_DAWN_ENCODE', '0')
+    source = prepare(path.read_text(), sys.argv[1], encode)
+    header.write_text(f'#define PRISM_DAWN_ENCODE {encode}\n')
+    path.write_text(source)
