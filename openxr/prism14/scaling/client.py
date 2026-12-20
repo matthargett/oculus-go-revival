@@ -57,6 +57,11 @@ def configure(source, option, output=None):
             raise ValueError('XR_DETAIL=1 requires XR_SHADOW_CULL=1')
         edit('lighting=dual ssgi=6 volume=analytic shadow_cull=1',
              'lighting=dual ssgi=6 volume=analytic shadow_cull=1 floor_detail=1')
+    if os.getenv('XR_BEAM_LOD') == '1':
+        if os.getenv('XR_DETAIL') != '1':
+            raise ValueError('XR_BEAM_LOD=1 requires XR_DETAIL=1')
+        edit('lighting=dual ssgi=6 volume=analytic shadow_cull=1 floor_detail=1',
+             'lighting=dual ssgi=4 volume=analytic shadow_cull=1 floor_detail=1 beam_lod=1')
     return source
 
 

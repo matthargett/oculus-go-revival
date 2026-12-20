@@ -31,6 +31,11 @@ case ${XR_DETAIL:-0} in
     1) python3 -B ../scaling/detail.py ;;
     *) echo 'XR_DETAIL must be 0 or 1' >&2; exit 2 ;;
 esac
+case ${XR_BEAM_LOD:-0} in
+    0) ;;
+    1) python3 -B ../scaling/lighting.py ;;
+    *) echo 'XR_BEAM_LOD must be 0 or 1' >&2; exit 2 ;;
+esac
 case ${XR_GPU:-0} in
     0) ;;
     1) python3 -B ../timing/clients.py; prefix=profile/ ;;
