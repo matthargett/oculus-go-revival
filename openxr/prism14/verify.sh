@@ -74,9 +74,13 @@ for target in ['runtime','gles','vulkan','dawn']:
         if target=='vulkan':
             split=os.getenv('PACIFIC_VK_SPLIT_REPLAY')=='1'
             subpasses=os.getenv('PACIFIC_VK_SUBPASS_REPLAY')=='1'
+            probe=os.getenv('PACIFIC_VK_MRT_PROBE','')
+            assert probe in ('','single','paired') and (not probe or subpasses)
+            assert (b'XR_MRT submit=' in so.read_bytes())==bool(probe)
+            assert (b'Vulkan 1.1 diagnostic replay mask=3' in so.read_bytes())==(probe=='single')
             assert not (split and subpasses)
             assert (b'XR_REPLAY api=scene' in so.read_bytes())==(split or subpasses)
-            assert (b'Vulkan 1.1 multiview replay masks=1,2' in so.read_bytes())==subpasses
+            assert (b'Vulkan 1.1 multiview replay masks=1,2' in so.read_bytes())==(subpasses and probe!='single')
             assert (b'Vulkan 1.1 two-pass stereo replay' in so.read_bytes())==split
             assert (b'Vulkan 1.1 native multiview enabled' in so.read_bytes())!=(split or subpasses)
         print(target,hashlib.sha256(so.read_bytes()).hexdigest(),' '.join(sorted(deps)))

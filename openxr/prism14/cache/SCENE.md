@@ -53,3 +53,5 @@ Set both replay options to 0 to restore the default producer. As with
 split replay, use chronological captures of both eyes. A single stereo
 pair and an app frame-rate counter can both look correct with a frozen
 first eye.
+
+See the [optional diagnostic](MRT.md) for the controlled replay comparison.
