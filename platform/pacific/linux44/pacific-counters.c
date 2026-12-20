@@ -27,6 +27,12 @@
 #define NS 1000000000ULL
 #define MAX_TASKS 144
 #define MAX_SEC 20
+#ifndef PACIFIC_KEEP_SECONDS
+#define PACIFIC_KEEP_SECONDS 50
+#endif
+#if PACIFIC_KEEP_SECONDS != 50 && PACIFIC_KEEP_SECONDS != 120
+#error Unsupported counter lease duration
+#endif
 
 static const struct { const char *tag,*cmd; } apps[]={
     {"vulkan","org.gorevival.xr14.vulkan"}, {"gles","org.gorevival.xr14.gles"},
@@ -410,7 +416,7 @@ static void report_cpu(size_t n){
 }
 #if PACIFIC_KEEP
 // Experimental control. Preserve the first Home GET references until
-// Cinema completes, or release them after 50 seconds without a request.
+// Cinema completes, or release them after the configured idle timeout.
 // Further GETs use the driver's existing reference-counted selectors.
 static struct {
     int fd;
@@ -539,7 +545,7 @@ static void collect(int app,int seconds){
     }
 #if PACIFIC_KEEP
     if(!strcmp(p[0].label,"cinema"))release_held();
-    held.expires=now()+50LL*1000000000;
+    held.expires=now()+PACIFIC_KEEP_SECONDS*1000000000LL;
 #endif
     printf("PMU timing start_ns=%"PRId64" stop_ns=%"PRId64" first_ns=%"PRId64" last_ns=%"PRId64"\n",
            start,finish,stamps[0],stamps[seconds]);

@@ -26,13 +26,14 @@ and channel 0/1 local-memory requests instead. Both sets include
 shader busy cycles, GPR reads and writes, and local-memory bank conflicts.
 
 An independent diagnostic option `PACIFIC_KEEP=1` holds the first
-Home sample's A530 KGSL descriptor and up to 26 countable references.
+Home sample's A530 KGSL descriptor and up to 26 countable references (32 in tile mode).
 Start with `home` to use it. This reserves slots between samples so later
 GET requests reference the same selectors. The driver can otherwise
 program selectors via the GPU command processor during active rendering.
 It does not lock the clock or prevent idle power management. The watcher
 releases these references after Cinema, 50 seconds without another
-sample, or its request limit. Use only in the temporary guest. CPU
+sample by default, or its request limit. For longer intervals see the
+[tile-counter procedure](TILE-COUNTERS.md). Use only in the temporary guest. CPU
 attachments and ring mappings still end after each sample. This variant
 also reserves eight data pages per minor fault ring on Cinema threads
 and the ART JIT pool to handle concentrated startup faults.

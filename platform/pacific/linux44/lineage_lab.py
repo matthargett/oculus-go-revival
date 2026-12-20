@@ -105,6 +105,9 @@ DISPLAY_AUDITS = {
     907240: (
         "bdb24294b968864057ba6c4786f15f4603752e2fc7ac7efc09d64513317a279b",
         "c12375ee73fc03c1e15267e92d5710d279d381c77ce3b46d35477ac854b75659",
+        # Tile counters with 120 s lease, forward and reverse.
+        "b3a5bfd337deb28bd5c079d6d7b144d1af0bd806f0e421f8ae3d882868dc1e37",
+        "2a42fad5f9d6b9da0e9e55dec21a200a4b6f062e07ab414c7d281fe9601375ef",
     ),
 }
 
