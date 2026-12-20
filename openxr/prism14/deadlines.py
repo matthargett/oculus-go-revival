@@ -46,6 +46,11 @@ def trace_data(text, layer, streamed=False):
     header = re.search(r'entries-in-buffer/entries-written: (\d+)/(\d+)', text)
     if (not streamed and (not header or header[1] != header[2])) or re.search(r'LOST \d+ EVENTS', text):
         raise ValueError('trace missing header or overwritten')
+    # ftrace can evict a comm string while retaining the numeric TID.
+    # Resolve SF only when this capture identifies a unique main thread.
+    sf_ids = set(re.findall(
+        r'^\s*surfaceflinger-(\d+)\s+\[.*tracing_mark_write: B\|\1\|commit \d+$', text, re.M))
+    names = defaultdict(set)
     commits, latch, markers, mdp = [], {}, Counter(), []
     batches = defaultdict(dict)
     stages = defaultdict(list)
@@ -65,7 +70,8 @@ def trace_data(text, layer, streamed=False):
             mdp.append(ns)
         if event == 'tracing_mark_write' and '|VSYNC-sf|' in payload:
             stages['vsync_sf'].append(ns)
-        if event == 'tracing_mark_write' and task == 'surfaceflinger':
+        sf = task == 'surfaceflinger' or (task == '<...>' and sf_ids == {tid})
+        if event == 'tracing_mark_write' and sf:
             parts = payload.split('|', 2)
             if len(parts) != 3 or parts[1] != tid:
                 continue
@@ -96,11 +102,18 @@ def trace_data(text, layer, streamed=False):
             raise ValueError('ambiguous context or timestamp reuse')
         batches[key][name] = ns
         if name == 'queued':
-            batches[key]['task'] = task
+            batches[key].update(task=task, tid=tid)
+            if task != '<...>':
+                names[tid, key[0]].add(task)
         elif name == 'submitted':
             batches[key]['ticks'] = int(fields['ticks'])
         else:
             batches[key].update(start=int(fields['start']), retire=int(fields['retire']))
+    for (ctx, ts), data in batches.items():
+        if data.get('task') == '<...>':
+            known = names[data['tid'], ctx]
+            if len(known) == 1:
+                data.update(task=next(iter(known)), inferred=True)
     if any(a >= b for a, b in zip(commits, commits[1:])):
         raise ValueError('nonmonotonic commits')
     return commits, latch, markers, mdp, stages, batches
@@ -118,7 +131,7 @@ def gpu_stats(batches, frames, hz):
     hz_samples = []
     for (ctx, ts), b in batches.items():
         task = b.get('task')
-        if task:
+        if task and task != '<...>':
             contexts[task].add(ctx)
         if not all(k in b for k in ('task', 'queued', 'submitted', 'retired')):
             types['incomplete'] += 1
@@ -135,6 +148,9 @@ def gpu_stats(batches, frames, hz):
         if ('retire' in prev and (b['start']-prev['retire']) & 0xffffffff < 100
                 and r-prev['retired'] > 2000000):
             hz_samples.append(((b['retire']-prev['retire']) & 0xffffffff)*1000 / (r-prev['retired']))
+        if task == '<...>':
+            types['unresolved_task'] += 1
+            continue
         if task != 'PrismWarp':
             stats['other_active'].append(duration)
             continue
@@ -144,6 +160,8 @@ def gpu_stats(batches, frames, hz):
             continue
         f = frames[j]
         types['matched_warp'] += 1
+        if b.get('inferred'):
+            types['matched_warp_inferred_comm'] += 1
         stats['sample_to_queue'].append(q-f.sample)
         stats['queue_to_submit_event'].append(s-q)
         stats['warp_wait_active'].append(wait)
