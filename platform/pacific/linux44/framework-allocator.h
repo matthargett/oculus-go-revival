@@ -4,7 +4,10 @@
 #include "framework-imu.h"
 #endif
 static void vendor_root(void) {
-#if TEST_HEALTH
+#if TEST_SDM_EXTENSION
+    const int bytes=11763712;
+    const char *hash="4cd09a91c74917d743c53b5df7d0cd7df6e5a6db82bf5d024e65175b37146269";
+#elif TEST_HEALTH
     const int bytes=11669504;
     const char *hash="875c17d4b6e8666fa495631fdab74a72e53dc0a2991e1933fa3902983021f536";
 #elif TEST_COMPOSER
