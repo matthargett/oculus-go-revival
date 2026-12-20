@@ -6,11 +6,18 @@
 #include <android/api-level.h>
 #include <stdint.h>
 #include <string.h>
+#if PACIFIC_WARP_DRAIN
+#include "warp-drain.h"
+#include "drain-check.h"
+#endif
 namespace frame_history {
 struct History {
     ANativeWindow *window{};
     int (*perform)(ANativeWindow*,int,...){};
     bool present{};
+#if PACIFIC_WARP_DRAIN
+    WarpDrain drain;
+#endif
     unsigned slot{};
     struct Frame { uint64_t id,pair; int64_t pub,start,late,done,deadline,latency; } ring[6]{};
     void open(ANativeWindow* w) {
@@ -43,6 +50,9 @@ struct History {
         if(!f.id)return;
         int64_t t[9]={};
         int rc=perform(window,27,f.id,t,t+1,t+2,t+3,t+4,t+5,present?t+6:static_cast<int64_t*>(nullptr),t+7,t+8);
+#if PACIFIC_WARP_DRAIN
+        drain.observe(f.id,f.late,f.done,rc,t[1],t[2],t[6]);
+#endif
         LOG("XR_HISTORY row %llu %llu %lld %lld %lld %lld %lld %lld %d %lld %lld %lld %lld %lld %lld %lld %lld %lld",
             (unsigned long long)f.id,(unsigned long long)f.pair,(long long)f.pub,(long long)f.start,
             (long long)f.late,(long long)f.done,(long long)f.deadline,(long long)f.latency,rc,
