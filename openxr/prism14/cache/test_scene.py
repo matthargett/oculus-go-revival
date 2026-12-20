@@ -38,6 +38,30 @@ class Replay(unittest.TestCase):
         places=[generated.index(s) for s in order]
         self.assertEqual(places,sorted(places))
 
+    def test_subpass_replay(self):
+        shader=scene.apply('shaders.py',(base/'shaders.py').read_text(),subpasses=True)
+        self.assertIn('int(gl_ViewIndex)',shader)
+        self.assertIn('layout(std140,set=1,binding=0)',shader)
+        self.assertNotIn('int(opts.w)',shader)
+        vk=scene.apply('vulkan.cpp',(base/'vulkan.cpp').read_text(),subpasses=True)
+        for token in ('VkRenderPassMultiviewCreateInfo', 'masks[]={1,2}',
+                      'views.pViewMasks=masks', 'rp.subpassCount=2',
+                      'ci.subpass=1', 'vkDestroyPipeline(d,pipeline->right',
+                      '3*slot+uint32_t(eye+1)', '3*slot+1+eye,constants'):
+            self.assertIn(token,vk)
+        self.assertNotIn('vk.layers',vk)
+        self.assertNotIn('ONE_TIME_SUBMIT',vk)
+        self.assertEqual(vk.count('vkCmdNextSubpass('),1)
+        second=vk[vk.index('vkCmdNextSubpass('):vk.index('vkCmdEndRenderPass(')]
+        self.assertIn('GRAPHICS,p.right',second)
+        self.assertIn('vk.CmdBindDescriptorSets(',second)
+        self.assertIn('vk.uniforms.bind(cmd,vk.layout,3*slot)',second)
+        self.assertIn('vk.CmdDraw(',second)
+        order=['vkWaitForFences(', 'if(!record(', 'vk.uniforms.write(3*slot,f)',
+               'vk.uniforms.write(3*slot+1+eye,constants)', 'vkResetFences(', 'vkQueueSubmit(']
+        positions=[vk.index(s) for s in order]
+        self.assertEqual(positions,sorted(positions))
+
     def test_corrupt_source(self):
         for name in ('shaders.py','vulkan.cpp'):
             with self.assertRaises(ValueError):
