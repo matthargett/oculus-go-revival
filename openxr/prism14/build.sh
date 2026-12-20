@@ -70,6 +70,12 @@ case ${PACIFIC_GRID_ANCHOR:-0} in
        files+=(-DPACIFIC_GRID_ANCHOR=1 "-DPACIFIC_GRID_LEAD_NS=$((lead*1000))") ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_WARP_HANDOFF:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_GRID:-0} = 1 && $USE_VK = 1 ]] || exit 2
+       files+=(-DPACIFIC_WARP_HANDOFF=1) ;;
+    *) exit 2 ;;
+esac
 variant=check
 manifest=AndroidManifest.xml
 # Only the WSI translation unit uses generated source in replay mode.

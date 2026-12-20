@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// c++ -std=c++17 -Wall -Wextra -pthread test-handoff.cpp -o /tmp/test-handoff
+#include <cassert>
+#include <cerrno>
+#include <cstdint>
+#include <pthread.h>
+#include <time.h>
+
+namespace hxp {
+static int64_t now;
+static int64_t nowNs() {return now;}
+}
+static int simulate(pthread_cond_t*,pthread_mutex_t*,clockid_t,const timespec*);
+#define pthread_cond_clockwait simulate
+#include "warp-handoff.h"
+#undef pthread_cond_clockwait
+
+static WarpHandoff h;
+static pthread_mutex_t mutex=PTHREAD_MUTEX_INITIALIZER;
+static int calls;
+static bool timeout;
+static int simulate(pthread_cond_t *c,pthread_mutex_t *m,clockid_t clock,const timespec *ts) {
+    assert(m==&mutex && c==&h.posted && clock==CLOCK_MONOTONIC);
+    assert(ts->tv_sec==1 && ts->tv_nsec==1900000);
+    if(timeout)return ETIMEDOUT;
+    hxp::now+=100000;
+    if(++calls==1)return 0;  // spurious wake must preserve absolute timeout
+    h.complete();
+    h.arm(1013800000); // worker can arm the next ticket before reacquisition
+    return 0;
+}
+
+int main(){
+    assert(!WarpHandoff::until(5,0));
+    assert(!WarpHandoff::until(1,2));
+    assert(WarpHandoff::until(2,2)==2000002);
+    assert(WarpHandoff::until(750002,2)==2750002);
+    assert(WarpHandoff::until(2750001,2)==2750002);
+    assert(!WarpHandoff::until(2750002,2));
+    hxp::now=999900000;
+    h.yieldIfDue(&mutex);
+    h.arm(999300000);
+    h.yieldIfDue(&mutex);
+    h.yieldIfDue(&mutex);
+    auto s=h.resetStats();
+    assert(calls==2 && s.waits==1 && s.timeouts==0 && s.worst==200000);
+    hxp::now=999900000;
+    timeout=true;
+    h.arm(999300000);
+    h.yieldIfDue(&mutex);
+    s=h.resetStats();
+    assert(s.waits==1 && s.timeouts==1);
+    h.complete();
+    h.yieldIfDue(&mutex);
+    assert(!h.resetStats().waits);
+}
