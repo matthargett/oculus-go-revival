@@ -45,6 +45,9 @@ bool init(XrInstance xr,XrSystemId id){
         ERR("DVK missing shared enable2 device/queue");return false;
     }
     LOG("Dawn Vulkan ready: enable2 matched instance, device, graphics queue");
+#ifdef PRISM_DAWN_EYE_UNIFORM
+    LOG("DVK eye uniform for separate draws");
+#endif
     return true;
 }
 
@@ -120,7 +123,11 @@ bool draw(const Frame& f,const uint32_t indices[2]){
         auto pass=enc.BeginRenderPass(&desc);
         pass.SetPipeline(r.pipeline[i]);
         pass.SetBindGroup(0,r.group[i][e]);
+#ifdef PRISM_DAWN_EYE_UNIFORM
+        pass.Draw(3);
+#else
         pass.Draw(3,1,0,i==2?0:e);
+#endif
         pass.End();
     }
     auto cb=enc.Finish();
