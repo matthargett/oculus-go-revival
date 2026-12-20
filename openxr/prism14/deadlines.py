@@ -268,14 +268,13 @@ def trace_stats(data, matched, frames, hz):
     observed = [(f, *latch[f.id]) for p,d,f in matched if f.id in latch]
     if not observed:
         raise ValueError('no corresponding Prism commit and latch markers')
-    # The window's latch timestamp is taken near latchBuffers entry.
-    # The per-layer marker can arrive much later within the same commit.
+    # The native latch can fall anywhere between group entry and the
+    # layer marker. A deschedule may widen either side of this interval.
     for f, i, ns in observed:
         ix = bisect_right(stages['latchBuffers'], ns)-1
         entry = stages['latchBuffers'][ix] if ix >= 0 else 0
-        reference = entry if entry >= commits[i] else ns
-        if (f.latch <= 0 or not commits[i]-100000 <= f.latch <= ns+100000 or
-                abs(f.latch-reference) > 3000000):
+        first = entry-100000 if entry >= commits[i] else max(commits[i]-100000, ns-3000000)
+        if f.latch <= 0 or not first <= f.latch <= ns+100000:
             raise ValueError('latch marker mismatches frame history or trace clock')
     if any(i >= j for (_, i, _), (_, j, _) in zip(observed, observed[1:])):
         raise ValueError('ambiguous commit association')
