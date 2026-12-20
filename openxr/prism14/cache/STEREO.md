@@ -4,7 +4,10 @@ The A530 can render both views once and then stop updating the left eye
 on replay. A static image, valid fences and a successful OpenXR submission
 can all miss that failure.
 
-Enable the preflight when building and verifying the Vulkan client.
+The spare-layer single-draw build enables this test by default.
+Enable it explicitly for paired subpasses. An explicit
+`PACIFIC_VK_STEREO_TEST=0` bypasses the check for bench controls.
+Fresh commands and separate eyes retain their existing defaults.
 Use one of these configurations with the ordinary [scene setup](SCENE.md).
 Keep the MRT probe and timing instrumentation disabled.
 
