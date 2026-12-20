@@ -4,7 +4,10 @@ from pathlib import Path
 import os
 
 
-def apply(filename, source, subpasses=False):
+def apply(filename, source, subpasses=False, spare=False):
+    if subpasses and spare:
+        raise ValueError('choose either paired subpasses or a spare view')
+    multiview=subpasses or spare
     def edit(old, new):
         nonlocal source
         if source.count(old) != 1:
@@ -14,7 +17,10 @@ def apply(filename, source, subpasses=False):
         edit(source[source.index(start):source.index(end,source.index(start))],'')
     if filename=='shaders.py':
         edit('layout(push_constant) uniform Frame', 'layout(std140,set=1,binding=0) uniform Frame')
-        if subpasses:
+        if multiview:
+            if spare:
+                import spare_view
+                return spare_view.apply(filename,source)
             # Fetch ViewIndex where the eye is used. Retain the multiview
             # extension and leave both GLES stages unchanged.
             edit('        if multi:\n            eye =',
@@ -34,7 +40,7 @@ def apply(filename, source, subpasses=False):
              """        if multi and not gl:
             expr=expr.replace('viewID','int(opts.w)')
         frag += '\\nvoid main(){color='""")
-    if filename=='vulkan.cpp' and not subpasses:
+    if filename=='vulkan.cpp' and not multiview:
         edit('    Target stereo[2], eyes[2][count];','''    Target layers[2][2], eyes[2][count];
     VkImageView stereo[2];''')
         edit('bool target(Target &out, VkImage image, bool multi) {',
@@ -118,7 +124,7 @@ bool draw(const Frame &f,const uint32_t indices[2]) {
     if(++vk.submissions%256==0)LOG("XR_REPLAY api=scene recorded=%u submitted=%u",vk.recorded,vk.submissions);''')
         edit('    if (vk.layout) vkDestroyPipelineLayout(d,vk.layout,nullptr);',
              '    if (vk.layout) vkDestroyPipelineLayout(d,vk.layout,nullptr);\n    vk.uniforms.destroy(d);')
-        if subpasses:
+        if multiview:
             # Scene and bounce share the view-indexed frame. Resolves still use
             # independent constants. Update the shared frame only after its fence.
             edit('count*2,VK_SHADER_STAGE_FRAGMENT_BIT','count*3,VK_SHADER_STAGE_FRAGMENT_BIT')
@@ -126,6 +132,9 @@ bool draw(const Frame &f,const uint32_t indices[2]) {
             edit('    for(int eye=0;eye<2;++eye) {', '''    vk.uniforms.write(3*slot,f);
     for(int eye=0;eye<2;++eye) {''')
             edit('2*slot+eye,constants','3*slot+1+eye,constants')
+            if spare:
+                import spare_view
+                return spare_view.apply(filename,source)
             edit('    VkPipeline pipe;', '    VkPipeline pipe, right;')
             edit('    uint32_t mask=3;', '''    // The Pixel A530 driver patches the target address in place
     // when a single subpass visits two views. Keep each target fixed.
@@ -174,4 +183,5 @@ if __name__=='__main__':
     for name in ('vulkan.cpp','shaders.py'):
         p=Path(name)
         subpasses=os.getenv('PACIFIC_VK_SUBPASS_REPLAY')=='1'
-        Path("replay-"+name).write_text(apply(name,p.read_text(),subpasses))
+        spare=os.getenv('PACIFIC_VK_SPARE_REPLAY')=='1'
+        Path("replay-"+name).write_text(apply(name,p.read_text(),subpasses,spare))

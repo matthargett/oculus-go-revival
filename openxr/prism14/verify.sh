@@ -93,10 +93,12 @@ for target in ['runtime','gles','vulkan','dawn']:
         if target=='vulkan':
             split=os.getenv('PACIFIC_VK_SPLIT_REPLAY')=='1'
             subpasses=os.getenv('PACIFIC_VK_SUBPASS_REPLAY')=='1'
-            assert not (split and subpasses)
-            assert (b'XR_REPLAY api=scene' in so.read_bytes())==(split or subpasses)
+            spare=os.getenv('PACIFIC_VK_SPARE_REPLAY')=='1'
+            assert sum((split,subpasses,spare))<=1
+            assert (b'Vulkan 1.1 multiview replay mask=7 eyes=1,2' in so.read_bytes())==spare
+            assert (b'XR_REPLAY api=scene' in so.read_bytes())==(split or subpasses or spare)
             assert (b'Vulkan 1.1 multiview replay masks=1,2' in so.read_bytes())==subpasses
             assert (b'Vulkan 1.1 two-pass stereo replay' in so.read_bytes())==split
-            assert (b'Vulkan 1.1 native multiview enabled' in so.read_bytes())!=(split or subpasses)
+            assert (b'Vulkan 1.1 native multiview enabled' in so.read_bytes())!=(split or subpasses or spare)
         print(target,hashlib.sha256(so.read_bytes()).hexdigest(),' '.join(sorted(deps)))
 PY

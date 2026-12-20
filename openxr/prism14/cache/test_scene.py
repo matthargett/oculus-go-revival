@@ -65,6 +65,27 @@ class Replay(unittest.TestCase):
         positions=[vk.index(s) for s in order]
         self.assertEqual(positions,sorted(positions))
 
+    def test_spare_layer(self):
+        source=(base/'vulkan.cpp').read_text()
+        with self.assertRaises(ValueError):
+            scene.apply('vulkan.cpp',source,subpasses=True,spare=True)
+        vk=scene.apply('vulkan.cpp',source,spare=True)
+        for token in ('uint32_t mask=7;', 'maxMultiviewViewCount<3',
+                      'maxImageArrayLayers<3', 'image.maxArrayLayers<3',
+                      'im.arrayLayers=3;', 'VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,3',
+                      'read.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,1,2}',
+                      'vk.sampler,vk.sampled[i]', 'vkDestroyImageView(d,vk.sampled[i]',
+                      'XR_SPARE pair_bytes=', '3*slot+1+eye,constants'):
+            self.assertIn(token,vk)
+        self.assertNotIn('vkCmdNextSubpass(',vk)
+        self.assertEqual(vk.count('vk.CmdDraw('),1)
+        shader=scene.apply('shaders.py',(base/'shaders.py').read_text(),spare=True)
+        self.assertIn('if(gl_ViewIndex==0)gl_Position=vec4(0.,0.,2.,1.)',shader)
+        self.assertIn('max(int(gl_ViewIndex)-1,0)',shader)
+        self.assertIn('flat out int viewID;',shader)
+        self.assertIn('flat in int viewID;',shader)
+        self.assertNotIn("expr=expr.replace('viewID'",shader)
+
     def test_corrupt_source(self):
         for name in ('shaders.py','vulkan.cpp'):
             with self.assertRaises(ValueError):
