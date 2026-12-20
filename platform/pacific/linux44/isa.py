@@ -54,10 +54,18 @@ def mem(x):
 
 def opcode_slots(words):
     """Encoded A5xx slots. Count each once, without expanding repeat bits."""
-    counts = {'cmps.f': 0, 'sel.b32': 0, 'mad.f32': 0}
+    counts = {'cmps.f': 0, 'cmps.f_same_src_cond5': 0, 'sel.b32': 0, 'mad.f32': 0}
     for x in words:
         if x >> 61 == 2 and ((x >> 53) & 63) == 5:
             counts['cmps.f'] += 1  # both half and full inputs
+            # Include all register modifiers in each 16-bit source.
+            # Without REPEAT the two R bits can be a NOP delay. With
+            # REPEAT they must agree to keep operands equal throughout.
+            same = (x & 0xffff) == ((x >> 16) & 0xffff)
+            repeat = (x >> 40) & 3
+            same_step = ((x >> 43) & 1) == ((x >> 51) & 1)
+            if same and ((x >> 48) & 7) == 5 and (not repeat or same_step):
+                counts['cmps.f_same_src_cond5'] += 1
         elif x >> 61 == 3 and not ((x >> 13) & 1):
             op = (x >> 55) & 15
             if op == 9:

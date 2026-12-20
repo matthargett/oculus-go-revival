@@ -76,6 +76,16 @@ skipped by a branch, or predicated. These counts cannot establish dynamic
 cost, divergence, private traffic or which compiler transformation
 introduced the instructions.
 
+The `cmps.f_same_src_cond5` field is a subset of `cmps.f`. It requires
+condition 5 (bits 48–50), identical 16-bit SRC1 and SRC2 fields including
+modifiers, and matching source increments for repeated instructions.
+When REPEAT is zero the increment bits can encode a delay. Counting a slot
+once under these conditions detects the self-compare pattern associated
+with NaN handling. It does not determine which source expression produced
+the comparison, whether the comparison executed or how many input values
+were NaN. Keep these separate from the general compare and select counts
+when comparing backends.
+
 ## Check the rate against the geometry
 
 A useful cross-check is to count one local-load event per 2×2 fragment
