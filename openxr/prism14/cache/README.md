@@ -55,3 +55,20 @@ codes. The two change counts must agree to within a factor of four.
 These thresholds apply to the illuminated Prism scene at rest. Motion
 alone cannot prove stereo, correct warping or scanout. Also run the
 calibrated lens and disparity checks on both frames.
+
+## Read crop and gain directly in the Vulkan fragment stage
+
+With command replay enabled, set `PACIFIC_WARP_UNIFORMS=1` before
+building the runtime. This switch defaults to zero. The same per-eye
+40-byte payload and slot fences now serve both shader stages. The CPU
+converts the source rectangle to center and half extents. When fast
+projection is available and enabled, only a full rectangle and a small
+rotation can set the negative half-width sentinel. Exact projection
+never sets it. No new allocation or descriptor update occurs per frame.
+
+On the Go the previous flat inputs (four crop components and gain)
+compiled into five local-memory varying loads per fragment. Compare
+the same producer with the flag off and on, recording held A530
+local-memory load and bank-conflict events. Also check each eye for
+motion, correct orientation and disparity. A lower conflict count
+does not by itself imply a shorter frame interval.

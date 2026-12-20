@@ -8,6 +8,12 @@ export USE_VK=${USE_VK:-1}
 export USE_IMU=${USE_IMU:-0}
 case "$USE_IMU" in 0|1) ;; *) echo 'USE_IMU must be 0 or 1' >&2; exit 2;; esac
 export PACIFIC_WARP=${PACIFIC_WARP:-0}
+export PACIFIC_WARP_UNIFORMS=${PACIFIC_WARP_UNIFORMS:-0}
+case $PACIFIC_WARP_UNIFORMS in
+    0) ;;
+    1) [[ ${PACIFIC_VK_REPLAY:-0} = 1 && $USE_VK = 1 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
 warp_source=warp.py
 case ${PACIFIC_VK_REPLAY:-0} in
     0) ;;
