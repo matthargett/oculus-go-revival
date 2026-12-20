@@ -32,6 +32,7 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
     boolean launched;
     int surfaceRotation=-1; // TextureView applies its own transform.
     private FrameReport report;
+    private boolean panelClip;
 
     static void log(String fmt,Object... v) { Log.i(TAG,String.format(Locale.US,fmt,v)); }
     static void check(boolean yes,String why) { if (!yes) throw new IllegalStateException(why); }
@@ -113,6 +114,9 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                     check(Os.uname().release.equals("4.4.302-pacific") &&
                             new File("/odm/lib/hw/audio.primary.default.so").isFile() &&
                             !new File("/dev/snd").exists(),"requires Pacific software sink");
+                    panelClip=getIntent().getBooleanExtra("panel_clip",false);
+                    check(!panelClip || rotation==90,"panel clip requires a portrait direct surface");
+                    if (direct) log("panel_clip=%s codec_rotation=%d",panelClip,panelClip?0:rotation);
                     int frames=getIntent().getIntExtra("stream_frames",direct?3072:0);
                     check(!direct || frames!=0,"direct surface requires streaming audio");
                     if (direct || (frames!=0 && getIntent().getBooleanExtra("frame_samples",false)))
@@ -145,7 +149,7 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
         }
         Stream(String name,Surface surface,Handler callback,MovieClock clock) throws Exception {
             video=surface==null?null:report;
-            try (AssetFileDescriptor fd=getAssets().openFd("cinema.mp4")) {
+            try (AssetFileDescriptor fd=getAssets().openFd(panelClip?"panel.mp4":"cinema.mp4")) {
                 ex.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
                 String mime=surface==null?"audio/mp4a-latm":"video/hevc";
                 for (int i=0;i<ex.getTrackCount();i++) {
@@ -153,7 +157,7 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                     if (!mime.equals(fmt.getString(MediaFormat.KEY_MIME))) continue;
                     ex.selectTrack(i);
                     if (surface!=null && surfaceRotation>=0)
-                        fmt.setInteger(MediaFormat.KEY_ROTATION,surfaceRotation);
+                        fmt.setInteger(MediaFormat.KEY_ROTATION,panelClip?0:surfaceRotation);
                     log("open %s %s",name,fmt);
                     codec=MediaCodec.createByCodecName(name);
                     codec.configure(fmt,surface,null,0);
