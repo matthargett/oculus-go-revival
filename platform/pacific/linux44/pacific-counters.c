@@ -49,7 +49,11 @@ static const struct {uint32_t type,config;const char *name;} cpu[]={
 // QUERY is the kernel's software slot table, not silicon readback.
 static void gpu_inventory(int fd,const char *when){
     if(fd<0)return;
+#if PACIFIC_TILE
+    static const unsigned groups[]={7,8,9,10,11,23,24};
+#else
     static const unsigned groups[]={7,8,9,10,24};
+#endif
     for(size_t i=0;i<N(groups);++i){
         unsigned table[16]={0};
         struct kgsl_perfcounter_query q={.groupid=groups[i],.countables=table,.count=N(table)};
@@ -72,6 +76,11 @@ static const struct { unsigned group,id; const char *name; } gpu[]={
     {7,4,"ras_super_tiles"},{7,5,"ras_8x4"},{7,7,"ras_full_super"},{7,8,"ras_full_8x4"},
     {8,1,"uche_stall_vbif"},{8,4,"uche_tp_beats"},{8,8,"uche_sp_beats"},
     {8,9,"uche_tp_read"},{8,13,"uche_sp_read"},{8,15,"uche_sp_write"},
+#endif
+#if PACIFIC_TILE
+    {8,17,"uche_vsc_write"},{8,29,"uche_gmem_beats"},
+    {11,0,"rb_busy"},{11,1,"rb_stall_ccu"},{11,16,"rb_color_write"},{11,17,"rb_pass"},
+    {23,0,"vsc_busy"},{23,3,"vsc_eot"},
 #endif
     {9,6,"tp_l1_req"},{9,7,"tp_l1_miss"},
     {10,0,"sp_busy"},
@@ -449,6 +458,9 @@ static void collect(int app,int seconds){
         if(fd>=0)close(fd);
         fd=-1;
     }
+#if PACIFIC_TILE
+    if(fd>=0)printf("PMU tile gmem_bytes=%zu\n",(size_t)dev.gmem_sizebytes);
+#endif
     struct kgsl_perfcounter_read_group values[N(gpu)]={0};
     struct kgsl_perfcounter_read g={.reads=values};
     const char *names[N(gpu)];

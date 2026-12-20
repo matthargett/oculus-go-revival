@@ -25,7 +25,14 @@ esac
 if [ "$audit" = 1 ] && [ "${PACIFIC_LM:-0}" != 1 ]; then
     echo 'PACIFIC_GPU_AUDIT needs PACIFIC_LM=1' >&2; exit 2
 fi
-"$CC25" -DPACIFIC_FAULT_SITES="${PACIFIC_FAULT_SITES:-0}" -DPACIFIC_GPU_AUDIT="$audit" -DPACIFIC_REVERSE="$reverse" -O2 -DPACIFIC_KEEP="${PACIFIC_KEEP:-0}" -DPACIFIC_LM="${PACIFIC_LM:-0}" -mcpu=kryo -std=c11 -Wall -Wextra -Werror -s \
+case ${PACIFIC_TILE:-0} in
+    0) ;;
+    1) if [ "$audit" != 1 ] || [ "${PACIFIC_KEEP:-0}" != 1 ]; then
+           echo 'PACIFIC_TILE needs PACIFIC_GPU_AUDIT=1 or reverse and PACIFIC_KEEP=1' >&2; exit 2
+       fi ;;
+    *) echo 'Expected PACIFIC_TILE=0 or 1' >&2; exit 2 ;;
+esac
+"$CC25" -DPACIFIC_TILE="${PACIFIC_TILE:-0}" -DPACIFIC_FAULT_SITES="${PACIFIC_FAULT_SITES:-0}" -DPACIFIC_GPU_AUDIT="$audit" -DPACIFIC_REVERSE="$reverse" -O2 -DPACIFIC_KEEP="${PACIFIC_KEEP:-0}" -DPACIFIC_LM="${PACIFIC_LM:-0}" -mcpu=kryo -std=c11 -Wall -Wextra -Werror -s \
     -iquote "$KERNEL/include/uapi/linux" "$src/pacific-counters.c" -static \
     -Wl,--wrap=arc4random_buf,--wrap=arc4random,--wrap=arc4random_uniform \
     "$src/lab-random.c" -o "${1:?output binary}"
