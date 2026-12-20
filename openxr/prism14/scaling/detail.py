@@ -53,11 +53,14 @@ GL_RESOLVE = """vec4 resolve(vec2 at) {
 }
 """
 
-WG_RESOLVE = """@fragment fn resolve(v:Vertex) -> @location(0) vec4f {
-    let p=textureSample(scene,linearFilter,v.uv,i32(v.eye));
-    let t=u.tanEye[v.eye];
-    let ray=rotate(u.rot[v.eye],vec3f(mix(t.xz,t.yw,v.uv),-1.));
-    let o=u.eye[v.eye].xyz;
+# The final pass has one bind group per eye. Only the two multiview
+# passes need the flat eye varying, which costs an LDLV on A530.
+WG_RESOLVE = """@fragment fn resolve(@location(0) uv:vec2f) -> @location(0) vec4f {
+    let view=u32(u.opts.w);
+    let p=textureSample(scene,linearFilter,uv,i32(view));
+    let t=u.tanEye[view];
+    let ray=rotate(u.rot[view],vec3f(mix(t.xz,t.yw,uv),-1.));
+    let o=u.eye[view].xyz;
     let point=o+ray*((ground-o.y)/min(-.04,ray.y));
     let span=max(vec2f(.0001),1.45*fwidth(point.xz));
     if (p.a<.002) { return vec4f(p.rgb,1.); }
