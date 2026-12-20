@@ -365,7 +365,7 @@ if __name__ == "__main__":
                      help="keep the reader running for stationary calibration and Prism orientation")
     cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
     cli.add_argument("--host-framework", type=Path, help="verify SquashFS chunks fetched from the USB host")
-    cli.add_argument("--trim-loop-cache", action="store_true", help="release clean pages of the sealed outer system volume before the first probe")
+    cli.add_argument("--trim-loop-cache", action="store_true", help="release clean pages of the verified outer system volume before the first probe")
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
     cli.add_argument("--interactive-cpu", action="store_true", help="use interactive scaling with reduced CPU ceilings")
@@ -374,8 +374,7 @@ if __name__ == "__main__":
     cli.add_argument("--software-keymint", type=Path, metavar="REGISTRAR",
                      help="register the donor's software-only KeyMint in the RAM guest")
     args = cli.parse_args()
-    require(not args.host_framework or (args.activities and not args.trim_loop_cache),
-            "--host-framework requires --activities without --trim-loop-cache")
+    require(not args.host_framework or args.activities, "--host-framework requires --activities")
     require(not args.trim_loop_cache or args.activities, "--trim-loop-cache requires --activities")
     require(not args.stereo or args.composer, "stereo proof requires composer")
     require(not args.software_media or args.software_audio, "software media requires --software-audio")
