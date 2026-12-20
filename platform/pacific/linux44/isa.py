@@ -3,7 +3,7 @@
 """Count static A5xx private, shared and varying sites in captured shaders.
 
 Read one private mapping directory. Output excludes addresses and binaries.
-The source of the opcode layout is Mesa src/freedreno/isa/ir3-cat{0,6}.xml.
+The source of the opcode layout is Mesa src/freedreno/isa/ir3-cat{0,2,3,6}.xml.
 This is an offline diagnostic for Prism on the Go. No register access.
 """
 from collections import Counter, defaultdict
@@ -50,6 +50,21 @@ def mem(x):
         base = (x >> 41) & 255
         off = sext13(((x >> 9) & 31) << 8 | ((x >> 32) & 255))
     return OPS[op], TYPES[(x >> 49) & 7], base, off, size
+
+
+def opcode_slots(words):
+    """Encoded A5xx slots. Count each once, without expanding repeat bits."""
+    counts = {'cmps.f': 0, 'sel.b32': 0, 'mad.f32': 0}
+    for x in words:
+        if x >> 61 == 2 and ((x >> 53) & 63) == 5:
+            counts['cmps.f'] += 1  # both half and full inputs
+        elif x >> 61 == 3 and not ((x >> 13) & 1):
+            op = (x >> 55) & 15
+            if op == 9:
+                counts['sel.b32'] += 1
+            elif op == 7:
+                counts['mad.f32'] += 1
+    return counts
 
 
 def alu(words):
@@ -99,6 +114,7 @@ def program(data):
             counts[hit[0]] += 1
             sites.append((pc,) + hit)
     return dict(slots=slots, groups=padded // 16, sites=sites, counts=dict(counts),
+                opcode_slots=opcode_slots(words[:slots]),
                 arithmetic=alu(words[:slots]), sha256=sha256(data[:slots * 8]).hexdigest())
 
 
