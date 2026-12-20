@@ -18,6 +18,15 @@ python3 -B -m unittest test_gpu_slots test_tile_rates
 python3 -B tile_rates.py --json "$PRIVATE/run" > "$PRIVATE/run/tile.json"
 ```
 
+If requests are over 50 seconds apart, build the two helpers with
+`PACIFIC_KEEP_SECONDS=120` as well. This changes only the idle timeout
+on held references in the temporary watcher. Each completed sample
+renews it. Keep the 24-request cap and guest safety limits in effect.
+Check for `PMU lease released` **between** samples. After that line,
+later GETs can acquire new slots during rendering even if all reads
+within a sample have the same epoch. Discard those rates and repeat
+from Home. An unexpired lease still needs the startup and alias checks.
+
 Record the first reservations in Home. Confirm the GPU restarted while
 they were held before launching the app. Use the same app, resolution,
 panel timing, effects and capture order for both trials. The script
@@ -49,3 +58,15 @@ programmed hardware binning, GMEM or direct system memory and whether
 the programmed attachment footprints fit the reported capacity.
 Neither an A530 register footprint nor a visibility buffer's capacity
 is a measurement of compiler-generated scratch loads.
+
+## Reading long captures
+
+`tile_rates.py` prints a lease status for each sample. Home primes the
+selectors. Its rates are hidden. A later row must have a continuous
+32-slot lease and the same group, slot and countable for each event
+as in Home. All 32 must already be present before the app requests them,
+with no new command processor assignments. A GPU startup must separate
+the last Home read from the first app read. Otherwise the JSON contains
+nulls for every rate. A `held` row can still contain individual nulls
+when two selectors move in lockstep. CPU task counters and application
+timestamps are independent of these GPU checks.
