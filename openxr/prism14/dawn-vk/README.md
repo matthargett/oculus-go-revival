@@ -131,3 +131,35 @@ marker, both eye hashes, ceiling diagnostics, then repeat without
 readback. A native program comparison can establish whether the
 compiler removed an LDLV instruction. Flat varying loads, cache events
 and private register spills are distinct measurements.
+
+## Isolate fragment extrema on one development device
+
+On the tested build the Dawn Vulkan scene shader has 494 floating-point
+comparisons. 321 are condition-5 comparisons with matching source operands.
+Dawn GLES has 170 comparisons and only one of that form. This pattern
+is consistent with extra handling of NaNs. Counting instructions alone
+cannot identify the source or predict the time saved.
+
+The optional `PACIFIC_DAWN_EXTREMA=1` experiment changes the SPIR-V passed
+to the Vulkan device for this one Prism client. It requires the pinned
+Dawn Vulkan path. It operates on a private copy at shader creation and
+does not modify Dawn, the loader, the system driver or any other process.
+It recognizes single-entry fragment modules with a GLSL.std.450 import.
+It replaces NMin, NMax and NClamp with FMin, FMax and FClamp using
+[the Khronos instruction numbers](https://github.com/KhronosGroup/SPIRV-Headers/blob/main/include/spirv/unified1/GLSL.std.450.h).
+Look for `DVK extrema` with nonzero counts to confirm a substitution.
+Only validated input from the pinned compiler is in scope. The word
+walker is not a validator for external files.
+
+These operations can differ on NaNs. Parallel rays and zero divisors
+deserve particular attention. The [WGSL finite math assumption](https://www.w3.org/TR/WGSL/#floating-point-evaluation)
+does not establish image equivalence at these boundaries. Keep the switch
+off for compatibility, conformance work and untested content.
+
+For a two-pose comparison use two separate `PACIFIC_DAWN_VULKAN=verify`
+builds with `PACIFIC_DAWN_COMPARE=1`. Use the headset off the face in a
+temporary guest. The only synthetic frames are 8 and 28, which use fixed
+view and animation data. Set `PACIFIC_DAWN_EXTREMA` to 0 and then 1.
+Check both acquired-eye hashes as well as the stereo and validation
+results. Matching hashes at two poses cannot prove universal equivalence.
+Remove `PACIFIC_DAWN_COMPARE` before timing with `PACIFIC_DAWN_VULKAN=1`.

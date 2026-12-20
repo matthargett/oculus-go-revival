@@ -154,6 +154,30 @@ bool draw(const Frame& f,const uint32_t indices[2]){
         if(indices[e]>=bridge::available[e])return false;
         s.targets[e]=&bridge::eye[e][indices[e]];
         auto data=eyeData(f,e);
+#ifdef PRISM_DAWN_COMPARE
+        // Bench only. Repeat the exact same two inputs across separate
+        // verification APKs. Never use for tracking or performance tests.
+        if(frames==7 || frames==27){
+            const bool second=frames==27;
+            Frame test{};
+            for(unsigned j=0;j<2;++j){
+                test.eye[j][0]=j?0.032f:-0.032f;
+                test.rot[j][0]=second?-0.158f:0.102f;
+                test.rot[j][3]=second?0.987438f:0.994784f;
+                test.tan[j][0]=j?-0.96f:-0.91f;
+                test.tan[j][1]=j?0.91f:0.96f;
+                test.tan[j][2]=-1.02f;
+                test.tan[j][3]=1.01f;
+            }
+            test.opts[0]=test.opts[1]=0.5f;
+            test.opts[2]=0.7f;
+            test.anim[0]=second?0.8f:0.6f;
+            test.anim[1]=second?0.6f:0.8f;
+            test.anim[2]=second?-0.6f:0.8f;
+            test.anim[3]=second?0.8f:0.6f;
+            data=eyeData(test,e);
+        }
+#endif
         queue.WriteBuffer(r.uniform[e],0,&data,sizeof data);
     }
     if(s.targets[0]->image==s.targets[1]->image)return false;
