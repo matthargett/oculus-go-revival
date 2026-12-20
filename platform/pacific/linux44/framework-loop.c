@@ -150,6 +150,9 @@ static void bind_root(const char *path) {
 #include "framework-zygote.h"
 #endif
 #endif
+#if TEST_DISPLAY_PROFILE
+#include "framework-trace.h"
+#endif
 // A private view of the verified framework and RAM-only Android partitions.
 // No helper executes shell-controlled input until all privileges are dropped.
 static void run_app_checks(void) {
@@ -203,6 +206,9 @@ static void run_app_checks(void) {
     check(!mount(".","/",NULL,MS_MOVE,NULL));
 #endif
     check(!chroot(".") && !chdir("/"));
+#if TEST_DISPLAY_PROFILE
+    start_profile();
+#endif
     // Recovery's context manager rejects the system Binder header.
     // Only the verified manager runs as system, before any shell input.
     pid_t manager=fork();
@@ -282,6 +288,9 @@ int main(int argc,char **argv) {
     logmsg("waiting for image\n");
 #if TEST_ZYGOTE
     // Keep all mount changes private to the framework and its children.
+#if TEST_DISPLAY_PROFILE
+    prepare_profile();
+#endif
     check(!unshare(CLONE_NEWNS));
     check(!mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL));
 #endif

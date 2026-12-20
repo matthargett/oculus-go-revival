@@ -12,9 +12,10 @@ Marlin source root and `CC25` to the NDK arm64 API 25 compiler.
 
 ```sh
 ./build-pacific-counters.sh "$OUT/pacific-counters"
-PACIFIC_LM=1 ./build-pacific-counters.sh "$OUT/pacific-memory-counters"
+PACIFIC_KEEP=1 PACIFIC_LM=1 ./build-pacific-counters.sh "$OUT/pacific-memory-counters"
 python3 -B test_collector.py
 python3 -B test_pmu.py
+python3 -B test_display_profile.py
 ```
 
 The two builds use the same ten shader processor counter slots. The
@@ -36,24 +37,40 @@ attachments and ring mappings still end after each sample. This variant
 also reserves eight data pages per minor fault ring on Cinema threads
 and the ART JIT pool to handle concentrated startup faults.
 
-Package the static executable as a trusted, immutable RAM guest input.
-It uses the lab's `getrandom` adapter. The static NDK r30 libc otherwise
-expects a newer kernel's `MADV_WIPEONFORK` support.
+## Opt-in display harness
 
-On the temporary guest only, enable the driver's
-`/sys/class/kgsl/kgsl-3d0/perfcounter` boolean once **before graphics
-startup**. The Marlin driver's `_perfcounter_store` requests a GPU power
-cycle. Changing it during rendering invalidates timing. Without this flag,
-the driver's GET ioctl can succeed while READ returns EPERM. The collector
-never changes the flag. Leave other GPU state and performance policy alone.
-A reboot discards these temporary kernel settings.
+Use the [activities profile](STAGE-FRAMEWORK.md) with all its normal
+services, compositor and GPU inputs. Add `--profile-display HELPER` to the
+`lineage_lab.py` build. HELPER is one of the two static executables built
+above with Android NDK 30.0.16248370. Pass the physical path, for example
+`/private/tmp/...` on macOS. The builder rejects symbolic links in all
+components, multiple hard links and unrecognized binaries. It copies the
+verified bytes directly into the ramdisk. There is no pin override.
 
-Start `pacific-counters --watch 8` as a trusted child before dropping to
-the shell user. Capture stdout in a pre-opened private regular file.
-Close unrelated descriptors. Never run a user-supplied binary or script
-as this child. The kernel normally restricts cross-UID `perf_event_open`.
-The shell can still measure process fault counts. One-shot invocation is
-`pacific-counters 8 vulkan` in the prepared lab environment.
+| Settings | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Default | 902216 | `e892b57f24c284a24c2f5fc414176a97711b0b013e63566d495817610cd57793` |
+| Both options | 903400 | `2b4ab9b0283a0c65aacf41f320a92ce8544717e01309c47df56c77c6d4ae0b4d` |
+
+The helper uses the lab's `getrandom` adapter. The static NDK r30 libc
+otherwise expects a newer kernel's `MADV_WIPEONFORK` support. Use a
+disposable RAM boot with a trusted, authenticated workstation. A profile
+failure can prevent the framework from starting. The normal RAM return
+guard remains in place.
+
+The launcher checks the root-owned payload again and enables
+`/sys/class/kgsl/kgsl-3d0/perfcounter` before graphics startup. This
+global setting can briefly power-cycle the GPU. The driver can return
+success on GET but EPERM on READ if the setting stays off. The helper
+runs as root with fixed arguments `--watch 8` for restricted cross-UID
+perf access. The kernel's perf access policy stays unchanged.
+
+The separate trace observer uses tracefs in the private mount namespace.
+The kernel trace buffer and events are still global to this boot.
+Graphics tracing uses Android tag 2 and a marker writable by root and
+the system group. The fixed event list covers MDSS, KGSL and direct
+reclaim. Boot settings go away at reboot. Keep logs private because
+kernel events can contain process names, addresses and application data.
 
 Once a foreground client is active, the ordinary guest shell can request
 a sample. Use one of `vulkan`, `gles`, `dawn`, `home` or `cinema`.
@@ -73,6 +90,29 @@ guest. Copy its stdout out before the guest goes away.
 python3 -B pmu_report.py "$OUT/counters"
 python3 -B pmu_report.py --json "$OUT/counters" > "$OUT/pmu.json"
 ```
+
+Request a trace in a separate window via the same shell.
+
+```sh
+touch /data/local/tmp/pacific-trace
+```
+
+The trigger must be an empty single-link regular file owned by UID
+2000. There is no command payload. The observer consumes each trigger,
+records 2.5 s into a 2 MiB ring per CPU, then copies at most 24 MiB of
+text. It accepts eight requests. Check for a `finished` line in
+`/data/pacific-profile/trace-log` and compare entries written with
+entries in the saved trace. Reject truncated traces. The directory
+holds `trace1` through `trace8`, `trace-log` and the PMU output
+`counters` as root-owned, shell-readable files on tmpfs. Transfer them
+before the guest reboots. The trace and its saved copies consume RAM.
+
+The private trial on a Go used these binaries and a prototype observer.
+Runs 172 and 173 used the default selector set. Run 174 held 25 of 26
+selectors and reported all 25 released without error. The local-memory
+bank conflict event was busy. All five trace requests completed on each
+of those runs. The stricter packaging and runtime checks in this harness
+require their own device verification.
 
 ## Interpret the results
 

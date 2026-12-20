@@ -61,6 +61,47 @@ def entries(boot):
         pos = (pos+meta[6]+3) & ~3
 
 
+# Two reviewed NDK r30 static binaries. The alternate holds the Home
+# selector references and measures local/global memory instructions.
+DISPLAY_PROFILES = {
+    902216: "e892b57f24c284a24c2f5fc414176a97711b0b013e63566d495817610cd57793",
+    903400: "2b4ab9b0283a0c65aacf41f320a92ce8544717e01309c47df56c77c6d4ae0b4d",
+}
+
+
+def display_profile(args):
+    path = getattr(args, "profile_display", None)
+    if path is None:
+        return None
+    require(args.activities and args.composer and args.zygote and args.kgsl and
+            args.framework == "services", "--profile-display requires the activities display lab")
+    # Reject symlinks in any component. Retain exactly the bytes verified
+    # through this descriptor, even if the input is subsequently replaced.
+    require(path.name and ".." not in path.parts, "invalid display helper path")
+    directory = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    parent = os.open(path.anchor or ".", directory)
+    try:
+        for part in path.parts[int(path.is_absolute()):-1]:
+            child = os.open(part, directory, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        fd = os.open(path.name, os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY, dir_fd=parent)
+    finally:
+        os.close(parent)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and
+                info.st_size in DISPLAY_PROFILES, "unexpected display helper file")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            data = stream.read(info.st_size + 1)
+    finally:
+        os.close(fd)
+    require(len(data) == info.st_size and
+            hashlib.sha256(data).hexdigest() == DISPLAY_PROFILES[info.st_size],
+            "unexpected display helper digest")
+    return data
+
+
 def public_key(path):
     key = path.read_bytes().split()[0]
     require(len(base64.b64decode(key, validate=True)) == 524, "expected adbkey.pub")
@@ -73,6 +114,7 @@ class Lineage:
 
     def __init__(self, args):
         self.args = args
+        self.profile = display_profile(args)
         require(not args.imu_calibrate or args.imu_reader,
                 "--imu-calibrate requires --imu-reader")
         pin = getattr(args, "imu_reader_sha256", None)
@@ -166,6 +208,8 @@ class Lineage:
                             # The guest has no system_other partition or cppreopts service.
                             data = data.replace(b"ro.cp_system_other_odex=1", b"ro.cp_system_other_odex=0")
                             if self.args.activities:
+                                if self.profile:
+                                    data = data.rstrip(b"\n") + b"\ndebug.atrace.tags.enableflags=2\n"
                                 # The RAM-only target has no phone partitions.
                                 phone = b"ro.frp.pst=/dev/block/platform/soc/624000.ufshc/by-name/frp\n"
                                 require(data.count(phone)==1, "unexpected phone storage declaration")
@@ -184,6 +228,14 @@ class Lineage:
             if self.args.framework:
                 config = set((out/".config").read_text().splitlines())
                 require("CONFIG_SQUASHFS=y" in config, "missing SquashFS")
+                profile_flags = []
+                if self.profile:
+                    require({"CONFIG_PERF_EVENTS=y", "CONFIG_ARM_PMU=y", "CONFIG_HW_PERF_EVENTS=y",
+                             "CONFIG_EVENT_TRACING=y", "CONFIG_FTRACE=y",
+                             "CONFIG_SECURITY_PERF_EVENTS_RESTRICT=y"} <= config,
+                            "missing restricted task PMU or kernel tracing support")
+                    profile_flags = ["-DTEST_DISPLAY_PROFILE=1", f"-DPROFILE_BYTES={len(self.profile)}",
+                                     f'-DPROFILE_HASH="{DISPLAY_PROFILES[len(self.profile)]}"']
                 if self.reader:
                     require({"CONFIG_MISCFIFO=y", "CONFIG_OCULUS_MINISENSOR_SPI=y"} <= config,
                             "BMI055 reader requires the Pacific minisensor and FIFO drivers")
@@ -202,6 +254,7 @@ class Lineage:
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_ZYGOTE={int(self.args.zygote)}",
                                 f"-DTEST_IMU_READER={int(bool(self.reader))}",
+                                *profile_flags,
                                 f"-DTEST_IMU_CALIBRATE={int(self.args.imu_calibrate)}",
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
                                 f"-DTEST_ACTIVITIES={int(self.args.activities)}",
@@ -248,6 +301,8 @@ class Lineage:
                             "386737c89630fb09a19bb1b320c595b5a8eb755e3a77ec2f4bc44c7a5852a903",
                             "unexpected lab volume service")
                     add("framework-ld/ram-vold", ram_vold, 0o755)
+                if self.profile:
+                    add("framework-ld/pacific-counters", self.profile, 0o755)
                 if self.args.software_keymint:
                     for src, name, mode, digest in [
                             (self.args.software_keymint, "ram-keymint", 0o755,
@@ -317,6 +372,8 @@ if __name__ == "__main__":
     cli.add_argument("--panel", action="store_true", help="enable a shell framebuffer test on the Go")
     cli.add_argument("--allocator", type=Path)
     cli.add_argument("--stereo",type=Path)
+    cli.add_argument("--profile-display", type=Path, metavar="HELPER",
+                     help="enable private PMU and frame traces with a pinned static helper")
     cli.add_argument("--health", action="store_true", help="add read-only vendor battery diagnostics")
     cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
     cli.add_argument("--zygote", action="store_true")
