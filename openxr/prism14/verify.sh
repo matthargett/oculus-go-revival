@@ -72,10 +72,16 @@ for target in ['runtime','gles','vulkan','dawn']:
         if target=='runtime':
             assert (b'XR_REPLAY api=warp' in so.read_bytes())==(os.getenv('PACIFIC_VK_REPLAY')=='1')
         if target=='vulkan':
+            samples=os.getenv('PACIFIC_VK_SAMPLES','')
+            rate=os.getenv('PACIFIC_VK_SAMPLE_RATE','0')
+            assert (samples,rate) in [('','0'),('1','0'),('2','0'),('4','0'),('2','1'),('4','1')]
+            assert (b'XR_MSAA requested=' in so.read_bytes())==bool(samples)
+            assert (b'XR_MSAA samples=' in so.read_bytes())==(samples in ('2','4'))
             split=os.getenv('PACIFIC_VK_SPLIT_REPLAY')=='1'
             subpasses=os.getenv('PACIFIC_VK_SUBPASS_REPLAY')=='1'
             spare=os.getenv('PACIFIC_VK_SPARE_REPLAY')=='1'
             check=os.getenv('PACIFIC_VK_STEREO_TEST','0')
+            assert not samples or (subpasses and check=='0')
             assert check in ('0','1','negative')
             negative=check=='negative'
             assert check=='0' or (subpasses or spare)

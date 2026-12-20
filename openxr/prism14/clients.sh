@@ -41,12 +41,22 @@ case ${PACIFIC_VK_STEREO_TEST:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0}:${PACIFIC_VK_S
     1:1:0|1:0:1|negative:1:0) [[ -z ${PACIFIC_VK_MRT_PROBE:-} ]] || exit 2 ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_VK_SAMPLES:-}:${PACIFIC_VK_SAMPLE_RATE:-0} in
+    :0) ;;
+    1:0|2:0|4:0|2:1|4:1)
+        [[ ${PACIFIC_VK_SUBPASS_REPLAY:-0} = 1 && ${PACIFIC_VK_STEREO_TEST:-0} = 0 && -z ${PACIFIC_VK_MRT_PROBE:-} ]] ||
+            { echo 'Sample tests need paired Vulkan subpasses without a stereo or target probe' >&2; exit 2; } ;;
+    *) echo 'Expected 1, 2 or 4 samples. Per-sample shading requires 2 or 4.' >&2; exit 2 ;;
+esac
 scene_replay=0
 case ${PACIFIC_VK_SPLIT_REPLAY:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0}:${PACIFIC_VK_SPARE_REPLAY:-0} in
     0:0:0) python3 -B shaders.py "$SHADER_TOOLS" ;;
     1:0:0|0:1:0|0:0:1) scene_replay=1
        [[ ${XR_GPU:-0} = 0 && ${PACIFIC_VK_FAULTS:-0} = 0 ]] || exit 2
        python3 -B ../cache/scene.py
+       if [[ -n ${PACIFIC_VK_SAMPLES:-} ]]; then
+           python3 -B ../cache/msaa.py "$PACIFIC_VK_SAMPLES" "${PACIFIC_VK_SAMPLE_RATE:-0}"
+       fi
        python3 -B replay-shaders.py "$SHADER_TOOLS" ;;
     *) exit 2 ;;
 esac

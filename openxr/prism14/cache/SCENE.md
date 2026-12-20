@@ -88,3 +88,48 @@ Check motion, disparity and presentation timings on every new driver.
 A single draw does not guarantee fewer GPU invocations. If replay
 starts on the last view, it may shade that view twice. Use
 `PACIFIC_VK_SPARE_REPLAY=0` to disable this experiment.
+
+## Intermediate multisampling controls
+
+To compare sample counts without changing eye resolution, shading
+equations or replay strategy, use the [host build](../README.md#host-build)
+and export the same settings for building and verification.
+
+```sh
+export PACIFIC_VK_SPLIT_REPLAY=0 PACIFIC_VK_SPARE_REPLAY=0
+export PACIFIC_VK_SUBPASS_REPLAY=1
+unset PACIFIC_VK_STEREO_TEST XR_EYE_WIDTH XR_GPU PACIFIC_VK_FAULTS PACIFIC_VK_MRT_PROBE PACIFIC_PACKET_PROBE
+export PACIFIC_VK_SAMPLES=1 PACIFIC_VK_SAMPLE_RATE=0
+python3 -B cache/test_msaa.py
+./build.sh
+./clients.sh
+./verify.sh
+```
+
+Save the Vulkan APK separately. Repeat the client build and verification
+with `PACIFIC_VK_SAMPLES=2`, then `4`. Unset both sample variables to
+restore the standard producer. Keep the runtime, scene resolution,
+refresh rate, votes and thermal conditions fixed. Use strict motion
+checks on chronological captures of both eyes and compare actual
+presentations, skipped source IDs and pose age.
+
+Both scene and bounce use paired multiview subpasses with masks 1 and 2.
+The 2× and 4× cases share one transient multisampled color attachment.
+An explicit barrier before each use orders writes across passes and
+submissions. Hardware resolves directly into the original sampleable
+array images. Both final eye outputs remain single-sampled.
+
+The `XR_MSAA` startup record is authoritative for the intermediate
+passes. The ordinary `eye=` log reports the final output sample count.
+The driver must support the requested sample count on the framebuffer
+and with the actual format, usage and tiling. A failed check stops the
+test. Do not count it as a slower run or substitute another sample count.
+The logged scratch allocation is a memory requirement. A lazy allocation
+can use less physical memory.
+
+Prism shades a fullscreen triangle. More coverage samples alone need
+not improve procedural silhouettes. To test actual shading at multiple
+sample positions, set `PACIFIC_VK_SAMPLE_RATE=1` with 2× or 4×.
+This requires the sample-rate shading feature, requests a minimum
+shading fraction of one and marks the intermediate UV inputs as
+sample-interpolated. Separate these results from coverage-only timing.
