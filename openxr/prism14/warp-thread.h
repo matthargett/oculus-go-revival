@@ -6,6 +6,9 @@
 #include <pthread.h>
 #include <errno.h>
 #include "loss.h"
+#ifdef PACIFIC_FRAME_HISTORY
+#include "frame-history.h"
+#endif
 #include "pacific-grid.h"
 #if PACIFIC_GRID_ANCHOR
 #include "panel-clock.h"
@@ -17,6 +20,9 @@ static bool started,closing,failed;
 static unsigned queueOwners;
 static HxComposeView latest[2];
 static uint64_t source;
+#ifdef PACIFIC_FRAME_HISTORY
+static int64_t published,lateNs;
+#endif
 static GLsync produced;
 static XrQuaternionf delta[2];
 static int64_t period=13888889;
@@ -42,6 +48,9 @@ static float maxAngle;
 void late(const HxComposeView *views) {
     XrQuaternionf pose;
     motion::sample(0,&pose);
+#ifdef PACIFIC_FRAME_HISTORY
+    lateNs=hxp::nowNs();
+#endif
     visibility.update(hxp::nowNs(),motion::measured,fadeOnLoss);
     tracked+=motion::measured;
     for(int i=0;i<2;++i) {
@@ -165,6 +174,10 @@ static void *run(void *p) {
     }
 #endif
     bool ok=s->vulkan || gl.init(s);
+#ifdef PACIFIC_FRAME_HISTORY
+    frame_history::History history;
+    if(ok)history.open(s->window);
+#endif
     int64_t begin=hxp::nowNs(),tick=begin,prev=0,worst=0;
     unsigned posts=0,repeats=0,busy=0;
     uint64_t base=0,last=0;
@@ -180,6 +193,9 @@ static void *run(void *p) {
         if(closing){pthread_mutex_unlock(&lock);break;}
         bool post=latest[0].swapchain && !queueOwners && !__atomic_load_n(&waiting,__ATOMIC_RELAXED);
         auto frame=source;
+#ifdef PACIFIC_FRAME_HISTORY
+        auto info=post?history.begin(frame,published,before):frame_history::History::Frame{};
+#endif
         if(grid && post)lastWarp=hxp::nowNs();
         if(post)ok=s->vulkan?wsi::compose(s->window,latest):gl.draw();
         else ++busy;
@@ -190,6 +206,9 @@ static void *run(void *p) {
         int64_t now=hxp::nowNs();
         if(post && now-dequeued>maxSubmit)maxSubmit=now-dequeued;
         if(post && ok) {
+#ifdef PACIFIC_FRAME_HISTORY
+            history.record(info,lateNs,now);
+#endif
             ++posts;
             if(prev && now-prev>worst)worst=now-prev;
             prev=now;
@@ -253,6 +272,9 @@ bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
     if(produced)glDeleteSync(produced);
     produced=done;
     ++source;memcpy(latest,v,sizeof(latest));
+#ifdef PACIFIC_FRAME_HISTORY
+    published=hxp::nowNs();
+#endif
     if(!started) {
         grid=pacific_grid::active(hz);
         period=grid?pacific_grid::scan:int64_t(1e9/hz);
