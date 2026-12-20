@@ -136,6 +136,16 @@ class TestDeadlines(unittest.TestCase):
         trace = head+'\n'+last.replace('surfaceflinger-','<...>-')
         self.assertEqual(report(log,timeline,trace)['trace']['marker_latches'],3)
 
+    def test_shared_nonwarp(self):
+        warp = dict(task='PrismWarp',queued=150,submitted=190,retired=3000200,
+                    ticks=100,start=19300,retire=57700)
+        batches = {(4,10):warp, (4,11):dict(warp,task='producer'),
+                   (5,20):dict(warp,task='outside',retire=38500)}
+        stats = gpu_stats(batches, [], 19200000)
+        self.assertEqual(stats['counts']['shared_nonwarp_batches'],1)
+        self.assertEqual(stats['ms']['shared_nonwarp_active'],[2,2,2])
+        self.assertEqual(stats['ms']['other_active'],[1.5,2,2])
+
     def test_queue_order(self):
         frame = Frame(1,1,0,0,100,500,0,0,0,0,14000000,0,0,0,0,0,0,0)
         warp = dict(task='PrismWarp',queued=150,submitted=190,retired=14000000,
