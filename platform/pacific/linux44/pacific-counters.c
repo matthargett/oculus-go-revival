@@ -45,17 +45,43 @@ static const struct {uint32_t type,config;const char *name;} cpu[]={
     {PERF_TYPE_HW_CACHE, PERF_COUNT_HW_CACHE_BPU,"branch_predictions"},
     {PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_REFERENCES,"l1d_access"}
 };
+#if PACIFIC_GPU_AUDIT
+// QUERY is the kernel's software slot table, not silicon readback.
+static void gpu_inventory(int fd,const char *when){
+    if(fd<0)return;
+    static const unsigned groups[]={7,8,9,10,24};
+    for(size_t i=0;i<N(groups);++i){
+        unsigned table[16]={0};
+        struct kgsl_perfcounter_query q={.groupid=groups[i],.countables=table,.count=N(table)};
+        int rc=ioctl(fd,IOCTL_KGSL_PERFCOUNTER_QUERY,&q);
+        int err=rc?errno:0;
+        printf("PMU inventory when=%s group=%u size=%u errno=%d",when,groups[i],q.max_counters,err);
+        if(!rc)for(unsigned j=0;j<q.max_counters&&j<N(table);++j)printf(" slot%u=%u",j,table[j]);
+        printf("\n");
+    }
+}
+#endif
 // msm_kgsl.h groups. Countables from freedreno A5xx register database,
 // a5xx.xml. GMEM and local-memory activity are not counts of spills.
 static const struct { unsigned group,id; const char *name; } gpu[]={
+#if PACIFIC_GPU_AUDIT
+    {7,4,"ras_super_tiles"},{7,5,"ras_8x4"},{7,7,"ras_full_super"},{7,0,"ras_busy"},
+    {8,1,"uche_stall_vbif"},{8,4,"uche_tp_beats"},{8,8,"uche_sp_beats"},
+    {8,9,"uche_tp_read"},{8,13,"uche_sp_read"},{8,0,"uche_busy"},
+#else
     {7,4,"ras_super_tiles"},{7,5,"ras_8x4"},{7,7,"ras_full_super"},{7,8,"ras_full_8x4"},
     {8,1,"uche_stall_vbif"},{8,4,"uche_tp_beats"},{8,8,"uche_sp_beats"},
     {8,9,"uche_tp_read"},{8,13,"uche_sp_read"},{8,15,"uche_sp_write"},
+#endif
     {9,6,"tp_l1_req"},{9,7,"tp_l1_miss"},
     {10,0,"sp_busy"},
 #if PACIFIC_LM
     {10,27,"sp_lm_load"},{10,28,"sp_lm_store"},
+#if PACIFIC_GPU_AUDIT
+    // Leave room for the bank conflict event and the kernel SP users.
+#else
     {10,30,"sp_gm_load"},{10,31,"sp_gm_store"},
+#endif
     {10,62,"sp_lm_ch0"},{10,63,"sp_lm_ch1"},
 #else
     {10,4,"sp_stall_tp"},
@@ -382,14 +408,27 @@ static void collect(int app,int seconds){
     struct kgsl_perfcounter_read_group values[N(gpu)]={0};
     struct kgsl_perfcounter_read g={.reads=values};
     const char *names[N(gpu)];
+#if PACIFIC_GPU_AUDIT
+    gpu_inventory(fd,"before");
+    for(size_t k=0;fd>=0&&k<N(gpu);k++){
+        size_t i=PACIFIC_REVERSE?N(gpu)-1-k:k;
+#else
     for(size_t i=0;fd>=0&&i<N(gpu);i++){
+#endif
         struct kgsl_perfcounter_get q={.groupid=gpu[i].group,.countable=gpu[i].id};
         if(ioctl(fd,IOCTL_KGSL_PERFCOUNTER_GET,&q)){
             printf("PMU gpu_open key=%s errno=%d\n",gpu[i].name,errno);continue;
         }
+#if PACIFIC_GPU_AUDIT
+        printf("PMU slot key=%s group=%u id=%u lo=%u hi=%u\n",
+               gpu[i].name,q.groupid,q.countable,q.offset,q.offset_hi);
+#endif
         names[g.count]=gpu[i].name;
         values[g.count++]=(struct kgsl_perfcounter_read_group){q.groupid,q.countable,0};
     }
+#if PACIFIC_GPU_AUDIT
+    gpu_inventory(fd,"assigned");
+#endif
     uint64_t series[MAX_SEC+1][N(gpu)]={{0}};
     int64_t stamps[MAX_SEC+1]={0};
     int ok[MAX_SEC+1]={0},gpu_error=0;
@@ -414,6 +453,14 @@ static void collect(int app,int seconds){
     read_cpu(n,1);
     int64_t finish=now();
     collect_faults(n,1);
+#if PACIFIC_GPU_AUDIT
+    gpu_inventory(fd,"sampled");
+    for(int i=0;i<=seconds;i++){
+        printf("PMU absolute tick=%d ns=%"PRId64" ok=%d",i,stamps[i],ok[i]);
+        if(ok[i])for(size_t j=0;j<g.count;j++)printf(" %s=%"PRIu64,names[j],series[i][j]);
+        printf("\n");
+    }
+#endif
     if(gpu_error)printf("PMU gpu_error errno=%d\n",gpu_error);
 #if PACIFIC_KEEP
     if(fd>=0&&held.fd<0&&g.count&&!strcmp(p[0].label,"home")){
