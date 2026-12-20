@@ -36,9 +36,11 @@ s=s.replace('if (!quality(q,w,h,ffr,c))', 'if (!quality(q,w,h,ffr,c) || q.width!
 p.write_text(s)
 PY
 "$cc" -O2 -mcpu=kryo -fPIC -c "$glue/android_native_app_glue.c" -o glue.o
-case ${PACIFIC_VK_SPLIT_REPLAY:-0} in
-    0) python3 -B shaders.py "$SHADER_TOOLS" ;;
-    1) [[ ${XR_GPU:-0} = 0 && ${PACIFIC_VK_FAULTS:-0} = 0 ]] || exit 2
+scene_replay=0
+case ${PACIFIC_VK_SPLIT_REPLAY:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0} in
+    0:0) python3 -B shaders.py "$SHADER_TOOLS" ;;
+    1:0|0:1) scene_replay=1
+       [[ ${XR_GPU:-0} = 0 && ${PACIFIC_VK_FAULTS:-0} = 0 ]] || exit 2
        python3 -B ../cache/scene.py
        python3 -B replay-shaders.py "$SHADER_TOOLS" ;;
     *) exit 2 ;;
@@ -93,7 +95,7 @@ PY
          files+=(assets/licenses/dawn-license.txt);;
       *)exit 1;;
     esac
-    if [[ $name = vulkan && ${PACIFIC_VK_SPLIT_REPLAY:-0} = 1 ]]; then
+    if [[ $name = vulkan && $scene_replay = 1 ]]; then
         backend=(-DPRISM_VK replay-vulkan.cpp -lvulkan)
     fi
     "${cc}++" -O2 -mcpu=kryo -fPIC -shared -fno-rtti -fno-exceptions -I"$glue" -I"$HYPERXR/include" -I. \

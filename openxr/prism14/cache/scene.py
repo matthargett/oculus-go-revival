@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Record each eye separately to avoid stale first views on the A530."""
 from pathlib import Path
+import os
 
 
-def apply(filename, source):
+def apply(filename, source, subpasses=False):
     def edit(old, new):
         nonlocal source
         if source.count(old) != 1:
@@ -13,6 +14,8 @@ def apply(filename, source):
         edit(source[source.index(start):source.index(end,source.index(start))],'')
     if filename=='shaders.py':
         edit('layout(push_constant) uniform Frame', 'layout(std140,set=1,binding=0) uniform Frame')
+        if subpasses:
+            return source
         # GLES remains multiview. Vulkan selects each eye via a uniform.
         if source.count('        if multi:\n')!=3:
             raise ValueError('unexpected multiview stages')
@@ -21,7 +24,7 @@ def apply(filename, source):
              """        if multi and not gl:
             expr=expr.replace('viewID','int(opts.w)')
         frag += '\\nvoid main(){color='""")
-    if filename=='vulkan.cpp':
+    if filename=='vulkan.cpp' and not subpasses:
         edit('    Target stereo[2], eyes[2][count];','''    Target layers[2][2], eyes[2][count];
     VkImageView stereo[2];''')
         edit('bool target(Target &out, VkImage image, bool multi) {',
@@ -53,6 +56,7 @@ def apply(filename, source):
         edit('        release(vk.stereo[i]);', '''        for(auto target:vk.layers[i])release(target);
         if(vk.stereo[i])vkDestroyImageView(d,vk.stereo[i],nullptr);''')
 
+    if filename=='vulkan.cpp':
         edit('#include "prism.h"', '#include "prism.h"\n#include "../cache/uniforms.h"')
         edit('    uint32_t frame;', '''    RenderUniforms uniforms;
     uint32_t right[count], recorded, submissions;
@@ -104,10 +108,60 @@ bool draw(const Frame &f,const uint32_t indices[2]) {
     if(++vk.submissions%256==0)LOG("XR_REPLAY api=scene recorded=%u submitted=%u",vk.recorded,vk.submissions);''')
         edit('    if (vk.layout) vkDestroyPipelineLayout(d,vk.layout,nullptr);',
              '    if (vk.layout) vkDestroyPipelineLayout(d,vk.layout,nullptr);\n    vk.uniforms.destroy(d);')
+        if subpasses:
+            # Scene and bounce share the view-indexed frame. Resolves still use
+            # independent constants. Update the shared frame only after its fence.
+            edit('count*2,VK_SHADER_STAGE_FRAGMENT_BIT','count*3,VK_SHADER_STAGE_FRAGMENT_BIT')
+            edit('2*slot+uint32_t(eye)', '3*slot+uint32_t(eye+1)')
+            edit('    for(int eye=0;eye<2;++eye) {', '''    vk.uniforms.write(3*slot,f);
+    for(int eye=0;eye<2;++eye) {''')
+            edit('2*slot+eye,constants','3*slot+1+eye,constants')
+            edit('    VkPipeline pipe;', '    VkPipeline pipe, right;')
+            edit('    uint32_t mask=3;', '''    // The Pixel A530 driver patches the target address in place
+    // when a single subpass visits two views. Keep each target fixed.
+    const uint32_t masks[]={1,2};
+    const uint32_t mask=3;
+    const VkSubpassDescription pair[]={sub,sub};''')
+            edit('''    views.subpassCount=views.correlationMaskCount=1;
+    views.pViewMasks=views.pCorrelationMasks=&mask;''', '''    views.subpassCount=2;
+    views.pViewMasks=masks;
+    views.correlationMaskCount=1;
+    views.pCorrelationMasks=&mask;''')
+            edit('    rp.pSubpasses=&sub;', '''    rp.pSubpasses=pair;
+    VkSubpassDependency dependency{0,1,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+        VK_DEPENDENCY_BY_REGION_BIT};
+    if (multi) {
+        rp.subpassCount=2;
+        rp.dependencyCount=1;
+        rp.pDependencies=&dependency;
+    }''')
+            edit('    for (auto &stage:stages)', '''    if (result==VK_SUCCESS && multi) {
+        ci.subpass=1;
+        result=vkCreateGraphicsPipelines(d,VK_NULL_HANDLE,1,&ci,nullptr,&p.right);
+    }
+    for (auto &stage:stages)''')
+            edit('        vkCmdEndRenderPass(cmd);', '''        if (eye<0) {
+            // Multiview subpass transitions invalidate all bound state.
+            vkCmdNextSubpass(cmd,VK_SUBPASS_CONTENTS_INLINE);
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,p.right);
+            if (p.pipe!=vk.scene.pipe)
+                vk.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    vk.layout,0,1,&vk.set[0],0,nullptr);
+            vk.uniforms.bind(cmd,vk.layout,3*slot);
+            vk.CmdDraw(cmd,3,1,0,0);
+        }
+        vkCmdEndRenderPass(cmd);''')
+            edit('        if (pipeline->pipe)', '''        if (pipeline->right) vkDestroyPipeline(d,pipeline->right,nullptr);
+        if (pipeline->pipe)''')
+            edit('Vulkan 1.1 native multiview enabled mask=3',
+                 'Vulkan 1.1 multiview replay masks=1,2')
     return source
 
 
 if __name__=='__main__':
     for name in ('vulkan.cpp','shaders.py'):
         p=Path(name)
-        Path("replay-"+name).write_text(apply(name,p.read_text()))
+        subpasses=os.getenv('PACIFIC_VK_SUBPASS_REPLAY')=='1'
+        Path("replay-"+name).write_text(apply(name,p.read_text(),subpasses))
