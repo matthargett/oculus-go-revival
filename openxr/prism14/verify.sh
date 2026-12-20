@@ -71,5 +71,10 @@ for target in ['runtime','gles','vulkan','dawn']:
         assert set(expected)<=deps and deps<=set(expected+['liblog.so','libandroid.so','libdl.so','libm.so','libc.so']),deps
         if target=='runtime':
             assert (b'XR_REPLAY api=warp' in so.read_bytes())==(os.getenv('PACIFIC_VK_REPLAY')=='1')
+        if target=='vulkan':
+            split=os.getenv('PACIFIC_VK_SPLIT_REPLAY')=='1'
+            assert (b'XR_REPLAY api=scene' in so.read_bytes())==split
+            assert (b'Vulkan 1.1 two-pass stereo replay' in so.read_bytes())==split
+            assert (b'Vulkan 1.1 native multiview enabled' in so.read_bytes())!=split
         print(target,hashlib.sha256(so.read_bytes()).hexdigest(),' '.join(sorted(deps)))
 PY
