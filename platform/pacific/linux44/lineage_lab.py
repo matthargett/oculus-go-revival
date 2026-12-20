@@ -40,6 +40,25 @@ def activity_volume(compact=False):
     return 502468608, "7303bcbfc2a52eb4b1aeec48806233b5190698c481784afa37820318540c3912"
 
 
+def host_chunks(path, destination, size, digest):
+    chunk = 131072
+    require(path.is_file() and path.stat().st_size == size, "wrong host volume size")
+    whole = hashlib.sha256()
+    hashes = []
+    with path.open("rb") as source:
+        for offset in range(0, size, chunk):
+            data = source.read(min(size - offset, chunk))
+            whole.update(data)
+            hashes.append(hashlib.sha256(data).digest())
+    require(whole.hexdigest() == digest, "wrong host volume hash")
+    with destination.open("w") as header:
+        print(f"#define HOST_CHUNK {chunk}", file=header)
+        print("static const unsigned char host_digests[][32]={", file=header)
+        for row in hashes:
+            print("{" + ",".join(map(str, row)) + "},", file=header)
+        print("};", file=header)
+
+
 def entries(boot):
     require(boot.stat().st_size == 29966336, "wrong donor size")
     image = boot.read_bytes()
@@ -194,8 +213,12 @@ class Lineage:
                 }[self.args.framework]
                 if self.args.activities:
                     size, digest = activity_volume(self.args.compact_activities)
+                if self.args.host_framework:
+                    require("CONFIG_FUSE_FS=y" in config, "host framework requires FUSE")
+                    host_chunks(self.args.host_framework, root/"framework-blocks.h", size, digest)
                 subprocess.run([cc, "-std=gnu11", "-O2", "-mcpu=kryo", "-Werror", "-Wall", "-Wextra",
                                 f"-DFW_BYTES={size}", f'-DFW_HASH="{digest}"', f"-DFW_APEXES={count}",
+                                "-I", root, f"-DTEST_HOST_FRAMEWORK={int(bool(self.args.host_framework))}",
                                 f"-DTEST_TRIM_LOOP_CACHE={int(self.args.trim_loop_cache)}",
                                 f"-DTEST_STEREO={int(bool(self.args.stereo))}",
                                 f"-DTEST_SERVICES={int(self.args.framework=='services')}",
@@ -329,6 +352,7 @@ if __name__ == "__main__":
     cli.add_argument("--imu-calibrate", action="store_true",
                      help="keep the reader running for stationary calibration and Prism orientation")
     cli.add_argument("--ram-vold", type=Path, help="temporary volume service for user zero on tmpfs")
+    cli.add_argument("--host-framework", type=Path, help="verify SquashFS chunks fetched from the USB host")
     cli.add_argument("--trim-loop-cache", action="store_true", help="release clean pages of the sealed outer system volume before the first probe")
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
@@ -337,6 +361,8 @@ if __name__ == "__main__":
     cli.add_argument("--software-keymint", type=Path, metavar="REGISTRAR",
                      help="register the donor's software-only KeyMint in the RAM guest")
     args = cli.parse_args()
+    require(not args.host_framework or (args.activities and not args.trim_loop_cache),
+            "--host-framework requires --activities without --trim-loop-cache")
     require(not args.trim_loop_cache or args.activities, "--trim-loop-cache requires --activities")
     require(not args.stereo or args.composer, "stereo proof requires composer")
     require(not args.software_media or args.software_audio, "software media requires --software-audio")
