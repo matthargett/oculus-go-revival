@@ -88,3 +88,5 @@ Check motion, disparity and presentation timings on every new driver.
 A single draw does not guarantee fewer GPU invocations. If replay
 starts on the last view, it may shade that view twice. Use
 `PACIFIC_VK_SPARE_REPLAY=0` to disable this experiment.
+
+See the [optional diagnostic](MRT.md) for the controlled replay comparison.

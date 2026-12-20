@@ -85,6 +85,24 @@ class Replay(unittest.TestCase):
         self.assertIn("if gl and multi:\n            vertex +=",shader)
         self.assertIn('if(gl_ViewIndex==0)gl_Position=vec4(0.,0.,2.,1.)',shader)
 
+    def test_mrt_probe(self):
+        source=(base/'vulkan.cpp').read_text()
+        with self.assertRaises(ValueError):
+            scene.apply('vulkan.cpp',source,probe='single')
+        with self.assertRaises(ValueError):
+            scene.apply('vulkan.cpp',source,True,probe='typo')
+        self.assertNotIn('mrt::',scene.apply('vulkan.cpp',source,True))
+        for mode in ('single','paired'):
+            vk=scene.apply('vulkan.cpp',source,True,probe=mode)
+            self.assertEqual('vkCmdNextSubpass(' in vk,mode=='paired')
+            self.assertEqual('diagnostic replay mask=3' in vk,mode=='single')
+            order=['mrt::mappings(true)', 'if(!record(', 'mrt::mappings(false)',
+                   'mrt::inspect(false)', 'vkQueueSubmit(', 'vkWaitForFences(',
+                   'mrt::inspect(true)']
+            start=vk.index('mrt::mappings(true)')
+            positions=[vk.index(s,start) for s in order]
+            self.assertEqual(positions,sorted(positions))
+
     def test_corrupt_source(self):
         for name in ('shaders.py','vulkan.cpp'):
             with self.assertRaises(ValueError):

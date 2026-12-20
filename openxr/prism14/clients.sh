@@ -44,7 +44,7 @@ esac
 case ${PACIFIC_PACKET_PROBE:-0} in
     0) ;;
     1|pressure|relief)
-        [[ ${XR_GPU:-0} = 0 && ${PACIFIC_VK_FAULTS:-0} = 0 && ${PACIFIC_VK_SPLIT_REPLAY:-0} = 0 && ${PACIFIC_VK_SUBPASS_REPLAY:-0} = 0 ]] || exit 2
+        [[ ${XR_GPU:-0} = 0 && ${PACIFIC_VK_FAULTS:-0} = 0 && ${PACIFIC_VK_SPLIT_REPLAY:-0} = 0 && ${PACIFIC_VK_SUBPASS_REPLAY:-0} = 0 && ${PACIFIC_VK_SPARE_REPLAY:-0} = 0 ]] || exit 2
         if [[ $PACIFIC_PACKET_PROBE != 1 ]]; then
             [[ $# = 1 && $1 = vulkan ]] || exit 2
         fi
@@ -52,6 +52,11 @@ case ${PACIFIC_PACKET_PROBE:-0} in
     *) echo 'PACIFIC_PACKET_PROBE must be 0, 1, pressure or relief' >&2; exit 2 ;;
 esac
 "$cc" -O2 -mcpu=kryo -fPIC -c "$glue/android_native_app_glue.c" -o glue.o
+case ${PACIFIC_VK_MRT_PROBE:-} in
+    '') ;;
+    single|paired) [[ ${PACIFIC_VK_SUBPASS_REPLAY:-0} = 1 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
 scene_replay=0
 case ${PACIFIC_VK_SPLIT_REPLAY:-0}:${PACIFIC_VK_SUBPASS_REPLAY:-0}:${PACIFIC_VK_SPARE_REPLAY:-0} in
     0:0:0) python3 -B shaders.py "$SHADER_TOOLS" ;;
