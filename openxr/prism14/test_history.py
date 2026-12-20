@@ -8,7 +8,7 @@ def rows():
     for i,pair,tick in ((1,4,10),(2,4,11),(3,5,12),(4,6,13)):
         p=SCAN*tick
         f=Frame(i,pair,p-5*SCAN,p-4*SCAN,p-3*SCAN,p-2*SCAN,p-SCAN-10,SCAN,
-                0,p-2*SCAN,p-SCAN-20,p-SCAN,p-SCAN+10,p-SCAN+10,-1,p if i<4 else -2,-2,-2)
+                0,p-2*SCAN,p-SCAN-20,p-SCAN,p-SCAN+10,p-SCAN+10,-1,p if i<3 else -2,-2,-2)
         log.append('PacificXR XR_HISTORY row '+' '.join(map(str,f)))
         if i!=3:
             s.append(f'{p-2*SCAN} {p} {f.ready}')
