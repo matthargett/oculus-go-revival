@@ -68,9 +68,9 @@ python3 -B cache/test_scene.py
 ```
 
 Both intermediate passes use view mask 7. The vertex shader clips view
-0 and maps views 1 and 2 to eye indices 0 and 1. It passes this value
-to the fragment shader as a flat varying. Direct fragment ViewIndex
-combined with vertex clipping failed on the Pixel shader compiler.
+0 and the fragment shader reads `gl_ViewIndex` directly. A right
+shift by one maps the active views 1 and 2 to eye indices 0 and 1.
+The earlier clamped subtraction failed on the Pixel shader compiler.
 Only layers 1 and 2 are in the sampled array view, so the clipped
 layer can remain undefined. The two full-size output images, sampling
 equations and per-slot fences are unchanged. Startup rejects devices

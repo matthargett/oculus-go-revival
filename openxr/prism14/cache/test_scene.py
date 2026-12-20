@@ -80,11 +80,10 @@ class Replay(unittest.TestCase):
         self.assertNotIn('vkCmdNextSubpass(',vk)
         self.assertEqual(vk.count('vk.CmdDraw('),1)
         shader=scene.apply('shaders.py',(base/'shaders.py').read_text(),spare=True)
+        self.assertIn('(int(gl_ViewIndex)>>1)',shader)
+        self.assertIn("if gl and multi:\n            eye =",shader)
+        self.assertIn("if gl and multi:\n            vertex +=",shader)
         self.assertIn('if(gl_ViewIndex==0)gl_Position=vec4(0.,0.,2.,1.)',shader)
-        self.assertIn('max(int(gl_ViewIndex)-1,0)',shader)
-        self.assertIn('flat out int viewID;',shader)
-        self.assertIn('flat in int viewID;',shader)
-        self.assertNotIn("expr=expr.replace('viewID'",shader)
 
     def test_corrupt_source(self):
         for name in ('shaders.py','vulkan.cpp'):
