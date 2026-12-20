@@ -243,6 +243,11 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
         long open=System.nanoTime();
         boolean direct=surfaceRotation>=0;
         boolean streamReady=false;
+        boolean waitForSink=direct && getIntent().getBooleanExtra("wait_sink",true);
+        int leadMs=direct?getIntent().getIntExtra("lead_ms",15):15;
+        check(leadMs>=5 && leadMs<=50,"lead_ms out of range");
+        long lead=leadMs*1000000L;
+        if (direct) log("pacing wait_sink=%s lead_ms=%d",waitForSink,leadMs);
         HandlerThread callbacks=new HandlerThread("CinemaPTS");
         callbacks.start();
         try (AudioFeed audio=new AudioFeed(this,frames,low,adaptive);
@@ -269,15 +274,19 @@ public final class Cinema extends Activity implements TextureView.SurfaceTexture
                 for (;;) {
                     audio.healthy();
                     now=System.nanoTime();
+                    if (queued==0 && waitForSink && audio.clock.awaitSink(now,audio.playNs)) {
+                        Thread.sleep(1);
+                        continue;
+                    }
                     target=audio.clock.targetNs(pts,now);
                     timestamp=target!=MovieClock.NO_TIME;
                     if (!timestamp) target=now+pts*1000L-MovieClock.nanos(audio.head);
-                    if (target-now<=15000000L || audio.drained.getCount()==0) break;
-                    Thread.sleep(Math.min(4,(target-now-10000000L)/1000000L));
+                    if (target-now<=lead || audio.drained.getCount()==0) break;
+                    Thread.sleep(leadMs==15?Math.min(4,(target-now-10000000L)/1000000L):MovieClock.pollMs(target-now,lead));
                 }
                 if (timestamp) fromTimestamp++;
                 if (target<now-33333000L) late++;
-                long when=Math.max(now,Math.min(target,now+15000000L));
+                long when=Math.max(now,Math.min(target,now+lead));
                 long submit=report==null?0:System.nanoTime();
                 v.codec.releaseOutputBuffer(i,when);
                 if (report!=null) {
