@@ -61,3 +61,34 @@ and reconciled 145 without app-data creation failures. The system server
 stopped at BatteryService because the default IHealth service was absent.
 The display services remained available. No APK was installed or launched
 through Activity Manager during this test.
+
+## Test the SDM strategy plugin
+
+The dynamic display extension isn't a link-time dependency. Without
+it the single opaque Prism layer was composed through RenderEngine even
+when no rotation was requested. On the same headset, the native portrait
+Vulkan layer reached DEVICE composition with the plugin. A layer requiring
+ROT_90 stayed on the GPU. Check the current HWC layer table and the
+actual latches. A library load message alone cannot establish scanout.
+
+Use the existing private `--health` volume, the same pinned March 2024
+Sailfish vendor image as stage_display.py and the same SquashFS toolchain.
+
+```sh
+python3 -B - "$VENDOR_IMG" "$OUT/libsdmextension.so" <<'PY'
+from pathlib import Path
+import sys
+from stage_framework import VENDOR, verified
+with Path(sys.argv[1]).open("rb") as source:
+    donor = verified(source, VENDOR)
+    blob = donor.get("lib64/libsdmextension.so").open().read()
+with Path(sys.argv[2]).open("xb") as out:
+    out.write(blob)
+PY
+bash extend-display.sh "$HEALTH/display.sqfs" "$OUT/display.sqfs" "$OUT/libsdmextension.so"
+```
+
+Pass `--sdm-extension` with `--health --composer` and the new
+`--allocator "$OUT/display.sqfs"`. Use that same file as the shell
+upload. Keep the extracted plugin and both volumes private. The stock
+system and the two boot partitions need no changes.
