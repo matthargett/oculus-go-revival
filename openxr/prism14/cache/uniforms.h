@@ -16,7 +16,7 @@ struct RenderUniforms {
     VkDeviceMemory memory{};
     void *data{};
 
-    bool init(VkPhysicalDevice physical,VkDevice d,uint32_t entries,VkShaderStageFlags stages) {
+    bool init(VkPhysicalDevice physical,VkDevice d,uint32_t entries,VkShaderStageFlags stages,VkBufferUsageFlags extra=0) {
         const auto type=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
         VkDescriptorSetLayoutBinding slot{0,type,1,stages};
         VkDescriptorSetLayoutCreateInfo li{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -32,7 +32,7 @@ struct RenderUniforms {
 
         VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         ci.size=entries*stride;
-        ci.usage=VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        ci.usage=VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT|extra;
         if(vkCreateBuffer(d,&ci,nullptr,&buffer)!=VK_SUCCESS)return false;
         VkMemoryRequirements req{};
         vkGetBufferMemoryRequirements(d,buffer,&req);
