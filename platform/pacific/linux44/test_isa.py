@@ -34,6 +34,25 @@ def fragment(start, full, private, constants):
 
 
 class TestISA(TestCase):
+    def test_shared_scratch(self):
+        images = [(128, ops(LDP, END)), (256, ops(END)), (8192, bytes(2048))]
+        def stage(kind, addr, base):
+            return dict(stage=kind, addr=addr, full=14, half=2,
+                        pvt_per_item=512, pvt_total=4096, pvt_base=base)
+        vs = stage('vs', 128, 8192)
+        fs = stage('fs', 256, 8192)
+        field = 'pvt_same_base_other_stage'
+        for other, expected in ((8192, True), (16384, False), (0, None), (None, None)):
+            rows = correlate(images, [vs, dict(fs, pvt_base=other)])
+            for row in rows:
+                self.assertIs(row[field], expected)
+                self.assertNotIn('pvt_base', row)
+        rows = correlate(images, [vs, fs])
+        self.assertEqual(rows[0]['pvt_mapping_bytes'], 2048)
+        self.assertEqual(rows[0]['counts']['ldp'], 0)
+        for r in correlate(images, [vs, fs, dict(vs, pvt_base=16384)]):
+            self.assertIsNone(r[field])
+
     def test_cat6(self):
         self.assertEqual(mem(LDP), ('ldp', 'u32', 8, 0, 3))
         self.assertEqual(mem(STP), ('stp', 'f32', 45, -176, 1))

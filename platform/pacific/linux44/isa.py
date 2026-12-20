@@ -124,7 +124,7 @@ def shader_packets(files):
                 for stage, ctrl, obj, length in (
                         ('vs', 0xe590, 0xe5ac, 0xe7c4),
                         ('fs', 0xe5c0, 0xe5c3, 0xe7d8)):
-                    if not changes.keys() & {ctrl, obj, obj+1, obj+2, obj+5, length}:
+                    if not changes.keys() & {ctrl, obj, obj+1, obj+2, obj+3, obj+4, obj+5, length}:
                         continue
                     record = state.setdefault(stage, dict(stage=stage, constants=set()))
                     # A new control block can precede OBJ_START or follow it.
@@ -141,6 +141,12 @@ def shader_packets(files):
                         record['addr'] = u64(changes[obj], changes[obj+1])
                     if obj+2 in changes:
                         record['pvt_per_item'] = (changes[obj+2] & 255) << 9
+                    # SP_{VS,FS}_PVT_MEM_ADDR. Only use a complete write
+                    # of both address words alongside both size fields.
+                    if any(obj+i in changes for i in range(2, 6)):
+                        record.pop('pvt_base', None)
+                    if all(obj+i in changes for i in range(2, 6)):
+                        record['pvt_base'] = u64(changes[obj+3], changes[obj+4])
                     if obj+5 in changes:
                         record['pvt_total'] = (changes[obj+5] & 0x3ffff) << 12
             for r in state.values():
@@ -152,8 +158,10 @@ def correlate(images, records):
     """Pair per-stage packets with code in the same address space."""
     profiles = defaultdict(set)
     constants = defaultdict(set)
+    bases = defaultdict(set)
     for r in records:
         key = (r['stage'], r['addr'])
+        bases[key].add(r.get('pvt_base'))
         profiles[key].add(tuple(r.get(k) for k in FIELDS))
         constants[key].update(r.get('constants', []))
     if not profiles:
@@ -195,6 +203,21 @@ def correlate(images, records):
                 raise ValueError('partial private memory fields')
         except ValueError as error:
             row['reason'] = str(error)
+    # Compare inside one address space, only after validating both
+    # programs. Do not report any addresses or infer simultaneous use.
+    active = {}
+    for key, row in zip(profiles, rows):
+        if ('reason' not in row and row['pvt_per_item'] and row['pvt_total']
+                and len(bases[key]) == 1 and all(bases[key])):
+            active[key] = next(iter(bases[key]))
+    for key, row in zip(profiles, rows):
+        peers = {b for (stage, _), b in active.items() if stage != key[0]}
+        row['pvt_same_base_other_stage'] = (
+            active[key] in peers if key in active and peers else None)
+        if key in active:
+            lengths = [len(b) for lo, b in images if lo == active[key]]
+            if len(lengths) == 1:
+                row['pvt_mapping_bytes'] = lengths[0]
     return sorted(rows, key=lambda r: (r['stage'], r.get('slots', 0), r.get('sha256', '')))
 
 

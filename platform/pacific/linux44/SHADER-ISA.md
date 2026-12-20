@@ -120,3 +120,17 @@ instructions while acquiring the private sizes of the paired vertex
 programs. Counting nonzero allocation fields as fragment spills would
 misidentify the responsible stage. Count the actual instruction sites
 and check for indexed arrays in the corresponding source.
+
+## Check for a shared allocation
+
+A nonzero private size can occur on a stage without private accesses.
+For each validated object with a unique nonzero private base, the report
+checks for the same base on any validated object of the other stage in
+that snapshot. The A5xx registers are SP_VS_PVT_MEM_ADDR and
+SP_FS_PVT_MEM_ADDR. Only complete writes of the four consecutive
+private size and address words qualify. Missing or ambiguous bases give
+a null result. A false result only excludes the observed peer bases.
+If a captured allocation starts there, the report includes its length
+in bytes. These fields do not establish draw pairing, how often a shader
+ran, occupancy, resident bytes or performance cost. Compare static LDP
+and STP instructions and the matching shader hashes separately.
