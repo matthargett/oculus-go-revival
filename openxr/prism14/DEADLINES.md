@@ -67,7 +67,11 @@ A rejected capture should be recorded as missing diagnostic coverage.
   only for a uniquely identified main thread with a named commit marker.
   `warp_wait_active` spans hardware submission ticks to execution start.
   `warp_active` spans start to retire. `other_active` includes all
-  non-warp batches, which can include unrelated clients. The default
+  non-warp batches, which can include unrelated clients.
+  `shared_nonwarp_active` limits that distribution to other batches in
+  contexts where PrismWarp enqueued work. Check `shared_nonwarp_batches`
+  and the trace's task names before attributing it to the producer.
+  Separate-context producers will not appear in this subset. The default
   19.2 MHz rate can be changed with `--gpu-hz`. Inspect
   `median_contiguous_mhz` for a consistency check against adjacent
   retire events. GPU ticks can pause during idle and cannot provide

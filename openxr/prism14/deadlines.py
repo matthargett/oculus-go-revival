@@ -131,6 +131,8 @@ def gpu_stats(batches, frames, hz):
     hz_samples = []
     # Inspect queue order within one context only. External clients on
     # another context can affect latency but cannot be ordered this way.
+    warp_contexts = {ctx for (ctx, _), batch in batches.items()
+                     if batch.get('task') == 'PrismWarp'}
     preceding = defaultdict(list)
     for (ctx, _), b in batches.items():
         if b.get('task') not in (None, 'PrismWarp', '<...>'):
@@ -162,6 +164,9 @@ def gpu_stats(batches, frames, hz):
             continue
         if task != 'PrismWarp':
             stats['other_active'].append(duration)
+            if ctx in warp_contexts:
+                stats['shared_nonwarp_active'].append(duration)
+                types['shared_nonwarp_batches'] += 1
             continue
         j = bisect_right(samples, q)-1
         if j < 0 or q > frames[j].swap or (j > 0 and q <= frames[j-1].swap):
