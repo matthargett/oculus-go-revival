@@ -1,0 +1,97 @@
+# Experimental Dawn Vulkan client for Prism 14
+
+Prism normally selects Dawn's OpenGLES backend to import EGLImages.
+This diagnostic selects Vulkan explicitly and leaves Dawn validation
+enabled. It uses the same WGSL, two 640×720 source passes and separate
+1280×1440 resolves. Each pass draws once per eye. This path does not
+enable hardware multiview or advertise any new WebGPU features.
+
+## Build
+
+Use the existing Prism 14 SDK environment and verified
+[Dawn inputs](../../scene/dawn/README.md). The optional branch checks the
+ARM64 library against the pinned SHA-256. Use the usual client key.
+From the Prism 14 directory run
+
+```sh
+bash dawn-vk/check.sh
+export XR_RENDER_WIDTH=640 XR_SHADOW_CULL=1 XR_DETAIL=1 XR_BEAM_LOD=1
+export PACIFIC_PANEL_NATIVE=1
+PACIFIC_DAWN_VULKAN=verify ./clients.sh dawn
+```
+
+Install `prism14-full-dawn.apk` only in the isolated guest with the
+Vulkan-enabled Pacific runtime and broker. Launch the same application
+`org.gorevival.xr14.dawn/org.gorevival.xr14.PrismSurface`. Do not mix the two APKs in
+one process. Check the `GoDawn`, `Prism` and `PacificXR` log tags for
+the Vulkan adapter, matching OpenXR instance and device, four source
+draws, two resolves and one submission containing both resolves.
+
+The verification build requests transfer-source usage at swapchain
+creation. Use a Pacific runtime that accepts this flag for Vulkan. The
+older runtime rejected it with `XR_ERROR_FEATURE_UNSUPPORTED` even though
+its eye allocations included `VK_IMAGE_USAGE_TRANSFER_SRC_BIT`. Treat
+that error as an unsupported test and avoid reading those images.
+
+On frames 8 and 28 it copies both **acquired OpenXR images**
+to host-visible staging memory before release, restoring the color
+attachment layout and waiting on a fence. It requires full opacity, at
+least half the pixels lit, different left/right pixels and a changing
+hash in both eyes. See `DVK acquired XR eyes` and expect `ok=1` twice.
+This detects some stale, mono and blank-frame failures. It cannot prove
+optical alignment, lens orientation or presentation on the panel.
+
+For timing, rebuild with `PACIFIC_DAWN_VULKAN=1 ./clients.sh dawn`.
+That binary omits the diagnostic copy and readback. The default setting
+`0` keeps the existing GLES implementation. Each build replaces the
+same output APK.
+
+## How it shares the eyes
+
+The [pinned backend](https://github.com/google/dawn/blob/8160642ae8abc4f428f909e7d8aecfda7bd05dcb/src/dawn/native/vulkan/DeviceVk.cpp)
+creates a single universal queue. Dawn's public Vulkan interface at this
+revision lacks direct same-device import of a plain OpenXR VkImage.
+The static library's private proc resolver routes instance and device
+creation through `XR_KHR_vulkan_enable2`. It passes the original system
+resolver to the runtime and checks the physical device and queue. No
+system dispatch table or other application's libraries are modified.
+
+The final two WebGPU passes target a single write-only stand-in texture.
+It costs at least 7,372,800 bytes of logical storage. It is never sampled.
+When Dawn records each [render pass](https://github.com/google/dawn/blob/8160642ae8abc4f428f909e7d8aecfda7bd05dcb/src/dawn/native/vulkan/CommandBufferVk.cpp)
+the resolver binds a framebuffer made for the same pass with the actual
+acquired eye as its attachment. The application owns these views and
+framebuffers. The runtime owns the eye images and their memory. The
+stand-in's image and memory always remain Dawn's. The ordinary path
+performs no copy or readback of the rendered eyes.
+
+The adapter checks RGBA8, single sample, whole-eye area, one color
+attachment, clear/store operations and initial/final color attachment
+layouts. The runtime reserves the queue while the app holds its eyes.
+A barrier orders previous memory access before color writes. The
+resolver verifies both resolves are in the same submitted command buffer
+on that queue before the caller releases the images. A guard failure
+stops the frame. The client releases each successfully waited eye even
+if the next wait, draw or first release fails. It submits no layers for
+that frame. Shutdown drains work before destroying views and framebuffers.
+
+This relies on the pinned native Vulkan backend, legacy render passes,
+synchronous command recording on the calling thread and the Pacific
+runtime's queue contract. Do not enable it for other drivers, dynamic
+rendering, arbitrary WebGPU programs, or different eye sizes without
+rechecking these assumptions. Re-run the host tests and both hardware
+checks after a Dawn update.
+
+WebGPU's first rendered row is the top of a Vulkan eye. The shared WGSL
+source expects the first row to point down in the GLES texture. The
+Vulkan client reverses the up and down FOV tangents before upload so
+its first row points up. The host test checks both asymmetric views
+at all row boundaries against the native Vulkan ray convention. For
+a resting level headset, compare the paired ceiling highlights reported
+by `DVK ceiling` in the top and bottom regions. A screen capture is an
+independent check after the compositor has applied its own transform.
+
+For the full `verify.sh` audit, build the regular apps and runtime first.
+Build Dawn last and export `PACIFIC_DAWN_VULKAN` with the same value
+when running the audit so its dependency and scratch-source checks
+select the matching backend.

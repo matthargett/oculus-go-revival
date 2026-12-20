@@ -37,7 +37,13 @@ for file in ['quality.h','prism.h','vulkan.cpp','gles.cpp','shaders.py','bounce.
     assert expected_input==(base/Path(file).name).read_bytes(), file
 from scaling.client import configure
 option=os.getenv('XR_RENDER_WIDTH')
-assert configure((scene/'prism.cpp').read_text(),option,os.getenv('XR_EYE_WIDTH'))==(base/'prism.cpp').read_text()
+dawn_vk=os.getenv('PACIFIC_DAWN_VULKAN','0')
+assert dawn_vk in ('0','1','verify')
+client=configure((scene/'prism.cpp').read_text(),option,os.getenv('XR_EYE_WIDTH'))
+if dawn_vk!='0':
+    from runpy import run_path
+    client=run_path('dawn-vk/prepare.py')['prepare'](client,dawn_vk)
+assert client==(base/'prism.cpp').read_text()
 imu=os.environ.get('USE_IMU')=='1'
 runtime=Path('build/runtime_go.cpp').read_text()
 if imu:
@@ -54,7 +60,7 @@ assert hashlib.sha256(loader).hexdigest()=='49a3cb45735a23e596711ba3127e407cd34a
 for target in ['runtime','gles','vulkan','dawn']:
     path=os.environ['RUNTIME_APK'] if target=='runtime' else 'prism14-full-'+target+'.apk'
     name='libpacificxr.so' if target=='runtime' else 'libprism.so'
-    expected=['libvulkan.so'] if target=='vulkan' else ['libEGL.so','libGLESv3.so']
+    expected=['libvulkan.so'] if target=='vulkan' or (target=='dawn' and dawn_vk!='0') else ['libEGL.so','libGLESv3.so']
     if target=='runtime': expected.append('libvulkan.so')
     else: expected.append('libopenxr_loader.so')
     if target=='dawn': expected.append('libz.so')
@@ -82,6 +88,9 @@ for target in ['runtime','gles','vulkan','dawn']:
             assert (b'XR_CLIENT n=' in so.read_bytes())==bool(option)
             for marker in (b'XR_TIMER ', b'XR_DRAW n='):
                 assert (marker in so.read_bytes())==(os.getenv('XR_GPU')=='1')
+        if target=='dawn':
+            assert (b'Dawn Vulkan ready' in so.read_bytes())==(dawn_vk!='0')
+            assert (b'DVK acquired XR eyes' in so.read_bytes())==(dawn_vk=='verify')
         info=subprocess.check_output([readelf,'-h','-d','--dyn-syms',so],text=True)
         assert 'AArch64' in info and ('xrNegotiateLoaderRuntimeInterface' if target=='runtime' else 'ANativeActivity_onCreate') in info
         deps=set(re.findall(r'Shared library: \[(.*)\]',info))
