@@ -56,3 +56,6 @@ can differ where these dominate. A surface almost coincident with
 the ground can pass the depth test, and linear filtering mixes the
 tag at silhouettes. The host test covers the tag and ideal model.
 It cannot establish visual stability or the GPU cost on a headset.
+
+The [lighting profile](LIGHTING.md) trades the third GI pair for a lower
+lighting cost and adds scene-specific shadow and intersection shortcuts.
