@@ -43,13 +43,13 @@ def instrument(prism, vulkan, vsc='0'):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] not in (['1'], ['pressure']) or Path.cwd().name != 'clients':
-        sys.exit('expected a scratch clients directory and 1 or pressure')
+    if sys.argv[1:] not in (['1'], ['pressure'], ['relief']) or Path.cwd().name != 'clients':
+        sys.exit('expected a scratch clients directory and 1, pressure or relief')
     p, v, s = map(Path, ('prism.cpp', 'vulkan.cpp', 'shaders.py'))
     if any(f.is_symlink() for f in (p, v, s)):
         sys.exit('expected regular scratch files')
     prism, vulkan = instrument(p.read_text(), v.read_text(), os.getenv('PACIFIC_PACKET_VSC', '0'))
-    if sys.argv[1] == 'pressure':
-        s.write_text(configure(s.read_text()))
+    if sys.argv[1] in ('pressure', 'relief'):
+        s.write_text(configure(s.read_text(), relief=sys.argv[1] == 'relief'))
     p.write_text(prism)
     v.write_text(vulkan)
