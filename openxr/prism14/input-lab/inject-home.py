@@ -78,9 +78,9 @@ replace('''        Bitmap image=panel(tile,apps,status,fade,left,top,width,heigh
 ''', '''        Bitmap image=panel(tile,apps,status,fade,left,top,width,height);
         long raster=System.nanoTime();
 ''')
-replace('''        else GLUtils.texImage2D(GL_TEXTURE_2D,0,image,0);
-''', '''        else GLUtils.texImage2D(GL_TEXTURE_2D,0,image,0);
-        long upload=System.nanoTime();
+replace('''        image.recycle();
+''', '''        long upload=System.nanoTime();
+        image.recycle();
 ''')
 replace('''            for(int i=0;i<4;i++) glVertexAttribPointer(i,2,GL_FLOAT,false,32,1089*32*e+8*i);
 ''', '''            for(int j=0;j<4;j++) glVertexAttribPointer(j,2,GL_FLOAT,false,32,1089*32*e+8*j);
