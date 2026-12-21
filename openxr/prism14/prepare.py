@@ -134,6 +134,11 @@ if curved_enabled:
         raise SystemExit('Curved layers require PACIFIC_ORDERED=1')
     import curved
     s=curved.runtime(s)
+fixed_rate=os.environ.get('PACIFIC_FIXED_DISPLAY_RATE')=='1'
+def add_rate(source, anchor):
+    return once(source, anchor, anchor+'\n    {XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME, XR_FB_display_refresh_rate_SPEC_VERSION},')
+if fixed_rate:
+    s=add_rate(s,'const ExtDesc kExtensions[] = {')
 save(p,s)
 s=(root/'adapter.cpp').read_text().replace('#include "../subrect.h"','#include "bounds.h"')
 s=s.replace('Pacific XR (HyperXR)','Pacific XR 14 (untracked display test)')
@@ -198,6 +203,12 @@ if key_test:
                 }
             }
         }""")
+if fixed_rate:
+    s=add_rate(s,'constexpr ExtDesc enabled[] = {')
+    gipa='XRAPI_ATTR XrResult XRAPI_CALL goGetInstanceProcAddr('
+    s=once(s,gipa,'#include "display-rate.h"\n'+gipa)
+    fallback='    if (r == XR_ERROR_FUNCTION_UNSUPPORTED) return lookupVK(h, name, fn);'
+    s=once(s,fallback,'    if (r == XR_ERROR_FUNCTION_UNSUPPORTED && h && name && fn && rateEntry(h,name,fn)) return XR_SUCCESS;\n'+fallback)
 save('adapter.cpp',curved.adapter(s) if curved_enabled else s)
 s=(scene/'subrect.h').read_text()
 save('bounds.h',s[:s.index('// The Go compositor')].replace('#include <VrApi_Helpers.h>','')+'}\n')
