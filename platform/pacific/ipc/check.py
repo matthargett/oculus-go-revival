@@ -37,7 +37,24 @@ def check(log):
     return 'PASS 2 processes, 2 shared 1280x1440 eyes, 6 sync FDs, 11059200 GPU texel checks'
 
 
+def check_uids(log, timeline):
+    peers=re.findall(r'^PacificIPC signed caller_uid=(\d+) receiver_uid=(\d+)[ \t]*$',log,re.M)
+    if len(peers)!=1 or peers[0][0]==peers[0][1] or any(not 10000<=int(u)<20000 for u in peers[0]):
+        raise ValueError('expected distinct Binder app UIDs')
+    for role,uid in zip(('client','service'),peers[0]):
+        pattern=fr'^package:org\.gorevival\.xr14\.ipc\.{role} uid:(\d+)[ \t]*$'
+        if re.findall(pattern,timeline,re.M)!=[uid]:
+            raise ValueError('installed app UID mismatch')
+    return 'PASS distinct client and service app UIDs'
+
+
 if __name__=='__main__':
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('log',type=Path)
-    print(check(cli.parse_args().log.read_text(errors='replace')))
+    cli.add_argument('--uids',type=Path,help='also validate the split guest runner package listing')
+    args=cli.parse_args()
+    data=args.log.read_text(errors='replace')
+    result=check(data)
+    if args.uids:
+        print(check_uids(data,args.uids.read_text(errors='replace')))
+    print(result)
