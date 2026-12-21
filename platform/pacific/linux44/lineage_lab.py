@@ -311,6 +311,7 @@ class Lineage:
                                 f"-DTEST_STEREO={int(bool(self.args.stereo))}",
                                 f"-DTEST_SERVICES={int(self.args.framework=='services')}",
                                 f"-DTEST_HEALTH={int(self.args.health)}",
+                                f"-DTEST_COMPOSER_DFPS={int(self.args.composer_dfps)}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_SDM_EXTENSION={int(self.args.sdm_extension)}",
                                 f"-DTEST_DISPLAY_NICE={int(self.args.display_nice)}",
@@ -451,6 +452,8 @@ if __name__ == "__main__":
                      help="enable private PMU and frame traces with a pinned static helper")
     cli.add_argument("--health", action="store_true", help="add read-only vendor battery diagnostics")
     cli.add_argument("--composer", action="store_true", help="start HIDL composer on the Pacific framebuffer")
+    cli.add_argument("--composer-dfps", action="store_true",
+                     help="allow SDM to change the rate on a validated 60–72 Hz panel in the activity guest")
     cli.add_argument("--sdm-extension", action="store_true", help="require the display strategy plugin in the health volume")
     cli.add_argument("--display-nice", action="store_true",
                      help="start SurfaceFlinger and HWC with niceness -10 in the activity guest")
@@ -487,6 +490,8 @@ if __name__ == "__main__":
     require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
     require(not args.health or args.composer, "health test requires composer")
     require(not args.sdm_extension or args.health, "--sdm-extension requires --health")
+    require(not args.composer_dfps or (args.activities and args.composer),
+            "--composer-dfps requires --activities and --composer")
     require(not args.display_nice or (args.activities and args.composer),
             "--display-nice requires --activities and --composer")
     require(not args.display_rtprio or (args.activities and args.composer),
