@@ -73,8 +73,17 @@ if os.environ.get('PACIFIC_WARP')=='1':
     s=s.replace(waits, """    // A faster stress producer must not inherit the 2:1 limit.
     const bool grid = period == 27777778 && pacific_grid::active(s->instance->cfg.refreshHz);
     if (grid) {
-        period = pacific_grid::app;
-        pacific_grid::sleepTo(pacific_grid::producer(hxp::nowNs(), s->lastWaitNs));
+#if PACIFIC_GL_SCAN
+        if (s->gfx && !s->gfx->vulkan) {
+            period = pacific_grid::scan;
+            if (!s->lastWaitNs) LOG("XR_GL_SCAN period_ns=%lld", (long long)period);
+            pacific_grid::sleepTo(pacific_grid::glProducer(hxp::nowNs(), s->lastWaitNs));
+        } else
+#endif
+        {
+            period = pacific_grid::app;
+            pacific_grid::sleepTo(pacific_grid::producer(hxp::nowNs(), s->lastWaitNs));
+        }
     } else if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period);
     int64_t now = hxp::nowNs();
     s->lastWaitNs = !grid && s->lastWaitNs && now-s->lastWaitNs<period*2 ? s->lastWaitNs + period : now;
