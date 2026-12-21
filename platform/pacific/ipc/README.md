@@ -46,3 +46,26 @@ beginning `PacificIPC `. Run `python3 -B check.py sample.log` to require
 distinct PIDs, two imports per process, all six synchronization transfers,
 all three GPU readouts and a final success marker. A launch result from the
 activity manager alone is insufficient.
+
+## Separate package UIDs
+
+Run `bash build.sh split` for ipc-service.apk and ipc-client.apk. The
+two APKs share a local signing identity, run as different app UIDs, and
+explicitly name each other. Install the service first. A signature-level
+permission gates service binding. Before passing the socket the client
+checks the installed receiver's signature and UID. Before accepting it the
+receiver checks the calling UID with Binder, enforces the permission, and
+checks the client package's signature. This restricts the lab service to
+the specific signed client. Arbitrary third-party clients would need an
+independent broker authorization and lifetime policy.
+
+The `ipc2` shell snippet fits the disposable guest runner. It checks the
+kernel, Android release, guest marker and absence of boot block devices
+before installing either APK. Capture the package listing and launch result
+as ipc2.timeline and the tag/message log as ipc2.log.
+
+    python3 -B check.py ipc2.log --uids ipc2.timeline
+
+This adds a check that the two app UIDs reported by Package Manager match
+the identities observed during the Binder transaction. The single-package
+variant stays available through plain `bash build.sh`.

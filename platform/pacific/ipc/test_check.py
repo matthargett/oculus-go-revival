@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
-from check import check
+from check import check, check_uids
 
 
 def fixture():
@@ -20,6 +20,16 @@ def fixture():
 class CheckTest(unittest.TestCase):
     def test_complete(self):
         self.assertIn('11059200',check(fixture()))
+
+    def test_split(self):
+        log='PacificIPC signed caller_uid=10123 receiver_uid=10122 \n'+fixture()
+        timeline=('package:org.gorevival.xr14.ipc.service uid:10122\n'
+                  'package:org.gorevival.xr14.ipc.client uid:10123\n')
+        self.assertIn('PASS',check_uids(log,timeline))
+        for raw,listing in ((fixture(),timeline), (log.replace('10122','10123'),timeline),
+                            (log,timeline.replace('10122','10140')),(log,timeline+timeline)):
+            with self.assertRaises(ValueError):
+                check_uids(raw,listing)
 
     def test_incomplete(self):
         log=fixture()
