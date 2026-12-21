@@ -12,4 +12,10 @@ ifeq ($(PACIFIC_OPENXR_LAB_FEATURE),true)
 PRODUCT_COPY_FILES += \
     $(_pacific_xr_config)/android.software.xr.api.openxr.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.software.xr.api.openxr.xml
 endif
+# The March 2024 Sailfish guest already contains CompanionDeviceManager.
+# This independent switch allows testing the binder services before XR UI.
+ifeq ($(PACIFIC_OPENXR_LAB_COMPANION),true)
+PRODUCT_COPY_FILES += \
+    $(_pacific_xr_config)/android.software.companion_device_setup.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.software.companion_device_setup.xml
+endif
 endif

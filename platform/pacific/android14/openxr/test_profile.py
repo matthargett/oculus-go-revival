@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 
 
-def product(lab=False, report=False):
+def product(lab=False, report=False, companion=False):
     stub = """my-dir = .
 TARGET_COPY_OUT_SYSTEM = system
 include pacific-xr.mk
@@ -19,7 +19,8 @@ dump:
 """
     result = subprocess.run(['make', '-f', '-', 'dump',
                              'PACIFIC_OPENXR_LAB=' + str(lab).lower(),
-                             'PACIFIC_OPENXR_LAB_FEATURE=' + str(report).lower()],
+                             'PACIFIC_OPENXR_LAB_FEATURE=' + str(report).lower(),
+                             'PACIFIC_OPENXR_LAB_COMPANION=' + str(companion).lower()],
                             input=stub, cwd=HERE, text=True, check=True, stdout=subprocess.PIPE)
     return result.stdout.strip().split()
 
@@ -46,6 +47,17 @@ class Profile(unittest.TestCase):
         self.assertEqual(len(root), 1)
         self.assertEqual(root[0].tag, 'feature')
         self.assertEqual(root[0].attrib, {'name': name, 'version': str(1 << 16)})
+
+    def test_companion_gate(self):
+        name = 'android.software.companion_device_setup'
+        self.assertEqual(product(report=True, companion=True), [])
+        for report in (False, True):
+            self.assertEqual(product(lab=True, report=report, companion=True),
+                             product(lab=True, report=report) + [
+                                 f'./{name}.xml:system/etc/permissions/{name}.xml'])
+        root = ET.parse(HERE / (name + '.xml')).getroot()
+        self.assertEqual(root.tag, 'permissions')
+        self.assertEqual([(x.tag, x.attrib) for x in root], [('feature', {'name': name})])
 
 
 if __name__ == '__main__':
