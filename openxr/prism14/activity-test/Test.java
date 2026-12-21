@@ -5,7 +5,49 @@ import org.gorevival.openxr.RuntimeSurface;
 // A host-only callback-ordering test. No renderer or JNI is emulated.
 public class Test {
     enum Scenario { CLOSE_BEFORE_ATTACH, DEAD, FINISHING, FAIL_ATTACH, DESTROY, CLOSE, CHANGED_UI }
+    static void selectEvents() {
+        Activity a=new Activity();
+        RuntimeSurface r=new RuntimeSurface(a);
+        a.drain();
+        SurfaceView v=a.root.child;
+        assert v.key==null && v.touch==null && !r.pollSelect();
+        r.enableKeyTest();a.drain();
+        assert v.focusableInTouchMode && v.key==r && v.touch==r && v.focusListener==r;
+        MotionEvent down=new MotionEvent(MotionEvent.ACTION_DOWN);
+        MotionEvent up=new MotionEvent(MotionEvent.ACTION_UP);
+        KeyEvent press=new KeyEvent(KeyEvent.ACTION_DOWN);
+        KeyEvent release=new KeyEvent(KeyEvent.ACTION_UP);
+        int button=KeyEvent.KEYCODE_BUTTON_A;
+        // A complete tap between polls still produces two transitions.
+        assert v.touch.onTouch(v,down) && v.touch.onTouch(v,up);
+        assert r.pollSelect() && !r.pollSelect() && !r.pollSelect();
+        assert !v.key.onKey(v,999,press);
+        assert v.key.onKey(v,button,press) && v.key.onKey(v,button,press);
+        assert v.touch.onTouch(v,down) && v.key.onKey(v,button,release);
+        assert r.pollSelect() && r.pollSelect();
+        assert v.touch.onTouch(v,up) && !r.pollSelect();
+        assert v.key.onKey(v,button,press);
+        v.focusListener.onFocusChange(v,false);
+        assert !r.pollSelect();
+        a.focused=false;
+        assert !v.touch.onTouch(v,down) && !v.key.onKey(v,button,press);
+        a.focused=true;
+        assert v.touch.onTouch(v,down);
+        assert v.touch.onTouch(v,new MotionEvent(MotionEvent.ACTION_CANCEL)) && !r.pollSelect();
+        assert v.key.onKey(v,button,press);
+        release.canceled=true;
+        assert v.key.onKey(v,button,release) && !r.pollSelect();
+        assert v.touch.onTouch(v,down);
+        r.onActivityPaused(a);
+        assert !r.pollSelect() && !v.touch.onTouch(v,down);
+        r.onActivityResumed(a);
+        assert v.key.onKey(v,button,press) && r.pollSelect();
+        r.close();a.drain();
+        assert !r.pollSelect() && !r.onTouch(v,down);
+    }
     public static void main(String[]args) {
+        selectEvents();
+        System.out.println("Focused select, cancellation and lifecycle checks passed");
         for(Scenario mode : Scenario.values()) {
             Activity a=new Activity(),other=new Activity();
             RuntimeSurface r=new RuntimeSurface(a);
