@@ -1,0 +1,4 @@
+shared.apk*
+shared.keystore
+.inventory.*/
+/__pycache__/
