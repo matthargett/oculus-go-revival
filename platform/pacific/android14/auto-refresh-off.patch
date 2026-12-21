@@ -1,0 +1,20 @@
+--- a/services/surfaceflinger/Layer.cpp
++++ b/services/surfaceflinger/Layer.cpp
+@@ -3679,9 +3679,14 @@
+     const uint64_t requiredFlags = layer_state_t::eBufferChanged;
+
+-    const uint64_t deniedFlags = layer_state_t::eProducerDisconnect | layer_state_t::eLayerChanged |
++    uint64_t deniedFlags = layer_state_t::eProducerDisconnect | layer_state_t::eLayerChanged |
+             layer_state_t::eRelativeLayerChanged | layer_state_t::eTransparentRegionChanged |
+             layer_state_t::eFlagsChanged | layer_state_t::eBlurRegionsChanged |
+-            layer_state_t::eLayerStackChanged | layer_state_t::eAutoRefreshChanged |
+-            layer_state_t::eReparent;
++            layer_state_t::eLayerStackChanged | layer_state_t::eReparent;
++    // BLAST supplies auto-refresh even when it is off and stays off.
++    // Keep the existing veto on either transition and on continued refresh.
++    if ((s.what & layer_state_t::eAutoRefreshChanged) &&
++        (mDrawingState.autoRefresh || s.autoRefresh)) {
++        deniedFlags |= layer_state_t::eAutoRefreshChanged;
++    }
+
+     if ((s.what & requiredFlags) != requiredFlags) {
