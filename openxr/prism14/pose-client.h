@@ -19,6 +19,10 @@ static bool active,pending;
 static int64_t requestNs;
 static uint32_t seq;
 static thread_local bool measured;
+#if PACIFIC_WARP_PACKET
+// The producer can update packet immediately after the mutex is released.
+static thread_local int64_t measuredGyroNs;
+#endif
 
 inline int openSocket() {
     struct sockaddr_un addr{};
@@ -75,6 +79,9 @@ inline void sample(int64_t displayTime,XrQuaternionf *q) {
     if(fresh)last={packet.x,packet.y,packet.z,packet.w};
     *q=last;
     measured=fresh;
+#if PACIFIC_WARP_PACKET
+    measuredGyroNs=fresh?packet.gyroNs:0;
+#endif
     if(active!=fresh || (++seq%120)==1) {
         LOG("XR_MOTION peer=%d phase=%u tracked=%d sample=%u age_us=%lld quat=%.5f,%.5f,%.5f,%.5f",
             fd!=-1,packet.phase,fresh,packet.samples,
