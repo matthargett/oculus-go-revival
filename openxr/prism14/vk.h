@@ -60,6 +60,11 @@ void stop();
 }
 #endif
 namespace wsi {
+#if PACIFIC_WARP_TICKETS
+// Written and read by the warp worker only.
+struct PresentTimes { int64_t submit,enter,returned; };
+inline PresentTimes presentTimes{};
+#endif
 bool bind(const XrGraphicsBindingVulkanKHR &);
 void detach();
 void stop();

@@ -499,6 +499,9 @@ bool compose(ANativeWindow *w,const HxComposeView *v) {
         for(int e=0;e<2;++e) if(!e || eye[0]!=eye[1])change(cmd,eye[e],Read,Color);
         Capture::barrier(cmd,target.image,Color,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
+#if PACIFIC_WARP_TICKETS
+    presentTimes.submit=hxp::nowNs();
+#endif
     if(!submit(f,target.ready))return false;
     for(int e=0;e<2;++e) {
         v[e].swapchain->owner[v[e].imageIndex]=f.fence;
@@ -511,7 +514,13 @@ bool compose(ANativeWindow *w,const HxComposeView *v) {
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&target.ready;
     pi.swapchainCount=1;pi.pSwapchains=&s.chain;pi.pImageIndices=&index;
+#if PACIFIC_WARP_TICKETS
+    presentTimes.enter=hxp::nowNs();
+#endif
     VkResult result=vkQueuePresentKHR(d.queue,&pi);
+#if PACIFIC_WARP_TICKETS
+    presentTimes.returned=hxp::nowNs();
+#endif
     if(inspect && !capture.read(f.fence)) ERR("XR_RGB Vulkan readback failed");
     if(result!=VK_SUCCESS && result!=VK_SUBOPTIMAL_KHR){ERR("vkQueuePresentKHR %d",result);return false;}
     return true;
