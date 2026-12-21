@@ -1,0 +1,54 @@
+#!/system/bin/sh
+# Standalone drop-in replacement for /tmp/go10/NNN/sample-home only.
+set -eu
+export PATH=/system/bin
+t=/system/bin/toybox
+test "$($t id -u)" = 2000
+test "$($t uname -r)" = 4.4.302-pacific
+$t sleep 1
+mode=home
+dumpsys SurfaceFlinger --list | $t grep 'gorevival'
+echo "$mode" > /data/local/tmp/pmu-request
+echo "BEGIN_PMU"
+$t cat /proc/uptime
+layer=$(dumpsys SurfaceFlinger --list | $t grep '^SurfaceView.*xr14.home.*BLAST' | $t tail -1)
+echo "LAYER=$layer"
+focus=$(dumpsys window displays | $t grep 'mCurrentFocus='|$t head -1)
+echo "$focus"
+case "$focus" in
+ *"xr14.home/"*) ;;
+ *) echo "No launcher focus";exit 0;;
+esac
+# EventHub must discover the sole private synthetic node. Confirm device
+# names and the framework-assigned ID. Do not access physical event nodes.
+dumpsys input | $t grep -i 'Prism RAM Lab Pad' || true
+if [ -e /data/local/tmp/prism-pad-log ];then
+ $t touch /data/local/tmp/prism-pad-start
+ $t sleep 7.5
+ $t cat /data/local/tmp/prism-pad-log
+ echo SF_BEGIN
+ dumpsys SurfaceFlinger --latency "$layer"
+ echo SF_END
+ $t cat /proc/uptime
+ if $t grep -q PRISM_UINPUT /data/local/tmp/prism-pad-log;then exit 0;fi
+fi
+echo 'uinput unavailable. Falling back to Android input gamepad.'
+# stock 6x1.18 + 3x0.95 waits budget ~10 s. This takes ~7.5 s.
+# alternate direction, varied phases, restore initial selection after each pair
+source=gamepad
+for n in 1 2; do
+ for p in 0.25 0.297 0.28 0.259 0.277 0.263;do
+   for k in 22 21;do
+     if ! cmd input $source keyevent "$k";then
+       source=
+       echo "fallback keyboard"
+       cmd input keyevent "$k"
+     fi
+     $t sleep "$p"
+   done
+ done
+ echo SF_BEGIN
+ dumpsys SurfaceFlinger --latency "$layer"
+ echo SF_END
+done
+$t cat /proc/uptime
