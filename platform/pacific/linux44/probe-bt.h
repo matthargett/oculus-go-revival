@@ -379,18 +379,22 @@ static int bt_open_uart(void)
 #include "probe-bt-mgmt.h"
 #endif
 
-static void bt_probe_controller(const uint8_t *peer)
+#if defined(PACIFIC_BT_SCAN) && PACIFIC_BT_SCAN
+static int bt_discover(struct bt_link *);
+#endif
+
+static int bt_probe_controller(const uint8_t *peer)
 {
     (void)peer;
 #if defined(PACIFIC_BT_LOCAL) && PACIFIC_BT_LOCAL
     if (!bt_have_local() || (peer && !memcmp(bt_local,peer,6))) {
         report("bt missing or invalid private adapter identity");
-        return;
+        return -EINVAL;
     }
 #endif
     char path[80];
     int radio=bt_radio(path,sizeof path);
-    if (radio<0) { report("bt rfkill unavailable or busy rc=%d",radio); return; }
+    if (radio<0) { report("bt rfkill unavailable or busy rc=%d",radio); return radio; }
     int fd=-1, vote=0;
     int rc=bt_power(path,'1');
     if (rc<0) { report("bt power on rc=%d",rc); goto done; }
@@ -413,6 +417,12 @@ static void bt_probe_controller(const uint8_t *peer)
     report("bt rfkill=%d ttyHS0 115200 RTS/CTS",radio);
     struct bt_link link={fd,bt_now()+10000};
     rc=bt_bootstrap(&link);
+#if defined(PACIFIC_BT_SCAN) && PACIFIC_BT_SCAN
+    if (!rc) {
+        link.until=bt_now()+11500;
+        rc=bt_discover(&link);
+    }
+#endif
 #if defined(PACIFIC_BT_MGMT) && PACIFIC_BT_MGMT
     if (!rc) {
         uint8_t address[6];
@@ -430,6 +440,7 @@ done:
     if (fd>=0) close(fd);
     int off=bt_power(path,'0');
     report("bt controller rc=%d power-off=%d",rc,off);
+    return rc ? rc : off;
 }
 
 static inline __attribute__((unused)) void probe_bt(void)
