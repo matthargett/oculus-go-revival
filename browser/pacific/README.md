@@ -136,6 +136,8 @@ for diagnosis. Compare both traces and verify which runtime the browser
 actually loaded. A forced provider result cannot establish default
 browser support. The script never opts out of process isolation or GPU
 driver policy. It removes its temporary command line after each launch.
+See the [on-device comparison](ADRENO530.md) for the binding and
+provider controls and the separate Graphite adapter policy.
 
 ## Check browser canvas and texture transfer
 
@@ -165,7 +167,7 @@ by 2D transfer. Each validation scope was clean. The page stopped at
 
 In [Blink's pinned binding][wrapper] the WebGPU texture is an array of
 eyes over a side-by-side RGBA8 swapchain. At the end of a frame, Blink
-[copies the slices][packing] directly when formats match and uses a
+[copies the slices][slices] directly when formats match and uses a
 render pass otherwise. The [Android transport][transport] shares a
 hardware buffer with the OpenGL ES OpenXR binding. The small canvas
 test stops short of that path. Even successful browser-side readbacks
@@ -173,7 +175,7 @@ leave the array transfer, native fences and per-eye submission to verify
 in an attended session.
 
 [wrapper]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_binding.cc#L121-L153
-[packing]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc#L53-L123
+[slices]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc#L53-L123
 
 ## Probe full-size WebGPU array copies
 
