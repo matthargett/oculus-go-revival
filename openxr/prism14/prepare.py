@@ -86,6 +86,23 @@ s='#include "session-sync.h"\n'+s
 # stereo. Chromium sizes its swapchain from the per-view maxima.
 s=once(s,'views[i].maxImageRectWidth = go_vk::maxExtent();',
     'views[i].maxImageRectWidth = go_vk::maxExtent() / 2;')
+s='#include "enum-errors.h"\n'+s
+for field,count in (('vct',3),('info->viewConfigurationType',1),('bi->primaryViewConfigurationType',1)):
+    old=field+' != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) return XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED;'
+    if s.count(old)!=count:
+        raise SystemExit('unexpected view type checks for '+field)
+    version='asInstance(h)->apiVersion' if field=='vct' else 's->instance->apiVersion'
+    s=s.replace(old,field+' != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) return pacific::viewType('+field+', '+version+');')
+s=once(s,"""    switch (ci->referenceSpaceType) {
+        case XR_REFERENCE_SPACE_TYPE_VIEW: case XR_REFERENCE_SPACE_TYPE_LOCAL: break;
+        case XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR: if (floor) break; return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+        default: return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+    }""", """    XrResult typeResult = pacific::spaceType(ci->referenceSpaceType, floor);
+    if (XR_FAILED(typeResult)) return typeResult;""")
+s=once(s,"""    if (t != XR_REFERENCE_SPACE_TYPE_VIEW && t != XR_REFERENCE_SPACE_TYPE_LOCAL && t != XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)
+        return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;""", """    bool floor = s->instance->extLocalFloor || XR_VERSION_MINOR(s->instance->apiVersion) >= 1;
+    XrResult typeResult = pacific::spaceType(t, floor);
+    if (XR_FAILED(typeResult)) return typeResult;""")
 s=once(s,'uint64_t frameCount;', 'uint64_t frameCount;\n    PacificSessionSync sync;')
 s=once(s,"""    s->frameCount = 0;
     setState(s, XR_SESSION_STATE_SYNCHRONIZED);""", """    s->frameCount = 0;
