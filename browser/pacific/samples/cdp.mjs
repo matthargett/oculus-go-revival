@@ -176,6 +176,17 @@ async function run(config){
   await checkSite();
   await ensureVisible();
   const url=new URL(page,root).href;
+  if(page==='webgpu/input-selection-benchmark.html' &&
+     (await evaluate('location.href')).split('#')[0]===url){
+    // Same-URL reloads on the Android host can retain disabled benchmark
+    // controls. Leave the document first. Do not force-enable any input.
+    const reset=new URL('vr-barebones.html',root).href;
+    const nav=await call('Page.navigate',{url:reset});
+    if(nav.errorText)throw Error(nav.errorText);
+    await wait(700);
+    await checkSite(reset);
+    out('left previous benchmark document');
+  }
   // A fresh document lets the observer see inline sessions and early JS errors.
   polyfill=false;
   const r=await call('Page.navigate',{url});

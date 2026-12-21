@@ -11,8 +11,8 @@ import {fileURLToPath} from 'node:url';
 
 function fakeDevTools() {
   const control=process.env.CASE==='control';
-  const page=control?'layers-samples/destroy-layer.html':'vr-barebones.html';
-  const url='http://127.0.0.1:37919/ab56ab56-ab56-4744-ab56-ab56a926abc0/'+page;
+  const page=process.env.CASE==='repeat'?'webgpu/input-selection-benchmark.html':control?'layers-samples/destroy-layer.html':'vr-barebones.html';
+  let url='http://127.0.0.1:37919/ab56ab56-ab56-4744-ab56-ab56a926abc0/'+page;
   const tab={url,type:'page',webSocketDebuggerUrl:'ws://127.0.0.1:4567/devtools/page/PAGE'};
   globalThis.fetch=async ()=>({json:()=>process.env.CASE==='multiple'?[tab,tab]:[tab]});
   globalThis.WebSocket=class {
@@ -22,6 +22,10 @@ function fakeDevTools() {
       const {id,method,params}=JSON.parse(request);
       const response={id,result:{}};
       console.log('cdp',method,method==='Browser.grantPermissions'?JSON.stringify(params):'');
+      if(method==='Page.navigate'){
+        url=params.url;
+        console.log('navigate',new URL(url).pathname.split('/').slice(2).join('/'));
+      }
       if(method==='Page.addScriptToEvaluateOnNewDocument')response.result.identifier='injection';
       if(method==='Runtime.evaluate'){
         let value;
@@ -57,7 +61,7 @@ esac
     const prelude='data:text/javascript,'+encodeURIComponent('('+fakeDevTools.toString()+')()');
     const runner=fileURLToPath(new URL('./cdp.mjs',import.meta.url));
     const control=scenario==='control';
-    const page=control?'layers-samples/destroy-layer.html':'vr-barebones.html';
+    const page=scenario==='repeat'?'webgpu/input-selection-benchmark.html':control?'layers-samples/destroy-layer.html':'vr-barebones.html';
     const child=spawnSync(process.execPath,['--import',prelude,runner,page],{
       env:{PATH:tmp,CASE:scenario,PACIFIC_DESTROY_CONTROL:control?'1':'0'},timeout:5000,encoding:'utf8'});
     assert.equal(child.stderr,'');
@@ -113,4 +117,14 @@ test('keep projection and destruction controls separate before opening ADB',()=>
     env:{PATH:'',COMPAT:'projection',PACIFIC_DESTROY_CONTROL:'1'},timeout:5000,encoding:'utf8'});
   assert.notEqual(child.status,0);
   assert.match(child.stderr,/Choose one compatibility control/);
+});
+
+test('repeated benchmark leaves the old document before re-entering',()=>{
+  const {status,stdout}=exercise('repeat');
+  assert.equal(status,0,stdout);
+  assert.deepEqual(stdout.split('\n').filter(line=>line.startsWith('navigate ')),[
+    'navigate vr-barebones.html','navigate webgpu/input-selection-benchmark.html'
+  ]);
+  assert.equal(stdout.match(/cdp Input.dispatchMouseEvent/g).length,2);
+  assert.match(stdout,/permissions reset/);
 });

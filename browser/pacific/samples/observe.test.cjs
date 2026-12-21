@@ -66,3 +66,17 @@ test('failed layer creation is recorded without masking exceptions',()=>{
   assert.equal(c.__xrprobe.layers.length,1);
   assert.equal(c.__xrprobe.errors.length,1);
 });
+
+test('measure only the first ten-second window starting after warmup',async()=>{
+  const c=install(),sys=new c.XRSystem(),s=new c.XRSession();
+  c.location.pathname='/test/webgpu/input-selection-benchmark.html';
+  sys.pending=Promise.resolve(s);
+  await sys.requestSession('immersive-vr');
+  s.requestAnimationFrame(()=>{});
+  for(let i=0;i<=1200;i++)s.cb(i*25,new c.XRFrame(s,null));
+  const w=c.__xrprobe.sessions[0].firstLoad;
+  assert.equal(w.start,5000);
+  assert.equal(w.ms,10000);
+  assert.equal(w.frames,400);
+  assert.equal(w.fps,40);
+});
