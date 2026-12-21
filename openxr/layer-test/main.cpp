@@ -1,8 +1,13 @@
 #include <android/log.h>
 #include <jni.h>
 #include <stdint.h>
+#ifdef LAYERS_VK
+#include <vulkan/vulkan.h>
+#define XR_USE_GRAPHICS_API_VULKAN
+#else
 #include <EGL/egl.h>
 #define XR_USE_GRAPHICS_API_OPENGL_ES
+#endif
 #define XR_USE_PLATFORM_ANDROID
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
@@ -25,14 +30,23 @@ namespace layers {
 namespace {
 constexpr auto stereo = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
 struct App {
+#ifdef LAYERS_ARRAY
+    static constexpr unsigned slices=2;
+#else
+    static constexpr unsigned slices=1;
+#endif
     XrInstance instance;
     XrSession session;
     XrSpace local;
     XrSwapchain images[3];
+#ifdef LAYERS_VK
+#include "vulkan.h"
+#else
     XrGraphicsBindingOpenGLESAndroidKHR binding;
     EGLSurface surface;
-    uint32_t layerCount;
     GLuint fbo;
+#endif
+    uint32_t layerCount;
     bool running, quit;
     unsigned frames;
 
@@ -48,7 +62,11 @@ struct App {
         android.applicationVM=activity->vm;
         android.applicationActivity=activity->clazz;
         const char *ext[] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
+#ifdef LAYERS_VK
+            XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME
+#else
             XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME
+#endif
         };
         XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
         ci.next=&android;
@@ -65,7 +83,7 @@ struct App {
         XR(xrGetSystemProperties(instance,id,&props));
         char value[PROP_VALUE_MAX]{};
         __system_property_get("debug.go.layers",value);
-        layerCount=value[0] ? strtoul(value,nullptr,10) : 16;
+        layerCount=value[0] ? strtoul(value,nullptr,10) : (slices==2?17:16);
         if (!layerCount || layerCount>17) layerCount=16;
         LOG("reported=%u requested=%u",props.graphicsProperties.maxLayerCount,layerCount);
         if (!init(instance,id)) return false;
@@ -79,10 +97,18 @@ struct App {
         XR(xrCreateReferenceSpace(session,&ref,&local));
         XrSwapchainCreateInfo swap{XR_TYPE_SWAPCHAIN_CREATE_INFO};
         swap.usageFlags=XR_SWAPCHAIN_USAGE_SAMPLED_BIT|XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+#ifdef LAYERS_VK
+        swap.format=VK_FORMAT_R8G8B8A8_UNORM;
+#else
         swap.format=GL_RGBA8;
+#endif
         swap.width=swap.height=256;
-        swap.sampleCount=swap.faceCount=swap.arraySize=swap.mipCount=1;
+        swap.sampleCount=swap.faceCount=swap.mipCount=1;
+        swap.arraySize=slices;
+        if(slices==2)swap.createFlags=XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT;
+#ifndef LAYERS_VK
         glGenFramebuffers(1,&fbo);
+#endif
         for (int i=0;i<3;++i) {
             XR(xrCreateSwapchain(session,&swap,&images[i]));
             if (!paint(i)) return false;
@@ -114,6 +140,7 @@ struct App {
         }
     }
 
+#ifndef LAYERS_VK
     bool init(XrInstance xr, XrSystemId id) {
         PFN_xrGetOpenGLESGraphicsRequirementsKHR requirements;
         XR(xrGetInstanceProcAddr(xr,"xrGetOpenGLESGraphicsRequirementsKHR",
@@ -159,16 +186,29 @@ struct App {
         wait.timeout=XR_INFINITE_DURATION;
         XR(xrWaitSwapchainImage(images[i],&wait));
         if (index>=n || n>3) return false;
+        if(slices==2 && n!=1)return false;
+        for(unsigned slice=0;slice<slices;++slice) {
+            if(!paintSlice(i,textures[index].image,slice))return false;
+        }
+        XR(xrReleaseSwapchainImage(images[i],nullptr));
+        return true;
+    }
+
+    bool paintSlice(int i,GLuint image,unsigned slice) {
         glBindFramebuffer(GL_FRAMEBUFFER,fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,textures[index].image,0);
+        if(slices>1)glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,image,0,slice);
+        else glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,image,0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) return false;
         if (i==0) glClearColor(.055f,.10f,.18f,1.f);
         if (i==1) glClearColor(0,0,0,.55f);
         if (i<2) glClear(GL_COLOR_BUFFER_BIT);
         else {
             constexpr float palette[][3]={{1,.4f,.1f},{.1f,.8f,1},{.85f,.35f,.75f},{1,.95f,.3f}};
+            glClearColor(0,1,0,1);
+            glClear(GL_COLOR_BUFFER_BIT);
             glEnable(GL_SCISSOR_TEST);
             for (int k=0;k<8;++k) {
+                if(unsigned(k)%slices!=slice)continue;
                 const auto &rgb=palette[k/2];
                 auto x=k%2*128, y=k/2*64;
                 glScissor(x,y,128,64);
@@ -183,10 +223,10 @@ struct App {
         }
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         if (glGetError()!=GL_NO_ERROR) return false;
-        XR(xrReleaseSwapchainImage(images[i],nullptr));
         return true;
     }
 
+#endif
     bool frame() {
         XrFrameState state{XR_TYPE_FRAME_STATE};
         XR(xrWaitFrame(session,nullptr,&state));
@@ -221,7 +261,7 @@ struct App {
                         v.type=XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
                         v.pose=views[eye].pose;
                         v.fov=views[eye].fov;
-                        v.subImage={images[i],{{0,0},{256,256}},0};
+                        v.subImage={images[i],{{0,0},{256,256}},unsigned(eye)%slices};
                     }
                     layers[i*7]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&p);
                 }
@@ -242,7 +282,7 @@ struct App {
                     }
                     q.layerFlags=XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
                     if (i%2) q.layerFlags|=XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
-                    q.subImage={images[2],{{128*(i%2)+1,64*row+1},{126,62}},0};
+                    q.subImage={images[2],{{128*(i%2)+1,64*row+1},{126,62}},unsigned(i)%slices};
                     layers[i<6?i+1:i+2]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
                 }
                 layers[16]=layers[0];
@@ -263,7 +303,9 @@ struct App {
 
     void close() {
         if (running && XR_SUCCEEDED(xrRequestExitSession(session))) events();
+#ifndef LAYERS_VK
         if (fbo) glDeleteFramebuffers(1,&fbo);
+#endif
         for (int i=2;i>=0;--i) if (images[i]) xrDestroySwapchain(images[i]);
         if (local) xrDestroySpace(local);
         if (session) xrDestroySession(session);
