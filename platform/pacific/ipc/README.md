@@ -1,0 +1,48 @@
+# Pacific cross-process Vulkan probe
+
+This standalone Android 14 lab APK asks whether the two halves of an XR
+runtime could share full-size eyes and synchronize their Vulkan work on the
+installed graphics stack. It needs a running framework and GPU. There is no
+dependency on an OpenXR runtime, Play Services, privileged app permissions or
+a persistent OS installation.
+
+The foreground activity binds a non-exported service in a second process
+under the same app UID. Binder passes one end of a private Unix socket pair.
+Each process creates its own Vulkan 1.1 instance, logical device and queue.
+The producer allocates two 1280 × 1440 RGBA8 Android hardware buffers, imports
+each into dedicated Vulkan memory and sends each handle once. The receiver
+imports those handles into its own device.
+
+Three submissions clear both eyes with different color pairs. Acquires and
+releases transfer ownership via the external queue family between compatible
+devices on the same driver. Each handoff exports a binary semaphore as a
+real sync FD, passes it with SCM_RIGHTS and imports it temporarily on the
+other queue. The receiver signals another sync FD after compute sampling.
+The producer waits on it before overwriting the eyes, including an explicit
+final reacquire. Both sides export before waiting on their own command
+completion fence. There is no CPU staging of either eye.
+
+The compute shader checks every texel against its expected color. Only 24
+bytes of statistics per pair are read on the CPU. The colors distinguish
+swapped, stale, blank and partially updated eyes. Uniform colors cannot
+establish optical geometry or orientation. The local waits intentionally
+serialize resource reuse. Passing here does not establish overlapping GPU
+work, latency, compositor output, cross-UID authorization or XR conformance.
+
+## Build and check
+
+Use an isolated writable copy. Supply ANDROID_NDK_HOME, JAVA_HOME for JDK
+17, BUILD_TOOLS with Android build tools 34 including D8, ANDROID_JAR for
+the platform stubs and SHADER_TOOLS containing glslc and spirv-val. The build
+makes a local diagnostic signing key. Keep it and all artifacts private.
+
+    bash build.sh
+    python3 -B test_check.py
+
+On the disposable guest only, install ipc.apk for arm64-v8a and launch
+`org.gorevival.xr14.ipc/.Probe`. The activity exits on completion. Capture
+one launch in the guest log collector's tag and message format, with lines
+beginning `PacificIPC `. Run `python3 -B check.py sample.log` to require
+distinct PIDs, two imports per process, all six synchronization transfers,
+all three GPU readouts and a final success marker. A launch result from the
+activity manager alone is insufficient.
