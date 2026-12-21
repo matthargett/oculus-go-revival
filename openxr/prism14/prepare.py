@@ -81,6 +81,25 @@ s=s.replace('            auto *p = reinterpret_cast<const XrCompositionLayerProj
 if not vk:
     s=inject(s,'    {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME,','    {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,','')
 s=s.replace('    {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, XR_KHR_vulkan_enable_SPEC_VERSION},\n','')
+if os.environ.get('PACIFIC_WARP_SPLIT')=='1':
+    header='XRAPI_ATTR XrResult XRAPI_CALL goGetInstanceProcAddr('
+    lookup='    if (r == XR_ERROR_FUNCTION_UNSUPPORTED) return lookupVK(h, name, fn);'
+    if s.count(header)!=1 or s.count(lookup)!=1:
+        raise SystemExit('unexpected function dispatch')
+    s=s.replace(header,"""static XRAPI_ATTR XrResult XRAPI_CALL goYieldWarpPACIFIC(XrSession h) {
+    Session *s=asSession(h);
+    if(!s)return XR_ERROR_HANDLE_INVALID;
+    if(!s->running)return XR_ERROR_SESSION_NOT_RUNNING;
+    if(!s->frameBegun || !s->gfx || !s->gfx->vulkan)return XR_ERROR_CALL_ORDER_INVALID;
+    return warp::yieldQueue(s->gfx);
+}
+
+"""+header)
+    s=s.replace(lookup,"""    if (r == XR_ERROR_FUNCTION_UNSUPPORTED && h && name && fn && !strcmp(name,"xrYieldWarpPACIFIC")) {
+        *fn=reinterpret_cast<PFN_xrVoidFunction>(goYieldWarpPACIFIC);
+        return XR_SUCCESS;
+    }
+"""+lookup)
 save('adapter.cpp',s)
 s=(scene/'subrect.h').read_text()
 save('bounds.h',s[:s.index('// The Go compositor')].replace('#include <VrApi_Helpers.h>','')+'}\n')
