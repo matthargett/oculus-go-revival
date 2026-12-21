@@ -7,6 +7,9 @@ interface. Chromium treats loopback as a potentially trustworthy origin.
 The ordinary browser process and the same OpenXR runtime used by native
 clients handle every request. No mock XR provider is bundled in the APK.
 
+For automated entry, temporary VR permissions and results across boots,
+see the [CDP runner](AUTOMATION.md).
+
 ## Prepare a disposable guest
 
 Use the [browser build prerequisites](../README.md), Python 3.9+, curl and
