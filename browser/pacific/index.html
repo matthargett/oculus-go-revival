@@ -1,0 +1,126 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Pacific · XR capabilities</title>
+<style>body{background:#071223;color:#cfe8f4;font:1em monospace}button{font:inherit;padding:1em}pre{white-space:pre-wrap}</style>
+<h1>Pacific · XR capabilities</h1>
+<button disabled>Test immersive WebGPU</button><pre></pre>
+<script>
+'use strict';
+const output = document.querySelector('pre'), button = document.querySelector('button');
+let reports = Promise.resolve();
+function note(...args) {
+  const line = args.join(':').replace(/[^A-Za-z0-9.,_:-]/g,'_').slice(0,640);
+  output.textContent += line + '\n';
+  console.log('XRWEB ' + line);
+  if (location.protocol === 'http:' && location.hostname === '127.0.0.1')
+    reports = reports.then(() => fetch('record/' + line, {cache:'no-store'})).catch(() => {});
+}
+async function attempt(name, fn) {
+  let timer;
+  try {
+    return await Promise.race([fn(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout')), 8000);
+    })]);
+  } catch (e) {
+    note(name, e.name, e.message);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+let xrDevice, immersive = false;
+async function adapter(name, options) {
+  const a = await navigator.gpu.requestAdapter(options);
+  if (!a) { note(name,'null'); return; }
+  const info = a.info || {};
+  note(name,'adapter', info.vendor, info.architecture, info.description,
+       'fallback', String(info.isFallbackAdapter), 'backend', info.backend || 'undisclosed',
+       'requestedForXR', !!options.xrCompatible,
+       'max2D',a.limits.maxTextureDimension2D);
+  const d = await a.requestDevice();
+  note(name,'device');
+  const buf = (usage) => d.createBuffer({size:4,usage});
+  const storage = buf(GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+  const out = buf(GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
+  d.pushErrorScope('validation');
+  const module = d.createShaderModule({code:
+    '@group(0) @binding(0) var<storage,read_write> o:u32; @compute @workgroup_size(1) fn main(){o=0x46525852u;}'});
+  const pipeline = await d.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'main'}});
+  const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0,d.createBindGroup({layout:pipeline.getBindGroupLayout(0),
+    entries:[{binding:0,resource:{buffer:storage}}]}));
+  pass.dispatchWorkgroups(1); pass.end();
+  enc.copyBufferToBuffer(storage,0,out,0,4);
+  d.queue.submit([enc.finish()]);
+  await out.mapAsync(GPUMapMode.READ);
+  const checked = new Uint32Array(out.getMappedRange())[0] === 0x46525852;
+  out.unmap(); out.destroy(); storage.destroy();
+  const err = await d.popErrorScope();
+  note(name,'wgsl-readback',checked && !err,err?.message || '');
+  if (checked && !err && options.xrCompatible) xrDevice=d;
+  else d.destroy();
+}
+async function main() {
+  note('version',navigator.userAgent.match(/(?:Chrome|Chromium)\/([0-9.]+)/)?.[1] || 'other');
+  note('secure',isSecureContext,'gpu',!!navigator.gpu,'xr',!!navigator.xr,
+       'binding',typeof XRGPUBinding);
+  await attempt('webgl2',async () => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    note('webgl2',!!gl);
+    if(gl){
+      const ext=gl.getExtension('WEBGL_debug_renderer_info');
+      if(ext)note('renderer',gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  });
+  if(navigator.xr)await attempt('immersive-vr',async () => {
+    immersive = await navigator.xr.isSessionSupported('immersive-vr');
+    note('immersive-vr',immersive);
+  });
+  if(navigator.gpu) {
+    await attempt('default', () => adapter('default',{}));
+    await attempt('compatibility', () => adapter('compatibility',{featureLevel:'compatibility'}));
+    if (typeof XRGPUBinding==='function')
+      await attempt('xr', () => adapter('xr',{xrCompatible:true}));
+  }
+  // xrCompatible is a request parameter, not an adapter property in M162.
+  // Only construction against the real session establishes interoperability.
+  button.disabled = !(immersive && xrDevice);
+  note('session',button.disabled?'prerequisites-missing':'requires-user-gesture');
+  note('complete');
+}
+button.onclick=async () => {
+  let session;
+  try {
+    session=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['webgpu']});
+    const space=await session.requestReferenceSpace('local');
+    const binding=new XRGPUBinding(session,xrDevice);
+    const layer=binding.createProjectionLayer({colorFormat:binding.getPreferredColorFormat()});
+    session.updateRenderState({layers:[layer]});
+    note('session','created');
+    let count=0;
+    const draw=(t,frame)=>{
+      try{
+        const pose=frame.getViewerPose(space);
+        if(pose && pose.views.length===2) {
+          const enc=xrDevice.createCommandEncoder();
+          for(const view of pose.views){
+            const sub=binding.getViewSubImage(layer,view);
+            const slice=sub.colorTexture.createView(sub.getViewDescriptor());
+            enc.beginRenderPass({colorAttachments:[{view:slice,loadOp:'clear',storeOp:'store',
+              clearValue:{r:0.04,g:0.15,b:0.2,a:1}}]}).end();
+          }
+          xrDevice.queue.submit([enc.finish()]);
+          if(++count===30){note('session','30-stereo-submissions');session.end();return;}
+        }
+        session.requestAnimationFrame(draw);
+      }catch(e){note('draw',e.name,e.message);session.end();}
+    };
+    session.requestAnimationFrame(draw);
+    setTimeout(()=>{if(count<30)session.end().catch(()=>{});},8000);
+  } catch(e) {
+    note('session',e.name,e.message);
+    if(session)await session.end();
+  }
+};
+main().catch(e=>note('fatal',e.name,e.message));
+</script>
