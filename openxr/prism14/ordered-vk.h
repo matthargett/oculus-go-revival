@@ -20,9 +20,9 @@ struct OrderedVk {
         VkFramebuffer fb[2];
     } slots[EyeBuffers];
     HxSwapchainGfx output[2];
-    VkPipeline pipeline;
+    VkPipeline pipeline,cubePipeline;
     VkPipelineLayout layout;
-    VkShaderModule vs,fs;
+    VkShaderModule vs,fs,cubeFs;
     VkRenderPass pass;
     VkDescriptorPool pool;
     uint32_t current;
@@ -79,6 +79,11 @@ struct OrderedVk {
         gp.layout=layout;gp.renderPass=pass;
         CHECK(vkCreateGraphicsPipelines(d.vk,VK_NULL_HANDLE,1,&gp,nullptr,&pipeline));
 
+        sh.codeSize=sizeof(ordered_cube);sh.pCode=ordered_cube;
+        CHECK(vkCreateShaderModule(d.vk,&sh,nullptr,&cubeFs));
+        modules[1].module=cubeFs;
+        CHECK(vkCreateGraphicsPipelines(d.vk,VK_NULL_HANDLE,1,&gp,nullptr,&cubePipeline));
+
         VkDescriptorPoolSize capacity{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,EyeBuffers*count};
         VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pi.maxSets=capacity.descriptorCount;pi.poolSizeCount=1;pi.pPoolSizes=&capacity;
@@ -121,7 +126,14 @@ struct OrderedVk {
         if(layer.quad) {
             const auto &q=layer.plane;
             if(q.eye!=-1 && q.eye!=eye)return;
-            auto pose=hx::compose(hx::inverse(target),q.pose);
+            bool curved=q.shape!=HX_SHAPE_QUAD;
+            auto pose=curved?hx::compose(hx::inverse(q.pose),target):hx::compose(hx::inverse(target),q.pose);
+            if(curved) {
+                p.shape[2]=float(q.shape+1);
+                p.tangent[0]=q.radius;p.tangent[1]=q.centralAngle;
+                p.tangent[2]=q.shape==HX_SHAPE_CYLINDER?q.aspectRatio:q.upperAngle;
+                p.tangent[3]=q.lowerAngle;
+            }
             p.rot=pose.orientation;
             p.offset[0]=pose.position.x;p.offset[1]=pose.position.y;p.offset[2]=pose.position.z;
             p.shape[0]=q.size.width;p.shape[1]=q.size.height;
@@ -146,6 +158,7 @@ struct OrderedVk {
         ds.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;ds.pImageInfo=&image;
         vkUpdateDescriptorSets(d.vk,1,&ds,0,nullptr);
         auto cmd=slot.frame.cmd;
+        vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,sc->cube?cubePipeline:pipeline);
         vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&set,0,nullptr);
         vkCmdPushConstants(cmd,layout,stages,0,sizeof(p),&p);
         vkCmdDraw(cmd,4,1,0,0);
@@ -170,7 +183,7 @@ struct OrderedVk {
         auto add=[&](HxSwapchainGfx *chain,unsigned index){
             for(unsigned j=0;j<n;++j)if(chains[j]==chain && indices[j]==index)return;
             chains[n]=chain;indices[n]=index;++n;
-            change(cmd,chain->images[index],Color,Read,chain->arraySize);
+            change(cmd,chain->images[index],Color,Read,chain->layerCount());
         };
         for(unsigned j=0;j<batch.count;++j) {
             auto &p=batch.items[j];
@@ -183,11 +196,10 @@ struct OrderedVk {
             rp.renderPass=pass;rp.framebuffer=slot.fb[e];rp.renderArea.extent=size;
             rp.clearValueCount=1;rp.pClearValues=&clear;
             vkCmdBeginRenderPass(cmd,&rp,VK_SUBPASS_CONTENTS_INLINE);
-            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
             for(unsigned j=0;j<batch.count;++j)record(slot,j,batch.items[j],e,v[e].pose);
             vkCmdEndRenderPass(cmd);
         }
-        for(unsigned j=0;j<n;++j)change(cmd,chains[j]->images[indices[j]],Read,Color,chains[j]->arraySize);
+        for(unsigned j=0;j<n;++j)change(cmd,chains[j]->images[indices[j]],Read,Color,chains[j]->layerCount());
         if(!submit(slot.frame,VK_NULL_HANDLE) || !compose(window,v))return false;
         // Both submits use the same queue. The dependent warp fence also
         // covers all shader reads from the original application images.
@@ -207,6 +219,8 @@ struct OrderedVk {
         }
         vkDestroyDescriptorPool(d.vk,pool,nullptr);
         vkDestroyPipeline(d.vk,pipeline,nullptr);
+        vkDestroyPipeline(d.vk,cubePipeline,nullptr);
+        vkDestroyShaderModule(d.vk,cubeFs,nullptr);
         vkDestroyPipelineLayout(d.vk,layout,nullptr);
         vkDestroyShaderModule(d.vk,vs,nullptr);
         vkDestroyShaderModule(d.vk,fs,nullptr);

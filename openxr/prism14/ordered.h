@@ -2,6 +2,7 @@
 #pragma once
 // Included in warp. The packet and the source ownership table are
 // protected by the same mutex as publication and swapchain acquisition.
+#include "build/ordered-shaders.h"
 static PacificLayers ordered;
 template<class Visit> static bool forEachSource(Visit visit) {
     for(unsigned n=0;n<ordered.count;++n) {
@@ -30,7 +31,7 @@ precision highp float;
 uniform vec4 rot;
 uniform vec3 offset;
 uniform vec2 size;
-uniform bool projection;
+uniform highp int projection;
 out vec3 ray;
 vec3 rotate(vec3 v) {
     vec3 t=2.0*cross(rot.xyz,v);
@@ -38,7 +39,7 @@ vec3 rotate(vec3 v) {
 }
 void main() {
     vec2 uv=vec2(gl_VertexID&1,gl_VertexID>>1);
-    if(projection) {
+    if(projection!=0) {
         vec2 xy=uv*2.-1.;
         gl_Position=vec4(xy,0.,1.);
         ray=rotate(vec3(xy,-1.));
@@ -51,15 +52,24 @@ void main() {
 )glsl",R"glsl(#version 300 es
 precision highp float;
 in vec3 ray;
-uniform bool projection;
+uniform highp int projection;
 uniform vec4 tangent;
 uniform vec4 crop;
 uniform int alpha;
 uniform highp sampler2D src;
+uniform highp samplerCube sky;
+uniform vec3 offset;
 layout(location=0) out vec4 color;
+vec2 curvedUV(bool cylinder, vec3 origin, vec3 ray, vec4 params);
 void main() {
     vec2 uv=ray.xy;
-    if(projection) {
+    if(projection==4) {
+        color=textureLod(sky,ray,0.);
+    } else {
+    if(projection>=2) {
+        uv=curvedUV(projection==2,offset,ray,tangent);
+        if(any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1))))discard;
+    } else if(projection!=0) {
         if(ray.z>=-1e-6)discard;
         uv=(uv/-ray.z-tangent.xy)*tangent.zw;
         if(any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1))))discard;
@@ -67,6 +77,7 @@ void main() {
     vec2 halfTexel=0.5/vec2(textureSize(src,0));
     vec2 xy=crop.xy+clamp(uv*crop.zw,halfTexel,max(halfTexel,crop.zw-halfTexel));
     color=textureLod(src,xy,0.);
+    }
     if(alpha==0)color.a=1.;
     else if(alpha==2)color.rgb*=color.a;
 }
@@ -75,7 +86,8 @@ void main() {
         for(int i=0;i<2;++i) {
             GLuint sh=glCreateShader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER);
             const char *src=stages[i];
-            glShaderSource(sh,1,&src,nullptr);
+            const char *parts[]={src,curved_glsl};
+            glShaderSource(sh,i?2:1,parts,nullptr);
             glCompileShader(sh);
             GLint ok=0;
             glGetShaderiv(sh,GL_COMPILE_STATUS,&ok);
@@ -97,6 +109,7 @@ void main() {
         }
         glUseProgram(program);
         glUniform1i(glGetUniformLocation(program,"src"),0);
+        glUniform1i(glGetUniformLocation(program,"sky"),1);
         rot=glGetUniformLocation(program,"rot");offset=glGetUniformLocation(program,"offset");
         size=glGetUniformLocation(program,"size");crop=glGetUniformLocation(program,"crop");
         projection=glGetUniformLocation(program,"projection");
@@ -131,7 +144,13 @@ void main() {
         if(layer.quad) {
             const auto &p=layer.plane;
             if(p.eye!=-1 && p.eye!=eye)return;
-            auto pose=hx::compose(hx::inverse(target),p.pose);
+            bool curved=p.shape!=HX_SHAPE_QUAD;
+            auto pose=curved?hx::compose(hx::inverse(p.pose),target):hx::compose(hx::inverse(target),p.pose);
+            if(curved) {
+                glUniform1i(projection,p.shape+1);
+                glUniform4f(tangent,p.radius,p.centralAngle,
+                    p.shape==HX_SHAPE_CYLINDER?p.aspectRatio:p.upperAngle,p.lowerAngle);
+            }
             glUniform4fv(rot,1,&pose.orientation.x);
             glUniform3fv(offset,1,&pose.position.x);
             glUniform2f(size,p.size.width,p.size.height);
@@ -149,7 +168,11 @@ void main() {
         glUniform1i(alpha,blend?(layer.straight?2:1):0);
         glUniform4f(crop,float(rect.offset.x)/sc->width,float(rect.offset.y)/sc->height,
                     float(rect.extent.width)/sc->width,float(rect.extent.height)/sc->height);
-        glBindTexture(GL_TEXTURE_2D,sc->arraySize>1?sc->slices[index][slice]:sc->textures[index]);
+        if(sc->cube) {
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_CUBE_MAP,sc->textures[index]);
+            glActiveTexture(GL_TEXTURE0);
+        } else glBindTexture(GL_TEXTURE_2D,sc->arraySize>1?sc->slices[index][slice]:sc->textures[index]);
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     }
 

@@ -94,6 +94,12 @@ s=once(s,"""    // After the first synchronized frame the session becomes visibl
 # ordered path through SYNCHRONIZED even during startup.
 s=once(s,'    s->exitRequested = true;', """    s->exitRequested = true;
     if (s->state == XR_SESSION_STATE_READY) setState(s, XR_SESSION_STATE_SYNCHRONIZED);""")
+curved_enabled = os.environ.get('PACIFIC_CURVED') == '1'
+if curved_enabled:
+    if not ordered:
+        raise SystemExit('Curved layers require PACIFIC_ORDERED=1')
+    import curved
+    s=curved.runtime(s)
 save(p,s)
 s=(root/'adapter.cpp').read_text().replace('#include "../subrect.h"','#include "bounds.h"')
 s=s.replace('Pacific XR (HyperXR)','Pacific XR 14 (untracked display test)')
@@ -143,13 +149,14 @@ s=once(s,'    if (s && !s->exitRequested && !pacificSyncSurface()) {', """    co
 s=once(s,'    if (XR_SUCCEEDED(r) && pacificSubmitFailed()) return XR_ERROR_RUNTIME_FAILURE;',
        """    if (XR_SUCCEEDED(r) && pacificSubmitFailed()) return XR_ERROR_RUNTIME_FAILURE;
     if (XR_SUCCEEDED(r)) asSession(h)->sync.complete();""")
-save('adapter.cpp',s)
+save('adapter.cpp',curved.adapter(s) if curved_enabled else s)
 s=(scene/'subrect.h').read_text()
 save('bounds.h',s[:s.index('// The Go compositor')].replace('#include <VrApi_Helpers.h>','')+'}\n')
 s=(root/'layers.h').read_text().replace('#include <VrApi_Types.h>', f'constexpr int ovrMaxLayerCount={limit};')
 if ordered:
     s+='''
 #define PACIFIC_ORDERED 1
+constexpr int PacificCube=3;
 
 '''
 save('layers.h',s)

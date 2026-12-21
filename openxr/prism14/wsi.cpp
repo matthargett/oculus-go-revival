@@ -198,9 +198,10 @@ bool pipeline(VkFormat format) {
     CHECK(vkCreateGraphicsPipelines(d.vk,VK_NULL_HANDLE,1,&gp,nullptr,&s.pipeline));
     return true;
 }
-bool createView(VkImage image,VkFormat fmt,VkImageView *out,uint32_t slice=0) {
+bool createView(VkImage image,VkFormat fmt,VkImageView *out,uint32_t slice=0,bool cube=false) {
     VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     view.image=image;view.viewType=VK_IMAGE_VIEW_TYPE_2D;view.format=fmt;view.subresourceRange=rg;view.subresourceRange.baseArrayLayer=slice;
+    if(cube){view.viewType=VK_IMAGE_VIEW_TYPE_CUBE;view.subresourceRange.layerCount=6;}
     CHECK(vkCreateImageView(d.vk,&view,nullptr,out));
     return true;
 }
@@ -370,7 +371,8 @@ bool images(HxSwapchainGfx *sc,XrSwapchainUsageFlags usage) {
     if(usage & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT)ci.flags|=VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
     ci.imageType=VK_IMAGE_TYPE_2D;ci.format=EyeFormat;
     ci.extent={uint32_t(sc->width),uint32_t(sc->height),1};
-    ci.mipLevels=1;ci.arrayLayers=sc->arraySize?sc->arraySize:1;ci.samples=VK_SAMPLE_COUNT_1_BIT;
+    ci.mipLevels=1;ci.arrayLayers=sc->arraySize?sc->layerCount():1;ci.samples=VK_SAMPLE_COUNT_1_BIT;
+    if(sc->cube)ci.flags|=VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
     ci.usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     for(int i=0;i<EyeBuffers;++i) {
         CHECK(vkCreateImage(d.vk,&ci,nullptr,&sc->images[i]));
@@ -384,7 +386,7 @@ bool images(HxSwapchainGfx *sc,XrSwapchainUsageFlags usage) {
         if(m==mem.memoryTypeCount)return false;
         CHECK(vkAllocateMemory(d.vk,&ai,nullptr,&sc->memory[i]));
         CHECK(vkBindImageMemory(d.vk,sc->images[i],sc->memory[i],0));
-        if(!createView(sc->images[i],EyeFormat,&sc->views[i]))return false;
+        if(!createView(sc->images[i],EyeFormat,&sc->views[i],0,sc->cube))return false;
         if(sc->arraySize==2 && !createView(sc->images[i],EyeFormat,&sc->second[i],1))return false;
     }
     auto &f=d.frames[d.cursor%3];

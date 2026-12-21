@@ -446,6 +446,8 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
 #endif
     using TextureView=void (*)(GLuint,GLenum,GLuint,GLenum,GLuint,GLuint,GLuint,GLuint);
     TextureView view=nullptr;
+    const bool cube=ci->faceCount==6;
+    if(cube && ci->arraySize!=1)return XR_ERROR_FEATURE_UNSUPPORTED;
     if(!s->vulkan && ci->arraySize==2) {
         GLint n=0;
         glGetIntegerv(GL_NUM_EXTENSIONS,&n);
@@ -457,7 +459,7 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
         }
         if(!view)return XR_ERROR_FEATURE_UNSUPPORTED;
     }
-    if(!ci->arraySize || ci->arraySize>maxArray || ci->faceCount!=1 || ci->sampleCount!=1 || ci->mipCount!=1 ||
+    if(!ci->arraySize || ci->arraySize>maxArray || (!cube && ci->faceCount!=1) || ci->sampleCount!=1 || ci->mipCount!=1 ||
        (ci->createFlags & ~allowed) || ci->width>2560 || ci->height>2560 ||
        (ci->usageFlags & ~usage))
         return XR_ERROR_FEATURE_UNSUPPORTED;
@@ -465,11 +467,12 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
     if(!sc) return XR_ERROR_OUT_OF_MEMORY;
     sc->width=ci->width;sc->height=ci->height;
     bool ok=false;
-    sc->arraySize=ci->arraySize;
+    sc->arraySize=ci->arraySize;sc->cube=cube;
     sc->imageCount=(ci->createFlags&XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT)?1:EyeBuffers;
     if(!s->vulkan) {
         GLint prev=0,prevArray=0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D,&prev);
+        GLenum target=cube?GL_TEXTURE_CUBE_MAP:GL_TEXTURE_2D;
+        glGetIntegerv(cube?GL_TEXTURE_BINDING_CUBE_MAP:GL_TEXTURE_BINDING_2D,&prev);
         if(view)glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY,&prevArray);
         GLenum internal=GL_RGBA8;
 #if PACIFIC_GL_SRGB
@@ -478,11 +481,11 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
         LOG("XR_GL_FORMAT requested=%#llx storage=%#x",(unsigned long long)ci->format,internal);
 #endif
         glGenTextures(sc->imageCount,sc->textures);
-        auto init=[](){
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        auto init=[target](){
+            glTexParameteri(target,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+            glTexParameteri(target,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            glTexParameteri(target,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+            glTexParameteri(target,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
         };
         for(unsigned i=0;i<sc->imageCount;++i) {
             auto t=sc->textures[i];
@@ -497,13 +500,13 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
                     init();
                 }
             } else {
-                glBindTexture(GL_TEXTURE_2D,t);
-                glTexStorage2D(GL_TEXTURE_2D,1,internal,sc->width,sc->height);
+                glBindTexture(target,t);
+                glTexStorage2D(target,1,internal,sc->width,sc->height);
                 init();
             }
         }
         if(view)glBindTexture(GL_TEXTURE_2D_ARRAY,prevArray);
-        glBindTexture(GL_TEXTURE_2D,prev);
+        glBindTexture(target,prev);
         ok=glGetError()==GL_NO_ERROR;
     }
 #ifdef GFX_VK
