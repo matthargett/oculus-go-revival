@@ -22,6 +22,16 @@ class TestPresent(unittest.TestCase):
         g=analyze(log,timeline,trace,True)['gaps'][0]
         self.assertEqual(g['ms']['prior1_present_call'],.74)
 
+    def test_missing_submit(self):
+        line=P.replace(f'submit={A1.sample+120000}','submit=0')
+        seen,stats=presentations(line,[A1,B])
+        self.assertEqual(stats['missing_submit'],1)
+        phases=present_times(seen[1])
+        self.assertEqual(set(phases),{'dequeue','lock_to_pose','present_call','after_present'})
+        self.assertEqual(phases['present_call'],740000)
+        with self.assertRaises(ValueError):
+            presentations(line.replace('submit=0','submit=1'),[A1,B])
+
     def test_invalid(self):
         for text in (P+'\n'+P,P.replace('pair=1','pair=2'),P.replace('submit=','sub=')):
             with self.assertRaises(ValueError):

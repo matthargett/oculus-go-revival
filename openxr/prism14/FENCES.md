@@ -92,3 +92,11 @@ pre-unlock timestamp range. Sparse tickets include early attempts and long
 producer-lock waits, even if no due ticket existed. These are reported
 separately. Run `python3 -B -m unittest test_present` for the extended
 coverage checks.
+
+
+Run 203 logged `submit=0` because the replay generator omitted that marker.
+The decoder counts these rows as `missing_submit` and omits `record` and
+`submit_to_present` for those rows. The other four measured phases and the
+exact history join still apply. A nonzero but unordered timestamp remains
+an error. With a missing marker, the longest observed phase may exclude
+part of the actual submission.
