@@ -18,7 +18,7 @@ HxSessionGfx *session;
 JavaVM *vm;
 jobject activity;
 jmethodID exposed,focus,surface,valid;
-jfieldID holder,resumed;
+
 bool vkMode;
 JNIEnv *env() {
     JNIEnv *e=nullptr;
@@ -29,18 +29,13 @@ bool error(JNIEnv *e) {
     e->ExceptionClear();
     return true;
 }
+#include "activity-surface.h"
 ANativeWindow *current() {
     JNIEnv *e=env();
     if(!e || !activity) return nullptr;
     jobject s=nullptr;
     if(exposed) s=e->CallObjectMethod(activity,exposed);
-    else {
-        if(resumed && !e->GetBooleanField(activity,resumed)) return nullptr;
-        jobject h=e->GetObjectField(activity,holder);
-        if(!h || error(e)) return nullptr;
-        s=e->CallObjectMethod(h,surface);
-        e->DeleteLocalRef(h);
-    }
+    else if(child) s=e->CallObjectMethod(child,surface);
     if(error(e) || !s) return nullptr;
     auto ok=e->CallBooleanMethod(s,valid);
     ANativeWindow *w=(!error(e) && ok)?ANativeWindow_fromSurface(e,s):nullptr;
@@ -205,22 +200,17 @@ bool pacificActivity(JavaVM *jvm,jobject obj) {
     if(error(e)||!focus) return false;
     exposed=e->GetMethodID(a,"goXrSurface","()Landroid/view/Surface;");
     if(error(e)) exposed=nullptr;
-    if(!exposed) {
-        holder=e->GetFieldID(a,"mCurSurfaceHolder","Landroid/view/SurfaceHolder;");
-        if(error(e) || !holder) { ERR("NativeActivity holder unavailable, use public bridge APK");return false; }
-        resumed=e->GetFieldID(a,"mResumed","Z");
-        if(error(e)) resumed=nullptr;
-        jclass h=e->FindClass("android/view/SurfaceHolder");
-        surface=e->GetMethodID(h,"getSurface","()Landroid/view/Surface;");
-        e->DeleteLocalRef(h);
-        if(error(e) || !surface) return false;
+    if(!exposed && !loadChild(e,obj)) {
+        ERR("Unable to initialize runtime-owned Activity surface");
+        e->DeleteLocalRef(a);
+        return false;
     }
     e->DeleteLocalRef(a);
     a=e->FindClass("android/view/Surface");
     valid=e->GetMethodID(a,"isValid","()Z"); e->DeleteLocalRef(a);
     if(error(e)||!valid) return false;
     activity=e->NewGlobalRef(obj);
-    LOG("NativeActivity surface path=%s",exposed?"public bridge":"holder");
+    LOG("NativeActivity surface path=%s",exposed?"public bridge":"runtime child");
     return activity!=nullptr;
 }
 
@@ -272,6 +262,7 @@ void trackerStop() {
     motion::stop();
 #endif
     JNIEnv *e=env();
+    releaseChild(e);
     if(e && activity) e->DeleteGlobalRef(activity);
     activity=nullptr; vm=nullptr;
 }

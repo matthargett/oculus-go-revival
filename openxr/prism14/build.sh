@@ -29,6 +29,7 @@ case $PACIFIC_WARP in
        PYTHONPATH=. python3 -B "$warp_source" build/warp.h ;;
     *) exit 2 ;;
 esac
+bash activity-dex.sh
 python3 -B prepare.py
 prefix=
 case ${XR_PERF:-0} in
