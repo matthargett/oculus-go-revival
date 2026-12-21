@@ -274,18 +274,28 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
         int apps=available;
         String status=message;
         boolean fade=menu.fade();
-        // Ordinary app-to-app navigation changes only the two tiles. Include
-        // a margin for stroke/AA. The loss setting changes labels elsewhere.
-        boolean crop=textureTile>=0 && textureTile<Menu.LOSS && tile<Menu.LOSS &&
-                     textureTile!=tile && textureApps==apps && textureFade==fade &&
+        // Redraw both changed tiles. Entering or leaving the tracking
+        // setting also changes two lines of help below it. Keep that region
+        // separate so a jump from row one does not repaint row two.
+        boolean crop=textureTile>=0 && textureTile!=tile &&
+                     textureApps==apps && textureFade==fade &&
                      status.isEmpty() && textureMessage.isEmpty();
-        int left=crop?216:0;
-        int top=crop?462+168*(Math.min(textureTile,tile)/2):0;
-        int width=crop?848:1280;
-        int height=crop?(textureTile/2==tile/2?164:332):1440;
+        boolean setting=crop && (textureTile==Menu.LOSS || tile==Menu.LOSS);
+        int appTile=tile==Menu.LOSS?textureTile:tile;
+        int left=setting?216+424*(appTile%2):crop?216:0;
+        int top=setting?462+168*(appTile/2):crop?462+168*(Math.min(textureTile,tile)/2):0;
+        int width=setting?424:crop?848:1280;
+        int height=setting?164:crop?(textureTile/2==tile/2?164:332):1440;
+        // The bottom strip includes both centered action labels and spans
+        // the full texture width so a font change cannot leave stale glyphs.
+        Bitmap strip=setting?panel(tile,apps,status,fade,0,798,1280,264):null;
         Bitmap image=panel(tile,apps,status,fade,left,top,width,height);
         if(crop) GLUtils.texSubImage2D(GL_TEXTURE_2D,0,left,top,image);
         else GLUtils.texImage2D(GL_TEXTURE_2D,0,image,0);
+        if(strip!=null){
+            GLUtils.texSubImage2D(GL_TEXTURE_2D,0,0,798,strip);
+            strip.recycle();
+        }
         image.recycle();
         textureTile=tile;
         textureApps=apps;
