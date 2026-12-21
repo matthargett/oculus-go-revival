@@ -10,7 +10,9 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 function fakeDevTools() {
-  const url='http://127.0.0.1:37919/ab56ab56-ab56-4744-ab56-ab56a926abc0/vr-barebones.html';
+  const control=process.env.CASE==='control';
+  const page=control?'layers-samples/destroy-layer.html':'vr-barebones.html';
+  const url='http://127.0.0.1:37919/ab56ab56-ab56-4744-ab56-ab56a926abc0/'+page;
   const tab={url,type:'page',webSocketDebuggerUrl:'ws://127.0.0.1:4567/devtools/page/PAGE'};
   globalThis.fetch=async ()=>({json:()=>process.env.CASE==='multiple'?[tab,tab]:[tab]});
   globalThis.WebSocket=class {
@@ -20,10 +22,12 @@ function fakeDevTools() {
       const {id,method,params}=JSON.parse(request);
       const response={id,result:{}};
       console.log('cdp',method,method==='Browser.grantPermissions'?JSON.stringify(params):'');
+      if(method==='Page.addScriptToEvaluateOnNewDocument')response.result.identifier='injection';
       if(method==='Runtime.evaluate'){
         let value;
         const expr=params.expression;
         if(expr==='location.href')value=url;
+        if(expr.includes('counts: self.__pacificDestroy'))value={counts:{}};
         if(expr.includes('document.visibilityState==='))value=true;
         if(expr.startsWith('(function inspect'))value={ready:true,hit:true,x:20,y:25};
         if(expr.startsWith('(function snapshot')){
@@ -52,8 +56,10 @@ esac
 `,{mode:0o700});
     const prelude='data:text/javascript,'+encodeURIComponent('('+fakeDevTools.toString()+')()');
     const runner=fileURLToPath(new URL('./cdp.mjs',import.meta.url));
-    const child=spawnSync(process.execPath,['--import',prelude,runner,'vr-barebones.html'],{
-      env:{PATH:tmp,CASE:scenario},timeout:5000,encoding:'utf8'});
+    const control=scenario==='control';
+    const page=control?'layers-samples/destroy-layer.html':'vr-barebones.html';
+    const child=spawnSync(process.execPath,['--import',prelude,runner,page],{
+      env:{PATH:tmp,CASE:scenario,PACIFIC_DESTROY_CONTROL:control?'1':'0'},timeout:5000,encoding:'utf8'});
     assert.equal(child.stderr,'');
     assert.match(fs.readFileSync(path.join(tmp,'calls'),'utf8'),/forward --remove tcp:4567\n$/);
     return child;
@@ -90,4 +96,21 @@ test('projection control is opt-in and never attached to other pages',()=>{
     env:{PATH:'',COMPAT:'projection'},timeout:5000,encoding:'utf8'});
   assert.notEqual(child.status,0);
   assert.match(child.stderr,/Only the four WebGPU geometric pages/);
+});
+
+test('destroy control is labelled, excluded from results and unregistered',()=>{
+  const {status,stdout}=exercise('control');
+  assert.equal(status,0,stdout);
+  assert.match(stdout,/control-only layers-samples\/destroy-layer.html .*quad-destroy-control/);
+  assert.doesNotMatch(stdout,/ result /);
+  assert.match(stdout,/cdp Page.removeScriptToEvaluateOnNewDocument/);
+  assert.match(stdout,/permissions reset/);
+});
+
+test('keep projection and destruction controls separate before opening ADB',()=>{
+  const runner=fileURLToPath(new URL('./cdp.mjs',import.meta.url));
+  const child=spawnSync(process.execPath,[runner,'layers-samples/destroy-layer.html'],{
+    env:{PATH:'',COMPAT:'projection',PACIFIC_DESTROY_CONTROL:'1'},timeout:5000,encoding:'utf8'});
+  assert.notEqual(child.status,0);
+  assert.match(child.stderr,/Choose one compatibility control/);
 });
