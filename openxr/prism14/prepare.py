@@ -57,7 +57,7 @@ if os.environ.get('PACIFIC_WARP')=='1':
     const bool grid = period == 27777778 && pacific_grid::active(s->instance->cfg.refreshHz);
     if (grid) {
         period = pacific_grid::app;
-        pacific_grid::sleepTo(pacific_grid::next(hxp::nowNs(), s->lastWaitNs, period, pacific_grid::offset));
+        pacific_grid::sleepTo(pacific_grid::producer(hxp::nowNs(), s->lastWaitNs));
     } else if (s->lastWaitNs) sleepUntil(s->lastWaitNs + period);
     int64_t now = hxp::nowNs();
     s->lastWaitNs = !grid && s->lastWaitNs && now-s->lastWaitNs<period*2 ? s->lastWaitNs + period : now;

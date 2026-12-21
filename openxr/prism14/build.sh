@@ -89,6 +89,13 @@ case ${PACIFIC_WARP_EARLY:-0} in
        files+=(-DPACIFIC_WARP_EARLY=1) ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_PUBLISH_GUARD:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_WARP_HANDOFF:-0} = 1 && ${PACIFIC_FRAME_HISTORY:-0} = 1 &&
+          ${PACIFIC_GRID_ANCHOR:-0} = 1 && ${PACIFIC_APP_HZ:-0} = 36 && $lead = 3500 ]] || exit 2
+       files+=(-DPACIFIC_PUBLISH_GUARD=1) ;;
+    *) exit 2 ;;
+esac
 case ${PACIFIC_WARP_TICKETS:-0} in
     0) ;;
     1) [[ ${PACIFIC_WARP_HANDOFF:-0} = 1 && ${PACIFIC_FRAME_HISTORY:-0} = 1 ]] || exit 2
