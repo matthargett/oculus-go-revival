@@ -14,6 +14,12 @@ case $PACIFIC_WARP_UNIFORMS in
     1) [[ ${PACIFIC_VK_REPLAY:-0} = 1 && $USE_VK = 1 ]] || exit 2 ;;
     *) exit 2 ;;
 esac
+export PACIFIC_GL_SRGB=${PACIFIC_GL_SRGB:-0}
+case "$PACIFIC_GL_SRGB,${PACIFIC_GL_SRGB_AUDIT:-0}" in
+    0,0) ;;
+    1,0|1,1) [[ $PACIFIC_WARP = 1 ]] || { echo "sRGB requires PACIFIC_WARP=1" >&2; exit 2; } ;;
+    *) echo "Use PACIFIC_GL_SRGB=1 for the optional sRGB test and audit." >&2; exit 2 ;;
+esac
 warp_source=warp.py
 case ${PACIFIC_VK_REPLAY:-0} in
     0) ;;
@@ -38,6 +44,8 @@ case ${XR_PERF:-0} in
     *) echo 'XR_PERF must be 0 or 1' >&2; exit 2 ;;
 esac
 files=("${prefix}adapter.cpp" "${prefix}display.cpp")
+if [[ $PACIFIC_GL_SRGB = 1 ]]; then files+=(-DPACIFIC_GL_SRGB=1); fi
+if [[ ${PACIFIC_GL_SRGB_AUDIT:-0} = 1 ]]; then files+=(-DPACIFIC_GL_SRGB_AUDIT=1); fi
 if [[ $PACIFIC_WARP = 1 ]]; then files+=(-DPACIFIC_WARP); fi
 case ${PACIFIC_FRAME_HISTORY:-0} in
     0) ;;

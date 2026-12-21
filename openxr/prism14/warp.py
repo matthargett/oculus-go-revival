@@ -71,6 +71,18 @@ uniform highp sampler2D src;
 #endif
 layout(location=0) out vec4 color;
 
+#ifdef GO_SRGB
+// Sampling GL_SRGB8_ALPHA8 already decodes to linear. Apply the transfer
+// function only once, after interpolation and fading, on a linear window.
+uniform bool encode;
+vec3 encodeOutput(vec3 c) {
+    if (!encode) return c;
+    vec3 safe = clamp(c, 0.0, 1.0);
+    return mix(12.92 * safe, 1.055 * pow(safe, vec3(1.0/2.4)) - 0.055,
+               greaterThan(safe, vec3(0.0031308)));
+}
+#endif
+
 // Preserve perspective across a triangle by interpolating the rays before
 // dividing. Clamp to texel centers even when two eyes share one texture.
 vec3 fetchRay(vec3 ray, vec2 extent) {
@@ -100,6 +112,9 @@ void main() {
         }
         color = vec4(light * vec3(fetchProjected(r.xy).r, fetchProjected(g.xy).g,
                                    fetchProjected(b.xy).b), 1.0);
+#ifdef GO_SRGB
+        color.rgb = encodeOutput(color.rgb);
+#endif
         return;
     }
 #endif
@@ -107,6 +122,9 @@ void main() {
     color = vec4(fetchRay(r, extent).r, fetchRay(g, extent).g,
                  fetchRay(b, extent).b, 1.0);
     color.rgb *= light;
+#ifdef GO_SRGB
+    color.rgb = encodeOutput(color.rgb);
+#endif
 }
 """
 
@@ -132,6 +150,8 @@ def validate_fast_mesh(data):
 def shader(vulkan, vertex, fast=False):
     code = ['#version 450\n#define GO_VK 1' if vulkan else
             '#version 300 es\nprecision highp float;\nprecision highp int;']
+    if not vulkan and not vertex and os.environ.get('PACIFIC_GL_SRGB')=='1':
+        code.append('#define GO_SRGB 1')
     if fast:
         code.append('#define GO_FAST_WARP 1')
     for i, name in enumerate(('r', 'g', 'b', 'crop')):
