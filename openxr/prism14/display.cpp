@@ -66,8 +66,28 @@ float refresh() {
     auto c=e->GetObjectClass(d);
     auto rate=e->GetMethodID(c,"getRefreshRate","()F");
     float hz=(!error(e) && rate)?e->CallFloatMethod(d,rate):0;
+    if(error(e)) hz=0;
+    // Android may report a per-UID render rate to the activity. The
+    // compositor follows the active physical mode, not that divisor.
+    auto mode=e->GetMethodID(c,"getMode","()Landroid/view/Display$Mode;");
+    if(!error(e) && mode) {
+        auto m=e->CallObjectMethod(d,mode);
+        if(!error(e) && m) {
+            auto cls=e->GetObjectClass(m);
+            auto physical=e->GetMethodID(cls,"getRefreshRate","()F");
+            if(!error(e) && physical) {
+                float scan=e->CallFloatMethod(m,physical);
+                if(!error(e) && scan>29 && scan<150) {
+                    LOG("XR_DISPLAY app=%.3f mode=%.3f",hz,scan);
+                    hz=scan;
+                }
+            }
+            e->DeleteLocalRef(cls);
+            e->DeleteLocalRef(m);
+        }
+    }
     e->DeleteLocalRef(c); e->DeleteLocalRef(d);
-    return error(e)?0:hz;
+    return hz;
 }
 
 bool setupGL(HxSessionGfx *s) {
@@ -301,7 +321,14 @@ XrResult gfxCreateSession(const void *binding,HxSessionGfx **out) {
         const auto *b=static_cast<const XrGraphicsBindingOpenGLESAndroidKHR*>(binding);
         s->display=b->display;s->context=b->context;s->config=b->config;
         ok=b->type==XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR && s->display && s->context &&
-            s->config && s->context==eglGetCurrentContext();
+            s->display==eglGetCurrentDisplay() && s->context==eglGetCurrentContext();
+        if(ok && !s->config) {
+            EGLint id=0,count=0;
+            ok=eglQueryContext(s->display,s->context,EGL_CONFIG_ID,&id) && id>0;
+            EGLint wanted[]={EGL_CONFIG_ID,id,EGL_NONE};
+            if(ok)ok=eglChooseConfig(s->display,wanted,&s->config,1,&count) && count==1 && s->config;
+            LOG("XR_EGL recovered=%d config_id=%d",ok,id);
+        }
 #ifndef PACIFIC_WARP
         if(ok)ok=setupGL(s);
 #endif
