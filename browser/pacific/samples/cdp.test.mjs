@@ -83,3 +83,11 @@ test('fail before grant if multiple tabs match',()=>{
   assert.match(stdout,/More than one matching sample tab/);
   assert.doesNotMatch(stdout,/cdp Browser/);
 });
+
+test('projection control is opt-in and never attached to other pages',()=>{
+  const runner=fileURLToPath(new URL('./cdp.mjs',import.meta.url));
+  const child=spawnSync(process.execPath,[runner,'webgpu/vr-barebones.html'],{
+    env:{PATH:'',COMPAT:'projection'},timeout:5000,encoding:'utf8'});
+  assert.notEqual(child.status,0);
+  assert.match(child.stderr,/Only the four WebGPU geometric pages/);
+});

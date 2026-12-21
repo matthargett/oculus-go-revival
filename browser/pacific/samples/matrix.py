@@ -81,12 +81,16 @@ def summary(page, report):
         return "binding-method-unavailable"
     if not session.get("completed"):
         return mode + "-no-completed-callback"
+    if report.get("compatibility", {}).get("errors"):
+        return "projection-compat-errors"
     if report.get("errors") or session.get("callbacks", 0) > session["completed"]:
         return "callback-with-errors"
     if mode == "inline":
         return "inline-callback"
     if not session.get("stereo"):
         return "vr-callback-no-stereo-pose"
+    if report.get("compatibility"):
+        return "projection-compat-stereo-pose"
     if session.get("maxLayers", 0) >= 2:
         return "stereo-pose-and-multiple-layers"
     return "stereo-pose"
@@ -97,7 +101,7 @@ def page_result(page, report):
     _, s = relevant(page, report)
     usable = (s and s.get("status") in ("started", "ended") and s.get("completed")
               and s.get("callbacks", 0) <= s["completed"] and not report.get("cutoff")
-              and not report.get("errors"))
+              and not report.get("errors") and not report.get("compatibility", {}).get("errors"))
     if page in {"webgpu/input-selection-benchmark.html", "layers-samples/input-selection-spacewarp.html"}:
         if "Benchmark failed" in text or "Benchmark cancelled" in text:
             return "benchmark failed or cancelled"
@@ -118,7 +122,7 @@ def evidence(page, report):
     _, s = relevant(page, report)
     fields = ("status", "required", "features", "callbacks", "completed", "stereo", "maxLayers", "inputs", "select")
     details = {k: s[k] for k in fields if s and k in s}
-    for key in ("activation", "activations", "cutoff", "mediaBinding", "polyfill", "frameRate"):
+    for key in ("activation", "activations", "cutoff", "mediaBinding", "polyfill", "frameRate", "compatibility"):
         if key in report:
             details[key] = report[key]
     details["errors"] = len(report.get("errors", []))
