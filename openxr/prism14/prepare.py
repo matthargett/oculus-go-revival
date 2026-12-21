@@ -22,6 +22,12 @@ if ordered:
     s=s.replace('            if (located && ordered) {', """            if (located &&
                 (views[0].swapchain->arraySize>1 || views[1].swapchain->arraySize>1))ordered=true;
             if (located && ordered) {""")
+    if os.environ.get('PACIFIC_DIRECT_GL')=='1':
+        # Also route opaque GLES through the same shape and FOV check.
+        marker='    bool ordered = info->layerCount > 1 ||'
+        if s.count(marker)!=1:
+            raise SystemExit('unexpected layer routing')
+        s=s.replace(marker,'    bool ordered = (s->gfx && !s->gfx->vulkan && info->layerCount==1) || info->layerCount > 1 ||')
     if 'constexpr int MAX_LAYERS = 16;' not in s:
         raise SystemExit('unexpected upstream layer limit')
 s=s.replace('p->trackingProperties.orientationTracking = XR_TRUE;', 'p->trackingProperties.orientationTracking = XR_FALSE;')
@@ -220,6 +226,8 @@ constexpr int PacificCube=3;
 constexpr unsigned PacificLayerWidth=4096;
 
 '''
+if os.environ.get('PACIFIC_DIRECT_GL')=='1':
+    s+='#define PACIFIC_DIRECT_GL 1\n'
 if key_test:
     s+='#define PACIFIC_KEY_TEST 1\n'
 save('layers.h',s)
