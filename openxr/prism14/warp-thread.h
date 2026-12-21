@@ -151,6 +151,9 @@ struct GL {
     EGLContext ctx;
     GLuint vao,buf[2],program;
     GLint uv,q,light;
+#if PACIFIC_DIRECT_GL
+    GLint straight;
+#endif
 #if PACIFIC_GL_SRGB
     GLint encode,windowEncoding;
 #endif
@@ -234,6 +237,10 @@ struct GL {
         if(encode<0 || (windowEncoding!=GL_LINEAR && windowEncoding!=GL_SRGB))return false;
         LOG("XR_GL_WINDOW encoding=%#x",windowEncoding);
 #endif
+#if PACIFIC_DIRECT_GL
+        straight=glGetUniformLocation(program,"straight");
+        if(straight<0)return false;
+#endif
         light=glGetUniformLocation(program,"gain");
         uv=glGetUniformLocation(program,"uv");q=glGetUniformLocation(program,"q");
         glGenVertexArrays(1,&vao);glBindVertexArray(vao);
@@ -269,6 +276,14 @@ struct GL {
             if(width<height)glViewport(0,e?0:height/2,width,e?height/2:height-height/2);
             else glViewport(e?width/2:0,0,e?width-width/2:width/2,height);
             glUniform4fv(q,1,&delta[e].x);
+#if PACIFIC_DIRECT_GL
+            glUniform1i(straight,!ordered.count && v.blendAlpha && !v.premultiplied);
+            if(!ordered.count) {
+                float crop[4];
+                pacific::directCrop(v,crop);
+                glUniform4fv(uv,1,crop);
+            } else
+#endif
             glUniform4f(uv,float(r.offset.x)/sc->width,float(r.offset.y)/sc->height,
                            float(r.extent.width)/sc->width,float(r.extent.height)/sc->height);
 #if PACIFIC_GL_SRGB

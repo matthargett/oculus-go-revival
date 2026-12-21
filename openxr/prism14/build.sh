@@ -26,6 +26,11 @@ case "$PACIFIC_ORDERED,$PACIFIC_WARP,${PACIFIC_GL_SRGB_AUDIT:-0},${PACIFIC_WARP_
     1,1,0,0) python3 -B ordered-shaders.py ;;
     *) echo 'Ordered layers require warp without capture instrumentation' >&2; exit 2 ;;
 esac
+export PACIFIC_DIRECT_GL=${PACIFIC_DIRECT_GL:-0}
+case "$PACIFIC_DIRECT_GL,$PACIFIC_ORDERED" in
+    0,*|1,1) ;;
+    *) echo 'Direct GLES requires ordered layers for the general path' >&2; exit 2 ;;
+esac
 warp_source=warp.py
 case ${PACIFIC_VK_REPLAY:-0} in
     0) ;;

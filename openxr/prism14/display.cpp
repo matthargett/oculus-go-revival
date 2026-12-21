@@ -3,6 +3,9 @@
 // Orientation tracking is opt-in and requires fresh calibrated BMI055 data.
 #include "vk.h"
 #include "layers.h"
+#if PACIFIC_DIRECT_GL
+#include "direct-gl.h"
+#endif
 #include <string.h>
 #include <stdlib.h>
 #include "capture-gl.h"
@@ -292,6 +295,19 @@ void pacificComposeLayers(HxSessionGfx *g,const HxConfig& cfg,const XrPosef& hea
     g->failed=false;
     if(!batch.count || !g->window) { warp::stop(); return; }
     if(batch.count>ovrMaxLayerCount) { g->failed=true;return; }
+#if PACIFIC_DIRECT_GL
+    if(!g->vulkan && pacific::directPair(batch)) {
+        const auto &views=batch.items[0].views;
+        g->failed=!warp::publish(g,views,cfg.refreshHz);
+        if(!g->failed && ++g->frames<=2)
+            LOG("XR_DIRECT_GL left=%dx%d right=%dx%d flip=%d,%d alpha=%s",
+                views[0].rect.extent.width,views[0].rect.extent.height,
+                views[1].rect.extent.width,views[1].rect.extent.height,
+                views[0].fov.angleUp<0,views[1].fov.angleUp<0,
+                !views[0].blendAlpha?"opaque":views[0].premultiplied?"premultiplied":"straight");
+        return;
+    }
+#endif
     HxComposeView v[2]{};
     const auto &first=batch.items[0];
     for (int e=0;e<2;++e) {

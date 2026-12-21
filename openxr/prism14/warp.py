@@ -83,20 +83,34 @@ vec3 encodeOutput(vec3 c) {
 }
 #endif
 
+#ifdef GO_DIRECT_GL
+uniform bool straight;
+#endif
+vec3 sourceRGB(vec2 coord) {
+    vec4 sampleColor=textureLod(src,coord,0.0);
+#ifdef GO_DIRECT_GL
+    // For a single projection on opaque black, premultiplied RGB
+    // already equals the result. Multiply straight alpha in linear
+    // space separately for each chromatic sample, before output encoding.
+    if(straight)sampleColor.rgb*=sampleColor.a;
+#endif
+    return sampleColor.rgb;
+}
+
 // Preserve perspective across a triangle by interpolating the rays before
 // dividing. Clamp to texel centers even when two eyes share one texture.
 vec3 fetchRay(vec3 ray, vec2 extent) {
     vec2 p = ray.xy / max(ray.z, 0.00001);
     vec2 coords = crop.xy + clamp(p*crop.zw, -extent, extent);
     float valid = step(max(abs(ray.x), abs(ray.y)), ray.z);
-    return textureLod(src, coords, 0.0).rgb * valid;
+    return sourceRGB(coords) * valid;
 }
 
 #ifdef GO_FAST_WARP
 // Both full-eye samplers already clamp to the first and last texel.
 vec3 fetchProjected(vec2 p) {
     float valid = step(max(abs(p.x),abs(p.y)), 1.0);
-    return textureLod(src, 0.5 + 0.5*p, 0.0).rgb * valid;
+    return sourceRGB(0.5 + 0.5*p) * valid;
 }
 #endif
 
@@ -152,6 +166,8 @@ def shader(vulkan, vertex, fast=False):
             '#version 300 es\nprecision highp float;\nprecision highp int;']
     if not vulkan and not vertex and os.environ.get('PACIFIC_GL_SRGB')=='1':
         code.append('#define GO_SRGB 1')
+    if not vulkan and not vertex and os.environ.get('PACIFIC_DIRECT_GL')=='1':
+        code.append('#define GO_DIRECT_GL 1')
     if fast:
         code.append('#define GO_FAST_WARP 1')
     for i, name in enumerate(('r', 'g', 'b', 'crop')):
