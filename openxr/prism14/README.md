@@ -1,5 +1,14 @@
 # Prism 14 live OpenXR display diagnostic
 
+For unmodified arm64 NativeActivity clients, see the [Android 14
+compatibility results](../../docs/pacific-xr-product.md). A runtime-owned
+child SurfaceView can supply the display when goXrSurface is absent.
+The runtime still executes in the application process. Keep the generated
+GPL-3.0 implementation confined to evaluation pending distribution review.
+Use PACIFIC_GL_SRGB=1 for the optional sRGB GLES path. Add
+PACIFIC_GL_SRGB_AUDIT=1 only when checking stored and displayed colors.
+The readbacks affect frame timing.
+
 This local ARM64 test routes three NativeActivity Prism builds through the
 stock Khronos Android loader and runtime broker into Android SurfaceFlinger.
 It requires an already running Android 14 framework, working package manager,

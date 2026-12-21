@@ -1,5 +1,9 @@
 # Pacific XR hardware notes
 
+Start with [the standalone XR target and hardware evidence](pacific-xr-product.md)
+for the Android 14 compatibility work, current Chromium, unmodified
+Khronos clients and the proposed route to a separate compositor.
+
 One Oculus Go running Android 7.1.1, Linux 3.18.31, Adreno 530. These are
 development results. The [kernel port](../platform/pacific/linux44/)
 now runs a temporary Android 14 environment with authenticated USB ADB.

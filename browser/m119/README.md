@@ -1,5 +1,9 @@
 # Chromium 119 OpenXR on Android 7.1
 
+For the Android 14 guest use the [current browser hardware
+probe](../pacific/README.md) and [compatibility results](../../docs/pacific-xr-product.md).
+This directory covers the older Android 7.1 target.
+
 This experimental source port adds an opt-in **SurfaceTexture** transport for
 immersive WebXR on Android 7.0 and 7.1. It targets ChromePublic ARM64 and
 the [Pacific XR runtime](../../openxr/runtime/README.md). It keeps the normal

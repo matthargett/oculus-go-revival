@@ -1,5 +1,10 @@
 # A focused OpenXR CTS run on Oculus Go
 
+Use the [unchanged upstream test APK](guest/README.md) on the
+Android 14 RAM guest. See [coverage and warnings](../../docs/pacific-xr-product.md)
+for the Vulkan2, Vulkan and GLES comparison. The repackaging instructions
+below apply to the older Android 7.1 target.
+
 This harness uses [OpenXR CTS 1.1.65.0](https://github.com/KhronosGroup/OpenXR-CTS/releases/tag/openxr-cts-1.1.65.0)
 to exercise the API 25 broker, loader and Pacific XR runtime. It runs
 a small selection of tests, with local loader and driver changes.
