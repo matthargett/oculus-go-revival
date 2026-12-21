@@ -197,11 +197,23 @@ PY
          files+=(assets/licenses/dawn-license.txt);;
       *)exit 1;;
     esac
+    app=prism.cpp
     if [[ $name = vulkan && $scene_replay = 1 ]]; then
         backend=(-DPRISM_VK replay-vulkan.cpp -lvulkan)
     fi
+    case ${PACIFIC_VK_INTERLEAVE:-0} in
+        0) ;;
+        control|yield|profile|profile-control|profile-base)
+            [[ $# = 1 && $name = vulkan && ${PACIFIC_VK_SPARE_REPLAY:-0} = 1 &&
+               ${PACIFIC_VK_STEREO_TEST:-0} = 1 && ${PACIFIC_VK_RESOLVE_COMPARE:-0} = 0 ]] ||
+                { echo 'Interleaving requires a single Vulkan build with guarded spare-view replay' >&2; exit 2; }
+            python3 -B ../cache/interleave.py "$PACIFIC_VK_INTERLEAVE"
+            app=interleave-prism.cpp
+            backend=(-DPRISM_VK interleave-vulkan.cpp -lvulkan) ;;
+        *) echo 'Expected PACIFIC_VK_INTERLEAVE=0, control, yield, profile, profile-base or profile-control' >&2; exit 2 ;;
+    esac
     "${cc}++" -O2 -mcpu=kryo -fPIC -shared -fno-rtti -fno-exceptions -I"$glue" -I"$HYPERXR/include" -I. \
-        "${opts[@]}" prism.cpp glue.o -L"$dir" "${backend[@]}" -lopenxr_loader -landroid -llog -ldl \
+        "${opts[@]}" "$app" glue.o -L"$dir" "${backend[@]}" -lopenxr_loader -landroid -llog -ldl \
         -Wl,--no-undefined,-s -o "$dir/libprism.so"
     "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$name/AndroidManifest.xml" -o "$name/base.apk"
     (cd "$name"; zip -q base.apk "${files[@]}")

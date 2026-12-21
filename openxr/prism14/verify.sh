@@ -37,6 +37,8 @@ for file in ['quality.h','prism.h','vulkan.cpp','gles.cpp','shaders.py','bounce.
     assert expected_input==(base/Path(file).name).read_bytes(), file
 from scaling.client import configure
 option=os.getenv('XR_RENDER_WIDTH')
+interleave=os.getenv('PACIFIC_VK_INTERLEAVE','0')
+assert interleave in ('0','control','yield','profile','profile-base','profile-control')
 dawn_vk=os.getenv('PACIFIC_DAWN_VULKAN','0')
 assert dawn_vk in ('0','1','verify')
 client=configure((scene/'prism.cpp').read_text(),option,os.getenv('XR_EYE_WIDTH'))
@@ -90,8 +92,9 @@ for target in ['runtime','gles','vulkan','dawn']:
             assert (b'floor_detail=1' in so.read_bytes())==(os.getenv('XR_DETAIL')=='1')
             assert (b'beam_lod=1' in so.read_bytes())==(os.getenv('XR_BEAM_LOD')=='1')
             assert (b'XR_CLIENT n=' in so.read_bytes())==bool(option)
+            timed=os.getenv('XR_GPU')=='1' or (target=='vulkan' and interleave.startswith('profile'))
             for marker in (b'XR_TIMER ', b'XR_DRAW n='):
-                assert (marker in so.read_bytes())==(os.getenv('XR_GPU')=='1')
+                assert (marker in so.read_bytes())==timed
         if target=='dawn':
             assert (b'Dawn Vulkan ready' in so.read_bytes())==(dawn_vk!='0')
             assert (b'DVK acquired XR eyes' in so.read_bytes())==(dawn_vk=='verify')
@@ -122,6 +125,12 @@ for target in ['runtime','gles','vulkan','dawn']:
             probe=os.getenv('PACIFIC_VK_MRT_PROBE','')
             check=os.getenv('PACIFIC_VK_STEREO_TEST','0')
             comparison=os.getenv('PACIFIC_VK_RESOLVE_COMPARE','0')
+            split_submit=interleave not in ('0','profile-base')
+            assert interleave=='0' or (spare and check=='1' and comparison=='0' and os.getenv('XR_GPU')!='1')
+            assert (b'XR_SPLIT mode=' in so.read_bytes())==split_submit
+            assert (b'xrYieldWarpPACIFIC' in so.read_bytes())==(interleave in ('yield','profile'))
+            if split_submit:
+                assert ('XR_SPLIT mode='+interleave+' ').encode() in so.read_bytes()
             assert comparison in ('0','1')
             assert (b'XR_RESOLVE_DIFF done' in so.read_bytes())==(comparison=='1')
             assert comparison=='0' or (check=='1' and resolve=='both')
