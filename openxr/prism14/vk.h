@@ -37,7 +37,9 @@ constexpr int EyeBuffers=2;
 constexpr int EyeBuffers=3;
 #endif
 struct HxSwapchainGfx {
-    uint32_t imageCount;
+    uint32_t imageCount,arraySize;
+    GLuint slices[EyeBuffers][2];
+    VkImageView second[EyeBuffers];
     int width,height;
     GLuint textures[EyeBuffers];
 #if PACIFIC_GL_SRGB

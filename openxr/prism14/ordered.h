@@ -124,7 +124,7 @@ void main() {
     void drawLayer(const PacificLayer &layer,int eye) {
         auto target=latest[eye].pose;
         HxSwapchainGfx *sc;
-        uint32_t index;
+        uint32_t index,slice;
         XrRect2Di rect;
         int blend;
         glUniform1i(projection,!layer.quad);
@@ -135,7 +135,7 @@ void main() {
             glUniform4fv(rot,1,&pose.orientation.x);
             glUniform3fv(offset,1,&pose.position.x);
             glUniform2f(size,p.size.width,p.size.height);
-            sc=p.swapchain;index=p.imageIndex;rect=p.rect;blend=p.blendAlpha;
+            sc=p.swapchain;index=p.imageIndex;slice=p.arraySlice;rect=p.rect;blend=p.blendAlpha;
         } else {
             auto &v=layer.views[eye];
             auto q=hx::qmul(hx::qconj(v.pose.orientation),target.orientation);
@@ -144,12 +144,12 @@ void main() {
             float b=tanf(v.fov.angleDown),t=tanf(v.fov.angleUp);
             if(!(l!=r && t!=b))return;
             glUniform4f(tangent,l,b,1.f/(r-l),1.f/(t-b));
-            sc=v.swapchain;index=v.imageIndex;rect=v.rect;blend=v.blendAlpha;
+            sc=v.swapchain;index=v.imageIndex;slice=v.arraySlice;rect=v.rect;blend=v.blendAlpha;
         }
         glUniform1i(alpha,blend?(layer.straight?2:1):0);
         glUniform4f(crop,float(rect.offset.x)/sc->width,float(rect.offset.y)/sc->height,
                     float(rect.extent.width)/sc->width,float(rect.extent.height)/sc->height);
-        glBindTexture(GL_TEXTURE_2D,sc->textures[index]);
+        glBindTexture(GL_TEXTURE_2D,sc->arraySize>1?sc->slices[index][slice]:sc->textures[index]);
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     }
 

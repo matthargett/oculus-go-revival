@@ -16,6 +16,12 @@ ordered=os.environ.get('PACIFIC_ORDERED')=='1'
 limit=16 if ordered else 1
 s=p.read_text().replace('constexpr int MAX_LAYERS = 16;', f'constexpr int MAX_LAYERS = {limit};')
 if ordered:
+    s=s.replace('    const bool ordered = info->layerCount', '    bool ordered = info->layerCount')
+    # The direct warp path uses a two-dimensional image view. Route array
+    # submissions through the ordered pass after validation of both eyes.
+    s=s.replace('            if (located && ordered) {', """            if (located &&
+                (views[0].swapchain->arraySize>1 || views[1].swapchain->arraySize>1))ordered=true;
+            if (located && ordered) {""")
     if 'constexpr int MAX_LAYERS = 16;' not in s:
         raise SystemExit('unexpected upstream layer limit')
 s=s.replace('p->trackingProperties.orientationTracking = XR_TRUE;', 'p->trackingProperties.orientationTracking = XR_FALSE;')
@@ -100,6 +106,8 @@ s=inject(s,'    XrTime previous = s->lastPredicted;', 'XRAPI_ATTR XrResult XRAPI
 
 ''')
 if ordered:
+    s=s.replace('if (sub.imageArrayIndex) return XR_ERROR_VALIDATION_FAILURE;',
+                'if (sub.imageArrayIndex>=sc->arraySize) return XR_ERROR_VALIDATION_FAILURE;')
     s=s.replace('        if (!l) return XR_ERROR_LAYER_INVALID;', '''        if (!l) return XR_ERROR_LAYER_INVALID;
         constexpr XrCompositionLayerFlags known = XR_COMPOSITION_LAYER_CORRECT_CHROMATIC_ABERRATION_BIT |
             XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT | XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;

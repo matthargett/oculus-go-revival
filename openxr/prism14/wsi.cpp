@@ -198,9 +198,9 @@ bool pipeline(VkFormat format) {
     CHECK(vkCreateGraphicsPipelines(d.vk,VK_NULL_HANDLE,1,&gp,nullptr,&s.pipeline));
     return true;
 }
-bool createView(VkImage image,VkFormat fmt,VkImageView *out) {
+bool createView(VkImage image,VkFormat fmt,VkImageView *out,uint32_t slice=0) {
     VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    view.image=image;view.viewType=VK_IMAGE_VIEW_TYPE_2D;view.format=fmt;view.subresourceRange=rg;
+    view.image=image;view.viewType=VK_IMAGE_VIEW_TYPE_2D;view.format=fmt;view.subresourceRange=rg;view.subresourceRange.baseArrayLayer=slice;
     CHECK(vkCreateImageView(d.vk,&view,nullptr,out));
     return true;
 }
@@ -269,9 +269,9 @@ bool attach(ANativeWindow *w) {
     LOG("Vulkan Android WSI %ux%u x%u fmt=%u transform=%u rotation=%d",s.size.width,s.size.height,n,chosen.format,caps.currentTransform,s.size.width<s.size.height?90:0);
     return true;
 }
-void change(VkCommandBuffer c,VkImage im,VkImageLayout from,VkImageLayout to) {
+void change(VkCommandBuffer c,VkImage im,VkImageLayout from,VkImageLayout to,uint32_t layers=1) {
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-    b.oldLayout=from;b.newLayout=to;b.image=im;b.subresourceRange=rg;
+    b.oldLayout=from;b.newLayout=to;b.image=im;b.subresourceRange=rg;b.subresourceRange.layerCount=layers;
     b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
     b.srcAccessMask=from==Color?VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT:from==Read?VK_ACCESS_SHADER_READ_BIT:0;
     b.dstAccessMask=to==Color?VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT:VK_ACCESS_SHADER_READ_BIT;
@@ -370,7 +370,7 @@ bool images(HxSwapchainGfx *sc,XrSwapchainUsageFlags usage) {
     if(usage & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT)ci.flags|=VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
     ci.imageType=VK_IMAGE_TYPE_2D;ci.format=EyeFormat;
     ci.extent={uint32_t(sc->width),uint32_t(sc->height),1};
-    ci.mipLevels=ci.arrayLayers=1;ci.samples=VK_SAMPLE_COUNT_1_BIT;
+    ci.mipLevels=1;ci.arrayLayers=sc->arraySize?sc->arraySize:1;ci.samples=VK_SAMPLE_COUNT_1_BIT;
     ci.usage=VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     for(int i=0;i<EyeBuffers;++i) {
         CHECK(vkCreateImage(d.vk,&ci,nullptr,&sc->images[i]));
@@ -385,10 +385,11 @@ bool images(HxSwapchainGfx *sc,XrSwapchainUsageFlags usage) {
         CHECK(vkAllocateMemory(d.vk,&ai,nullptr,&sc->memory[i]));
         CHECK(vkBindImageMemory(d.vk,sc->images[i],sc->memory[i],0));
         if(!createView(sc->images[i],EyeFormat,&sc->views[i]))return false;
+        if(sc->arraySize==2 && !createView(sc->images[i],EyeFormat,&sc->second[i],1))return false;
     }
     auto &f=d.frames[d.cursor%3];
     if(!begin(f))return false;
-    for(auto im:sc->images)change(f.cmd,im,VK_IMAGE_LAYOUT_UNDEFINED,Color);
+    for(auto im:sc->images)change(f.cmd,im,VK_IMAGE_LAYOUT_UNDEFINED,Color,ci.arrayLayers);
     if(!submit(f,VK_NULL_HANDLE))return false;
     CHECK(vkWaitForFences(d.vk,1,&f.fence,VK_TRUE,TimeoutNs));
     return true;
@@ -397,6 +398,7 @@ void destroyImages(HxSwapchainGfx *sc) {
     vkDeviceWaitIdle(d.vk); // application and compositor own views until now
     for(int i=0;i<EyeBuffers;++i) {
         vkDestroyImageView(d.vk,sc->views[i],nullptr);
+        vkDestroyImageView(d.vk,sc->second[i],nullptr);
         vkDestroyImage(d.vk,sc->images[i],nullptr);
         vkFreeMemory(d.vk,sc->memory[i],nullptr);
     }
