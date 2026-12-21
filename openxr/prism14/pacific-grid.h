@@ -66,6 +66,11 @@ inline int64_t next(int64_t now,int64_t last,int64_t step,int64_t phase) {
     if(earliest<=phase)return phase;
     return phase+(earliest-phase+step-1)/step*step;
 }
+// One GLES producer opportunity per physical scan. Keep the same
+// offset from warp as the 2:1 schedule. No catch-up after a stall.
+inline int64_t glProducer(int64_t now,int64_t last) {
+    return next(now,last,scan,offset);
+}
 #if PACIFIC_PUBLISH_GUARD
 // A slow present can delay publication far beyond the preceding
 // xrWaitFrame. Skip one producer slot if it would queue full scenes

@@ -25,6 +25,13 @@ int main() {
         assert((w+lead-stamp)%scan==0);
         assert((a-offset-w)%scan==0);
         assert(producerSlot(a+1000,a)==a+app);
+        const auto g=glProducer(now,0);
+        assert(g>=now && g<now+scan);
+        assert((g-offset-w)%scan==0);
+        assert(glProducer(g+1000,g)==g+scan);
+        assert(glProducer(g+scan+scan/4,g)==g+scan);
+        assert(glProducer(g+scan+scan/4+1,g)==g+2*scan);
+        assert(glProducer(g+11*scan+scan/2,g)==g+12*scan);
         assert(next(w+1000,w,scan,0)==w+scan);
     }
     assert(!anchor(0,0) && phaseNs()==0);
