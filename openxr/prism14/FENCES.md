@@ -100,3 +100,30 @@ The decoder counts these rows as `missing_submit` and omits `record` and
 exact history join still apply. A nonzero but unordered timestamp remains
 an error. With a missing marker, the longest observed phase may exclude
 part of the actual submission.
+
+## Which pending buffers waited for scene work?
+
+Run `python3 -B pending.py "$RUN/ref" "$RUN/boost"` on capture directories
+with the same inputs as `fence.py`. Include the matching `recovery.py` on
+the module path for deliberate skips. Each JSON line reports one window.
+The results narrow down the evidence in stages.
+
+1. Count the pending gaps at commit. Check for the corresponding
+   latchBuffers marker. An absent marker gives no evidence of readiness.
+2. Keep only buffers still pending at that marker. Exclude intervals
+   with an earlier post ready at commit or missing prior post history.
+   A marker is earlier than the actual per-layer latch decision.
+3. Require the immediate scene predecessor and the contiguous active
+   ticks described above. Report all timing ranges using this same set
+   of gaps. Count missing periods separately. The two source counters
+   distinguish a warp that sampled the producer from a warp delayed by
+   work for the next pair. Other or unknown sources can remain.
+4. Divide total overlapping scene work by total worker wait, using the
+   per-gap times rounded to microseconds. The percentage is undefined
+   for zero total wait. This measures queue occupancy during a stall.
+   It cannot predict how much earlier the layer would have appeared
+   with a different draw order.
+
+An empty set yields null times. The retirement marker can lag actual
+hardware completion. A short retirement-to-ready interval alone does
+not locate a stall.
