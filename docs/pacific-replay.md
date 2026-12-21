@@ -9,6 +9,7 @@ draw saves CPU recording work relative to fresh commands, but
 has not demonstrated a repeatable presentation advantage over paired
 replay. No driver or shader compiler patch was needed.
 
+* [Follow pending fences and SurfaceFlinger scheduling](pacific-scheduler.md).
 * [Compare replay modes, GLES and Dawn](#live-latch-check) or look at
   [the longer runs](#sustained-comparisons).
 * [Check private memory and MSAA](#private-memory-and-msaa) and the
