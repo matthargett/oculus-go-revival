@@ -81,6 +81,11 @@ def once(source,old,new):
     return source.replace(old,new)
 
 s='#include "session-sync.h"\n'+s
+# Advertise rectangle limits per view separately from the largest
+# swapchain. Both recommended views must fit side-by-side for packed
+# stereo. Chromium sizes its swapchain from the per-view maxima.
+s=once(s,'views[i].maxImageRectWidth = go_vk::maxExtent();',
+    'views[i].maxImageRectWidth = go_vk::maxExtent() / 2;')
 s=once(s,'uint64_t frameCount;', 'uint64_t frameCount;\n    PacificSessionSync sync;')
 s=once(s,"""    s->frameCount = 0;
     setState(s, XR_SESSION_STATE_SYNCHRONIZED);""", """    s->frameCount = 0;
