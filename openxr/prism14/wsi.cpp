@@ -298,6 +298,9 @@ bool submit(Frame &f,VkSemaphore ready) {
         si.pWaitSemaphores=&f.available; si.pWaitDstStageMask=&at;
         si.pSignalSemaphores=&ready;
     }
+#if PACIFIC_WARP_TICKETS
+    if(ready)presentTimes.submit=hxp::nowNs();
+#endif
     CHECK(vkQueueSubmit(d.queue,1,&si,f.fence));
     return true;
 }
@@ -499,9 +502,6 @@ bool compose(ANativeWindow *w,const HxComposeView *v) {
         for(int e=0;e<2;++e) if(!e || eye[0]!=eye[1])change(cmd,eye[e],Read,Color);
         Capture::barrier(cmd,target.image,Color,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
-#if PACIFIC_WARP_TICKETS
-    presentTimes.submit=hxp::nowNs();
-#endif
     if(!submit(f,target.ready))return false;
     for(int e=0;e<2;++e) {
         v[e].swapchain->owner[v[e].imageIndex]=f.fence;
