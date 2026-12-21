@@ -50,6 +50,14 @@ case ${PACIFIC_WARP_PACKET:-0} in
        files+=(-DPACIFIC_WARP_PACKET=1) ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_WARP_SLACK:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_WARP_PACKET:-0} = 1 && ${PACIFIC_WARP_HANDOFF:-0} = 1 &&
+          ${PACIFIC_GRID_ANCHOR:-0} = 1 && ${PACIFIC_APP_HZ:-0} = 36 &&
+          ${PACIFIC_GRID_LEAD_US:-0} = 3500 ]] || exit 2
+       files+=(-DPACIFIC_WARP_SLACK=1) ;;
+    *) exit 2 ;;
+esac
 case ${PACIFIC_WARP_AUDIT:-0} in
     0) ;;
     1) [[ $PACIFIC_WARP = 1 ]] || exit 2
