@@ -438,7 +438,26 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
 #else
         0;
 #endif
-    if(ci->arraySize!=1 || ci->faceCount!=1 || ci->sampleCount!=1 || ci->mipCount!=1 ||
+    const uint32_t maxArray =
+#if PACIFIC_ORDERED
+        2;
+#else
+        1;
+#endif
+    using TextureView=void (*)(GLuint,GLenum,GLuint,GLenum,GLuint,GLuint,GLuint,GLuint);
+    TextureView view=nullptr;
+    if(!s->vulkan && ci->arraySize==2) {
+        GLint n=0;
+        glGetIntegerv(GL_NUM_EXTENSIONS,&n);
+        for(GLint i=0;i<n && !view;++i) {
+            const auto *name=reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS,i));
+            if(!name)continue;
+            if(!strcmp(name,"GL_OES_texture_view"))view=(TextureView)eglGetProcAddress("glTextureViewOES");
+            if(!strcmp(name,"GL_EXT_texture_view"))view=(TextureView)eglGetProcAddress("glTextureViewEXT");
+        }
+        if(!view)return XR_ERROR_FEATURE_UNSUPPORTED;
+    }
+    if(!ci->arraySize || ci->arraySize>maxArray || ci->faceCount!=1 || ci->sampleCount!=1 || ci->mipCount!=1 ||
        (ci->createFlags & ~allowed) || ci->width>2560 || ci->height>2560 ||
        (ci->usageFlags & ~usage))
         return XR_ERROR_FEATURE_UNSUPPORTED;
@@ -446,25 +465,44 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
     if(!sc) return XR_ERROR_OUT_OF_MEMORY;
     sc->width=ci->width;sc->height=ci->height;
     bool ok=false;
+    sc->arraySize=ci->arraySize;
     sc->imageCount=(ci->createFlags&XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT)?1:EyeBuffers;
     if(!s->vulkan) {
-        GLint prev=0;
+        GLint prev=0,prevArray=0;
         glGetIntegerv(GL_TEXTURE_BINDING_2D,&prev);
+        if(view)glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY,&prevArray);
         GLenum internal=GL_RGBA8;
 #if PACIFIC_GL_SRGB
         sc->srgb=ci->format==GL_SRGB8_ALPHA8;
         if(sc->srgb)internal=GL_SRGB8_ALPHA8;
         LOG("XR_GL_FORMAT requested=%#llx storage=%#x",(unsigned long long)ci->format,internal);
 #endif
-        glGenTextures(EyeBuffers,sc->textures);
-        for(auto t:sc->textures) {
-            glBindTexture(GL_TEXTURE_2D,t);
-            glTexStorage2D(GL_TEXTURE_2D,1,internal,sc->width,sc->height);
+        glGenTextures(sc->imageCount,sc->textures);
+        auto init=[](){
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        };
+        for(unsigned i=0;i<sc->imageCount;++i) {
+            auto t=sc->textures[i];
+            if(view) {
+                glBindTexture(GL_TEXTURE_2D_ARRAY,t);
+                glTexStorage3D(GL_TEXTURE_2D_ARRAY,1,internal,sc->width,sc->height,2);
+                glGenTextures(2,sc->slices[i]);
+                for(unsigned e=0;e<2;++e) {
+                    auto layer=sc->slices[i][e];
+                    view(layer,GL_TEXTURE_2D,t,internal,0,1,e,1);
+                    glBindTexture(GL_TEXTURE_2D,layer);
+                    init();
+                }
+            } else {
+                glBindTexture(GL_TEXTURE_2D,t);
+                glTexStorage2D(GL_TEXTURE_2D,1,internal,sc->width,sc->height);
+                init();
+            }
         }
+        if(view)glBindTexture(GL_TEXTURE_2D_ARRAY,prevArray);
         glBindTexture(GL_TEXTURE_2D,prev);
         ok=glGetError()==GL_NO_ERROR;
     }
@@ -473,7 +511,8 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
 #endif
     if(!ok) { gfxDestroySwapchain(sc); return XR_ERROR_RUNTIME_FAILURE; }
     *out=sc;*count=sc->imageCount;
-    LOG("Allocated %s eye %dx%d x%d",s->vulkan?"Vulkan":"GLES",sc->width,sc->height,EyeBuffers);
+    LOG("Allocated %s eye %dx%d x%d",s->vulkan?"Vulkan":"GLES",sc->width,sc->height,int(sc->imageCount));
+    if(sc->arraySize>1)LOG("XR_ARRAY slices=%u",sc->arraySize);
     return XR_SUCCESS;
 }
 void gfxDestroySwapchain(HxSwapchainGfx *sc) {
@@ -482,7 +521,10 @@ void gfxDestroySwapchain(HxSwapchainGfx *sc) {
     warp::stop();
     for(auto sync:sc->consumed)if(sync)glDeleteSync(sync);
 #endif
-    if(!vkMode) glDeleteTextures(EyeBuffers,sc->textures);
+    if(!vkMode) {
+        if(sc->arraySize==2)for(auto &slices:sc->slices)glDeleteTextures(2,slices);
+        glDeleteTextures(EyeBuffers,sc->textures);
+    }
 #ifdef GFX_VK
     else wsi::destroyImages(sc);
 #endif
