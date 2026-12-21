@@ -36,6 +36,13 @@ static int simulate(pthread_cond_t *c,pthread_mutex_t *m,clockid_t clock,const t
 
 int main(){
     assert(!WarpHandoff::until(5,0));
+#if PACIFIC_WARP_SLOW_GATE
+    assert(!WarpHandoff::until(1,4500002,5000000));
+    assert(!WarpHandoff::until(2,4500002,4999999));
+    assert(WarpHandoff::until(2,4500002,5000000)==5500002);
+    assert(WarpHandoff::until(4000003,4500002,5000000)==9500002);
+    assert(WarpHandoff::until(4500002,4500002,5000000)==8500002);
+#endif
 #if PACIFIC_WARP_EARLY
     assert(!WarpHandoff::until(1,2500002));
     assert(WarpHandoff::until(2,2500002)==4000002);
