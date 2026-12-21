@@ -15,6 +15,7 @@ case $PACIFIC_WARP in
        python3 -B warp.py build/warp.h ;;
     *) exit 2 ;;
 esac
+bash activity-dex.sh
 python3 -B prepare.py
 prefix=
 case ${XR_PERF:-0} in
