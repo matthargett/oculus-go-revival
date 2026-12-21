@@ -46,6 +46,12 @@ class GuestChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             guest_script("invalid", ["xrPollEvent"])
 
+    def test_wait_for_report(self):
+        script = guest_script("Vulkan2", ["xrLocateSpace"])
+        self.assertIn("24 25;do", script)
+        self.assertIn("'</testsuites>'", script)
+        self.assertNotIn("pidof", script)
+
     def test_exact(self):
         self.assertEqual(self.capture(), 0)
 
