@@ -6,8 +6,8 @@ umask 077
 source ./common.sh
 "${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror test.cpp -o build/audit-test
 build/audit-test
-"$SHADER_TOOLS/spirv-val" --target-env vulkan1.1 build/present.vert.spv
-"$SHADER_TOOLS/spirv-val" --target-env vulkan1.1 build/present.frag.spv
+"$SHADER_TOOLS/spirv-val" --target-env vulkan1.0 build/present.vert.spv
+"$SHADER_TOOLS/spirv-val" --target-env vulkan1.0 build/present.frag.spv
 export RUNTIME_APK=pacificxr14-check.apk
 if [[ ${USE_IMU:-0} = 1 ]]; then
     export RUNTIME_APK=pacificxr14-imu.apk
