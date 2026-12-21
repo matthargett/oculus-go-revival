@@ -39,6 +39,9 @@ static HxSessionGfx *owner;
 // Only the single producer that owns this queue may call here, with
 // both eyes acquired and no Vulkan API calls in progress on its thread.
 XrResult yieldQueue(HxSessionGfx *s) {
+#if PACIFIC_SPLIT_SPACING
+    const auto submitted=hxp::nowNs();
+#endif
     pthread_mutex_lock(&lock);
     XrResult result=XR_TIMEOUT_EXPIRED;
     const auto ticket=__atomic_load_n(&handoff.due,__ATOMIC_ACQUIRE);
@@ -58,6 +61,9 @@ XrResult yieldQueue(HxSessionGfx *s) {
         else ++loan.timeouts;
     } else ++loan.skipped;
     if(failed || closing)result=XR_ERROR_RUNTIME_FAILURE;
+#if PACIFIC_SPLIT_SPACING
+    pacific_grid::markScene(result==XR_SUCCESS?submitted:0);
+#endif
     pthread_mutex_unlock(&lock);
     return result;
 }
@@ -439,6 +445,9 @@ void stop() {
 #endif
 #if PACIFIC_WARP_SPLIT
     loan={};owner=nullptr;
+#if PACIFIC_SPLIT_SPACING
+    pacific_grid::markScene(0);
+#endif
 #endif
     produced=nullptr;source=0;queueOwners=tracked=0;maxAngle=0;
     memset(latest,0,sizeof(latest));started=closing=failed=false;
