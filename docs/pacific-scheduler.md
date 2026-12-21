@@ -1,5 +1,7 @@
 # Why the Go missed a warp
 
+[Follow the newer latch decisions and gyro measurements](pacific-pose.md).
+
 SurfaceFlinger could miss a refresh even with a ready buffer. The previously
 tested service limit let some display threads enter real-time scheduling but
 left the main thread under the ordinary scheduler. In a paired test, directly
