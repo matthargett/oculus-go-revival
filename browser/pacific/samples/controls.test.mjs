@@ -112,3 +112,20 @@ test('projection controls require validation and sustained draws',()=>{
   s.compatibility.submitted=1;
   assert.equal(finished(config,s,2000,true),false);
 });
+
+test('WebGPU controls use the checkboxes and refuse other pages',()=>{
+  for(const variant of ['no-msaa','no-ripple','neither']){
+    assert.throws(()=>spec('input-selection.html',variant));
+    const config=spec('webgpu/input-selection-benchmark.html',variant);
+    const make=()=>({checked:true,click(){this.checked=!this.checked;}});
+    const state={do_antialias:make(),use_ripple:make()};
+    const document={readyState:'complete',getElementById:id=>state[id]};
+    state.do_antialias.disabled=true;
+    assert.equal(run({document},configurePage,config),false);
+    state.do_antialias.disabled=false;
+    for(let i=0;i<2;i++)run({document},configurePage,config);
+    assert.equal(run({document},configurePage,config),true);
+    assert.equal(state.do_antialias.checked,variant==='no-ripple');
+    assert.equal(state.use_ripple.checked,variant==='no-msaa');
+  }
+});
