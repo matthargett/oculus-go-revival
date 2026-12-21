@@ -354,6 +354,16 @@ void gfxDestroySession(HxSessionGfx *s) {
     free(s);session=nullptr;
 }
 XrResult gfxEnumerateFormats(int64_t *formats,uint32_t capacity,uint32_t *count) {
+#if PACIFIC_GL_SRGB
+    if(!vkMode) {
+        *count=2;
+        if(!capacity)return XR_SUCCESS;
+        if(capacity<2)return XR_ERROR_SIZE_INSUFFICIENT;
+        formats[0]=GL_SRGB8_ALPHA8;
+        formats[1]=GL_RGBA8;
+        return XR_SUCCESS;
+    }
+#endif
     *count=1;
     if(capacity) formats[0]=vkMode?int64_t(VK_FORMAT_R8G8B8A8_UNORM):GL_RGBA8;
     return XR_SUCCESS;
@@ -370,10 +380,16 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
     if(!s->vulkan) {
         GLint prev=0;
         glGetIntegerv(GL_TEXTURE_BINDING_2D,&prev);
+        GLenum internal=GL_RGBA8;
+#if PACIFIC_GL_SRGB
+        sc->srgb=ci->format==GL_SRGB8_ALPHA8;
+        if(sc->srgb)internal=GL_SRGB8_ALPHA8;
+        LOG("XR_GL_FORMAT requested=%#llx storage=%#x",(unsigned long long)ci->format,internal);
+#endif
         glGenTextures(EyeBuffers,sc->textures);
         for(auto t:sc->textures) {
             glBindTexture(GL_TEXTURE_2D,t);
-            glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,sc->width,sc->height);
+            glTexStorage2D(GL_TEXTURE_2D,1,internal,sc->width,sc->height);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);

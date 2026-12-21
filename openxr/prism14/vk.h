@@ -39,6 +39,9 @@ constexpr int EyeBuffers=3;
 struct HxSwapchainGfx {
     int width,height;
     GLuint textures[EyeBuffers];
+#if PACIFIC_GL_SRGB
+    bool srgb;
+#endif
 #ifdef PACIFIC_WARP
     GLsync consumed[EyeBuffers];
 #endif
