@@ -2,6 +2,9 @@
 #pragma once
 #include <errno.h>
 #include <stdint.h>
+#if PACIFIC_PUBLISH_GUARD && defined(__ANDROID__)
+#include <android/log.h>
+#endif
 #include <time.h>
 
 // Match the measured Pacific panel period. A shared monotonic epoch keeps
@@ -57,6 +60,32 @@ inline int64_t next(int64_t now,int64_t last,int64_t step,int64_t phase) {
     }
     if(earliest<=phase)return phase;
     return phase+(earliest-phase+step-1)/step*step;
+}
+#if PACIFIC_PUBLISH_GUARD
+// A slow present can delay publication far beyond the preceding
+// xrWaitFrame. Skip one producer slot if it would queue full scenes
+// back-to-back. The warp worker stays on its original scan grid.
+inline int64_t lastPublication;
+inline void publish(int64_t stamp) {
+    __atomic_store_n(&lastPublication,stamp,__ATOMIC_RELEASE);
+}
+#endif
+inline int64_t producer(int64_t now,int64_t last) {
+    const auto slot=next(now,last,app,offset);
+#if PACIFIC_PUBLISH_GUARD
+    const auto previous=__atomic_load_n(&lastPublication,__ATOMIC_ACQUIRE);
+    constexpr int64_t spacing=10000000;
+    if(last && previous>=last && previous<=now &&
+       now-previous<spacing && slot-previous<spacing) {
+#ifdef __ANDROID__
+        __android_log_print(ANDROID_LOG_INFO,"PacificXR",
+            "XR_GUARD publish=%lld now=%lld slot=%lld next=%lld",
+            (long long)previous,(long long)now,(long long)slot,(long long)(slot+app));
+#endif
+        return slot+app;
+    }
+#endif
+    return slot;
 }
 #ifdef TIMER_ABSTIME
 inline void sleepTo(int64_t when) {

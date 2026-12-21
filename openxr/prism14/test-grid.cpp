@@ -29,6 +29,20 @@ int main() {
     }
     assert(!anchor(0,0) && phaseNs()==0);
 #endif
+#if PACIFIC_PUBLISH_GUARD
+    const auto before=next(now,0,app,offset),due=before+app;
+    publish(due-10000000);
+    assert(producerSlot(due-5000000,before)==due);
+    publish(due-9999999);
+    assert(producerSlot(due-5000000,before)==due+app);
+    assert(producerSlot(due+1,before)==due);
+    assert(producerSlot(due-5000000,0)==due);
+    assert(next(due-offset,0,scan,0)==due-offset);
+    publish(due+1);
+    assert(producerSlot(due-5000000,before)==due);
+    publish(0);
+    assert(producerSlot(due-5000000,before)==due);
+#endif
     for(int64_t tick=scan;tick<=app;tick+=scan) {
         int64_t phase=tick==app?offset:0;
         int64_t last=next(now,0,tick,phase);
