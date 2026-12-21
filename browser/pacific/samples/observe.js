@@ -48,6 +48,18 @@
         s.last=timestamp;
         const result=cb.call(this,timestamp,frame);
         ++s.completed;
+        // Mirror the pinned WebGPU benchmark's first load only. Its result
+        // string omits measured fps on failure. Do not change the sample.
+        if(s.mode==='immersive-vr' && location.pathname?.endsWith('/webgpu/input-selection-benchmark.html')){
+          const w=s.firstLoad??={warmup:timestamp,frames:0};
+          if(w.start===undefined){
+            if(timestamp-w.warmup>=5000)w.start=timestamp;
+          }else if(w.fps===undefined){
+            ++w.frames;
+            const elapsed=timestamp-w.start;
+            if(elapsed>=10000){w.ms=elapsed;w.fps=w.frames*1000/elapsed;}
+          }
+        }
         return result;
       };
     }

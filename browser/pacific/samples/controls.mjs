@@ -5,6 +5,7 @@ const spacewarp='layers-samples/input-selection-spacewarp.html';
 
 export function spec(page,variant='default') {
   const valid=variant==='default' || variant==='bunny' && media.includes(page)
+    || ['no-msaa','no-ripple','neither'].includes(variant) && page==='webgpu/input-selection-benchmark.html'
     || variant==='no-spacewarp' && page===spacewarp
     || variant==='tracking' && page==='inline-stereo.html'
     || ['stereo','no-projection'].includes(variant) && gpuLayers.includes(page);
@@ -48,6 +49,16 @@ export function configurePage(config) {
     select.dispatchEvent(new Event('change',{bubbles:true}));
     return true;
   }
+  if(['no-msaa','no-ripple','neither'].includes(config.variant)){
+    // Trigger one preview rebuild at a time. The page temporarily disables controls.
+    for (const [id,wanted] of [['do_antialias',config.variant==='no-ripple'],
+                               ['use_ripple',config.variant==='no-msaa']]){
+      const box=document.getElementById(id);
+      if(!box||box.disabled)return false;
+      if(box.checked!==wanted){box.click();return false;}
+    }
+    return true;
+  }
   const knob={'no-spacewarp':'use_space_warp',stereo:'layer-is-stereo','no-projection':'use-projection-layer'}[config.variant];
   if(!knob) return false;
   const box=document.getElementById(knob);
@@ -83,6 +94,10 @@ export function snapshot(config) {
   if(config.videoStats)sample.video=window.__xrVideoStats?.();
   if(config.projection)sample.compatibility=window.__pacificProjection;
   if(config.bench){
+    if(config.page==='webgpu/input-selection-benchmark.html'){
+      sample.msaa=document.getElementById('do_antialias')?.checked;
+      sample.ripple=document.getElementById('use_ripple')?.checked;
+    }
     sample.spacewarp=document.querySelector('#spacewarp-status')?.textContent.slice(-180);
     sample.frameRate=window.__xrSession?.frameRate;
   }
