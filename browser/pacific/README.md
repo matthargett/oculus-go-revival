@@ -136,3 +136,41 @@ for diagnosis. Compare both traces and verify which runtime the browser
 actually loaded. A forced provider result cannot establish default
 browser support. The script never opts out of process isolation or GPU
 driver policy. It removes its temporary command line after each launch.
+
+## Check browser canvas and texture transfer
+
+A successful compute dispatch says little about a texture the browser
+can actually display. After each successful WGSL readback, configure a
+128×64 WebGPU canvas using the browser's preferred format. Render a
+green triangle over a red clear, clipped to the left half, then the
+right. Check each half at the same two coordinates on both frames,
+accounting for BGRA where applicable.
+
+* `texture:true,true` means each frame's GPU texture copy matched after
+  mapping the staging buffer.
+* `2d:true,true` independently checks the browser's canvas-to-canvas
+  transfer using `drawImage` and `getImageData`.
+* `validation:clean` records the WebGPU validation scope.
+
+These are deliberately small synchronized tests. They cannot measure
+frame pacing, prove zero-copy composition, or verify immersive scanout.
+The host tests include fabricated stale second frames in both channel
+orders. Run `bash test.sh` before testing the debug APK.
+
+On the Go, the OpenXR diagnostic returned Vulkan on the Adreno 530
+for each request (default, compatibility, XR). All three WGSL results
+matched. All six `rgba8unorm` frames matched by texture readback and
+by 2D transfer. Each validation scope was clean. The page stopped at
+`session:requires-user-gesture`.
+
+In [Blink's pinned binding][wrapper] the WebGPU texture is an array of
+eyes over a side-by-side RGBA8 swapchain. At the end of a frame, Blink
+[copies the slices][packing] directly when formats match and uses a
+render pass otherwise. The [Android transport][transport] shares a
+hardware buffer with the OpenGL ES OpenXR binding. The small canvas
+test stops short of that path. Even successful browser-side readbacks
+leave the array transfer, native fences and per-eye submission to verify
+in an attended session.
+
+[wrapper]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_binding.cc#L121-L153
+[packing]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc#L53-L123

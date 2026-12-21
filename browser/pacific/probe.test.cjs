@@ -11,7 +11,7 @@ async function run({gpu,xr,XRGPUBinding} = {}) {
   const context = {
     navigator: {userAgent:'Chrome/162.0.0.0',gpu,xr},
     location: new URL('http://127.0.0.1:8081/page/'),
-    document: {querySelector:s=>s==='pre'?text:button,
+    document: {body:{insertBefore(){}},querySelector:s=>s==='pre'?text:button,
                createElement:()=>({getContext:()=>null})},
     isSecureContext:true, XRGPUBinding,
     console:{log:()=>{}},fetch:async url=>result.push(url.replace('record/','')),
@@ -50,7 +50,7 @@ test('denied adapter does not suppress remaining checks',async () => {
 });
 
 function syntheticGPU(word, rendered=[]) {
-  return {requestAdapter:async () => ({
+  return {getPreferredCanvasFormat:()=>"rgba8unorm",requestAdapter:async () => ({
     info:{vendor:'mock'}, limits:{maxTextureDimension2D:8192},
     requestDevice:async()=>({
       createBuffer:()=>({unmap(){},destroy(){},mapAsync:async()=>{},
