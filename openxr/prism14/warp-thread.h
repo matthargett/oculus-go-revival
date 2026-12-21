@@ -10,6 +10,9 @@
 #include "frame-history.h"
 #endif
 #include "pacific-grid.h"
+#if PACIFIC_WARP_SLACK
+#include "warp-slack.h"
+#endif
 #if PACIFIC_WARP_HANDOFF
 #include "warp-handoff.h"
 #endif
@@ -213,6 +216,10 @@ static void *run(void *p) {
     unsigned posts=0,repeats=0,busy=0;
     uint64_t base=0,last=0;
     int64_t maxDequeue=0,maxSubmit=0;
+#if PACIFIC_WARP_SLACK
+    int64_t firstSlot=0;
+    unsigned shifted=0;
+#endif
     int64_t lastWarp=0;
     if(grid)pacific_grid::sleepTo(pacific_grid::next(hxp::nowNs(),0,period,0));
     while(ok) {
@@ -223,6 +230,24 @@ static void *run(void *p) {
         pthread_mutex_lock(&lock);
         if(closing){pthread_mutex_unlock(&lock);break;}
         bool post=latest[0].swapchain && !queueOwners && !__atomic_load_n(&waiting,__ATOMIC_RELAXED);
+#if PACIFIC_WARP_SLACK
+        const auto slot=firstSlot;
+        firstSlot=0; // Never wait twice, including a busy retry.
+        if(post && grid && s->vulkan && slot) {
+            const auto wake=warp_slack::target(slot,pacific_grid::phaseNs(),period,
+                                               hxp::nowNs(),published,last,source);
+            if(wake) {
+                ++shifted;
+                // No image or view pointers survive the unlocked interval.
+                pthread_mutex_unlock(&lock);
+                pacific_grid::sleepTo(wake);
+                pthread_mutex_lock(&lock);
+                if(closing){pthread_mutex_unlock(&lock);break;}
+                post=latest[0].swapchain && !queueOwners &&
+                     !__atomic_load_n(&waiting,__ATOMIC_RELAXED);
+            }
+        }
+#endif
         auto frame=source;
 #ifdef PACIFIC_FRAME_HISTORY
         auto info=post?history.begin(frame,published,before):frame_history::History::Frame{};
@@ -307,6 +332,10 @@ static void *run(void *p) {
 #endif
                 LOG("XR_QUEUE gate_us=%lld eye_us=%lld",(long long)(gate/1000),(long long)(eye/1000));
             }
+#if PACIFIC_WARP_SLACK
+            LOG("XR_SLACK attempts=%u",shifted);
+            shifted=0;
+#endif
             LOG("XR_COST dequeue_us=%lld submit_us=%lld",(long long)(maxDequeue/1000),(long long)(maxSubmit/1000));
             maxDequeue=maxSubmit=0;
             LOG("XR_WARP api=%s span_ms=%lld submitted=%llu posts=%u repeated=%u tracked=%u busy=%u peak_deg=%.4f max_us=%lld",
@@ -326,6 +355,9 @@ static void *run(void *p) {
             else
 #endif
             if(s->vulkan)handoff.arm(next);
+#endif
+#if PACIFIC_WARP_SLACK
+            firstSlot=next;
 #endif
             pacific_grid::sleepTo(next);
             continue;
