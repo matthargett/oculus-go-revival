@@ -67,7 +67,7 @@ bool paint(int i) {
     XR(xrWaitSwapchainImage(images[i],&wait));
     if(index>=n || n>3)return false;
     if(slices==2 && n!=1)return false;
-    for(unsigned slice=0;slice<slices;++slice)
+    for(unsigned slice=0;slice<(cube(i)?6:slices);++slice)
         if(!paintSlice(i,textures[index].image,slice))return false;
     XR(xrReleaseSwapchainImage(images[i],nullptr));
     return true;
@@ -114,6 +114,7 @@ bool paintSlice(int i,VkImage texture,unsigned slice) {
         vkCmdClearAttachments(cmd,1,&c,1,&area);
     };
     if(i==0)clear(0,0,256,256,.055f,.10f,.18f,1.f);
+    if(cube(i) && slice!=5)clear(0,0,256,256,0,1,0,1);
     if(i==1)clear(0,0,256,256,0,0,0,.55f);
     if(i==2) {
         constexpr float palette[][3]={{1,.4f,.1f},{.1f,.8f,1},{.85f,.35f,.75f},{1,.95f,.3f}};

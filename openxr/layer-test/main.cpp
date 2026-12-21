@@ -35,6 +35,14 @@ struct App {
 #else
     static constexpr unsigned slices=1;
 #endif
+    static bool cube(int index) {
+#ifdef LAYERS_CURVED
+        return index==0;
+#else
+        (void)index;
+        return false;
+#endif
+    }
     XrInstance instance;
     XrSession session;
     XrSpace local;
@@ -62,6 +70,11 @@ struct App {
         android.applicationVM=activity->vm;
         android.applicationActivity=activity->clazz;
         const char *ext[] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
+#ifdef LAYERS_CURVED
+            XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME,
+            XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME,
+            XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME,
+#endif
 #ifdef LAYERS_VK
             XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME
 #else
@@ -73,7 +86,7 @@ struct App {
         strcpy(ci.applicationInfo.applicationName,"LayerCheck");
         ci.applicationInfo.apiVersion=XR_MAKE_VERSION(1,0,0);
         ci.enabledExtensionNames=ext;
-        ci.enabledExtensionCount=2;
+        ci.enabledExtensionCount=sizeof(ext)/sizeof(ext[0]);
         XR(xrCreateInstance(&ci,&instance));
         XrSystemGetInfo sys{XR_TYPE_SYSTEM_GET_INFO};
         sys.formFactor=XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
@@ -110,6 +123,8 @@ struct App {
         glGenFramebuffers(1,&fbo);
 #endif
         for (int i=0;i<3;++i) {
+            swap.arraySize=cube(i)?1:slices;
+            swap.faceCount=cube(i)?6:1;
             XR(xrCreateSwapchain(session,&swap,&images[i]));
             if (!paint(i)) return false;
         }
@@ -187,7 +202,7 @@ struct App {
         XR(xrWaitSwapchainImage(images[i],&wait));
         if (index>=n || n>3) return false;
         if(slices==2 && n!=1)return false;
-        for(unsigned slice=0;slice<slices;++slice) {
+        for(unsigned slice=0;slice<(cube(i)?6:slices);++slice) {
             if(!paintSlice(i,textures[index].image,slice))return false;
         }
         XR(xrReleaseSwapchainImage(images[i],nullptr));
@@ -196,10 +211,13 @@ struct App {
 
     bool paintSlice(int i,GLuint image,unsigned slice) {
         glBindFramebuffer(GL_FRAMEBUFFER,fbo);
-        if(slices>1)glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,image,0,slice);
+        if(cube(i))glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_CUBE_MAP_POSITIVE_X+slice,image,0);
+        else if(slices>1)glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,image,0,slice);
         else glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,image,0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) return false;
         if (i==0) glClearColor(.055f,.10f,.18f,1.f);
+        if (cube(i) && slice!=5)glClearColor(0,1,0,1);
         if (i==1) glClearColor(0,0,0,.55f);
         if (i<2) glClear(GL_COLOR_BUFFER_BIT);
         else {
@@ -237,6 +255,11 @@ struct App {
         XrCompositionLayerProjection projections[2]{};
         XrCompositionLayerProjectionView out[2][2]{};
         XrCompositionLayerQuad quads[14]{};
+#ifdef LAYERS_CURVED
+        XrCompositionLayerCubeKHR sky{XR_TYPE_COMPOSITION_LAYER_CUBE_KHR};
+        XrCompositionLayerCylinderKHR cylinder{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR};
+        XrCompositionLayerEquirect2KHR sphere{XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR};
+#endif
         const XrCompositionLayerBaseHeader *layers[17]{};
         if (state.shouldRender) {
             XrViewLocateInfo locate{XR_TYPE_VIEW_LOCATE_INFO};
@@ -285,6 +308,34 @@ struct App {
                     q.subImage={images[2],{{128*(i%2)+1,64*row+1},{126,62}},unsigned(i)%slices};
                     layers[i<6?i+1:i+2]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
                 }
+#ifdef LAYERS_CURVED
+                // Keep the verifier's palette, tile centers and asymmetric
+                // cap probes. Only the cube's -Z face has the correct color.
+                sky.space=local;
+                sky.eyeVisibility=XR_EYE_VISIBILITY_BOTH;
+                sky.orientation.w=1;
+                sky.swapchain=images[0];
+                layers[0]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&sky);
+                cylinder.space=local;
+                cylinder.layerFlags=quads[8].layerFlags;
+                cylinder.subImage=quads[8].subImage;
+                cylinder.pose=quads[8].pose;
+                cylinder.pose.position.z=0;
+                cylinder.radius=1.45f;
+                cylinder.centralAngle=2*atanf(.165f/cylinder.radius);
+                cylinder.aspectRatio=cylinder.radius*cylinder.centralAngle/.27f;
+                layers[10]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&cylinder);
+                sphere.space=local;
+                sphere.layerFlags=quads[9].layerFlags;
+                sphere.subImage=quads[9].subImage;
+                sphere.pose=quads[9].pose;
+                sphere.pose.position.z=0;
+                sphere.radius=cylinder.radius;
+                sphere.centralHorizontalAngle=cylinder.centralAngle;
+                sphere.upperVerticalAngle=atanf(.135f/sphere.radius);
+                sphere.lowerVerticalAngle=-sphere.upperVerticalAngle;
+                layers[11]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&sphere);
+#endif
                 layers[16]=layers[0];
                 end.layers=layers;
                 end.layerCount=layerCount;

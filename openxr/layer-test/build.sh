@@ -22,11 +22,12 @@ case ${1:-gles} in
 esac
 case ${2:-} in
     '') ;;
-    array)
+    array|curved)
         variant+=(-DLAYERS_ARRAY)
-        name=$name-array
+        if [ "$2" = curved ]; then variant+=(-DLAYERS_CURVED); fi
+        name=$name-$2
         mkdir -p build
-        sed 's/package="org.gorevival.layers[^"]*/&.array/' "$manifest" >build/array.xml
+        sed 's/package="org.gorevival.layers[^"]*/&.'"$2"'/' "$manifest" >build/array.xml
         manifest=build/array.xml ;;
     *) exit 2 ;;
 esac
