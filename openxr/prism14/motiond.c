@@ -35,8 +35,13 @@ static int allow(int fd) {
     if(getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&c,&n) || n!=sizeof(c) || c.uid<10000 || c.uid>=20000)
         return 0;
     const char *dirs[]={"/data/user/0/org.gorevival.xr14.","/data/data/org.gorevival.xr14."};
-    const char *pkg[]={"gles","vulkan","dawn"};
-    for(int d=0;d<2;++d)for(int i=0;i<3;++i) {
+    const char *pkg[]={"gles","vulkan","dawn",
+#ifdef PACIFIC_IMU_MONADO_PROBE
+        // Temporary activity lab only, after verifying the local APK and signer.
+        "monado",
+#endif
+    };
+    for(int d=0;d<2;++d)for(size_t i=0;i<sizeof(pkg)/sizeof(pkg[0]);++i) {
         char path[96];
         snprintf(path,sizeof(path),"%s%s",dirs[d],pkg[i]);
         struct stat s;
