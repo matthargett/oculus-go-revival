@@ -271,6 +271,19 @@ static void run_app_checks(void) {
     struct statfs cgv2;
     check(!statfs(ROOT "/sys/fs/cgroup",&cgv2) && (unsigned long)cgv2.f_type==0x63677270UL);
     check(!mount(NULL,ROOT "/sys/fs/cgroup",NULL,MS_REMOUNT|MS_BIND|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
+    // PACIFIC_CGROUP_OWNER: libprocessgroup inherits UID/GID and directory
+    // mode from this mount. App-zygote children are grouped by system_server.
+    // Apply before zygote starts. Preserve the rest of read-only sysfs.
+    const char *cg = ROOT "/sys/fs/cgroup";
+    const char *cgprocs = ROOT "/sys/fs/cgroup/cgroup.procs";
+    struct stat group_stat;
+    check(!stat(cg,&group_stat) && S_ISDIR(group_stat.st_mode));
+    check(!chown(cg,1000,1000) && !chmod(cg,0775));
+    check(!chown(cgprocs,1000,1000) && !chmod(cgprocs,0664));
+    check(!stat(cg,&group_stat) && group_stat.st_uid==1000 &&
+          group_stat.st_gid==1000 && (group_stat.st_mode&0777)==0775);
+    logmsg("cgroup2 process group root delegated to Android system\n");
+
 #else
     check(!mount(NULL,ROOT "/sys/fs/cgroup",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
 #endif
