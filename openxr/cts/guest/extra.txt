@@ -1,0 +1,1 @@
+xrDestroyInstance,xrEnumerateEnvironmentBlendModes,xrGetSystemProperties,xrResultToString,xrStructureTypeToString
