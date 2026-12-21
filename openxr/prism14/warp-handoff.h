@@ -21,21 +21,25 @@ struct WarpHandoff {
         if(target<=0 || now<target || now-target>=2750000)return 0;
         return now-target<750000 ? now+2000000 : target+2750000;
     }
-    void yieldIfDue(pthread_mutex_t *lock) {
+    enum Outcome { Skipped, Posted, Timeout };
+    Outcome yieldIfDue(pthread_mutex_t *lock) {
         auto ticket=__atomic_load_n(&due,__ATOMIC_ACQUIRE);
-        if(!ticket)return;
+        if(!ticket)return Skipped;
         auto start=hxp::nowNs();
         auto limit=until(start,ticket);
-        if(!limit)return;
+        if(!limit)return Skipped;
         timespec ts{time_t(limit/1000000000),long(limit%1000000000)};
+        auto result=Posted;
         ++stats.waits;
         while(__atomic_load_n(&due,__ATOMIC_ACQUIRE)==ticket) {
             if(pthread_cond_clockwait(&posted,lock,CLOCK_MONOTONIC,&ts)) {
+                result=Timeout;
                 ++stats.timeouts;
                 break;
             }
         }
         auto delay=hxp::nowNs()-start;
         if(delay>stats.worst)stats.worst=delay;
+        return result;
     }
 };

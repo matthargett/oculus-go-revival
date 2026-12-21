@@ -213,6 +213,14 @@ static void *run(void *p) {
         if(post && ok && !s->vulkan)ok=eglSwapBuffers(s->display,s->surface);
         if(!ok)break;
         int64_t now=hxp::nowNs();
+#if PACIFIC_WARP_TICKETS
+        if(post && s->vulkan && now-before>=5000000) {
+            const auto &t=wsi::presentTimes;
+            LOG("XR_PRESENT pair=%llu begin=%lld dequeued=%lld sample=%lld submit=%lld enter=%lld returned=%lld out=%lld",
+                (unsigned long long)frame,(long long)before,(long long)dequeued,(long long)lateNs,
+                (long long)t.submit,(long long)t.enter,(long long)t.returned,(long long)now);
+        }
+#endif
         if(post && now-dequeued>maxSubmit)maxSubmit=now-dequeued;
 #if PACIFIC_WARP_DRAIN
         bool defer=false;
@@ -336,13 +344,31 @@ bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
 // its eyes. Reserve its single VkQueue for this interval. The GL path has
 // independent contexts and fences in both directions.
 bool transfer(HxSwapchainGfx *sc,uint32_t i,bool acquire,bool vk) {
+#if PACIFIC_WARP_TICKETS
+    const auto enter=hxp::nowNs();
+#endif
     producerLock();
+#if PACIFIC_WARP_TICKETS
+    const auto locked=hxp::nowNs();
+    auto result=WarpHandoff::Skipped;
+    const auto pair=source+1;
+    const auto due=__atomic_load_n(&handoff.due,__ATOMIC_ACQUIRE);
+    const bool trace=acquire && vk && started && grid && !closing && !failed &&
+        !queueOwners && latest[0].swapchain && ((due>0 && locked-due>=-3000000 && locked-due<period) || locked-enter>=5000000);
+#endif
 #if PACIFIC_WARP_HANDOFF
     // The first acquire is the last place to grant the warp worker a
     // turn without revoking the application's exclusive queue access.
     if(acquire && vk && started && grid && !closing && !failed &&
        !queueOwners && latest[0].swapchain)
+#if PACIFIC_WARP_TICKETS
+        result=handoff.yieldIfDue(&lock);
+#else
         handoff.yieldIfDue(&lock);
+#endif
+#endif
+#if PACIFIC_WARP_TICKETS
+    const auto out=hxp::nowNs();
 #endif
     bool ok=!failed && !closing;
     if(acquire) {
@@ -360,7 +386,15 @@ bool transfer(HxSwapchainGfx *sc,uint32_t i,bool acquire,bool vk) {
         if(queueOwners)--queueOwners;
         else ok=false;
     }
+#if PACIFIC_WARP_TICKETS
+    const auto eye=hxp::nowNs();
+#endif
     pthread_mutex_unlock(&lock);
+#if PACIFIC_WARP_TICKETS
+    if(trace)LOG("XR_TICKET pair=%llu enter=%lld locked=%lld due=%lld out=%lld eye=%lld timeout=%d waited=%d",
+                 (unsigned long long)pair,(long long)enter,(long long)locked,(long long)due,
+                 (long long)out,(long long)eye,result==WarpHandoff::Timeout,result!=WarpHandoff::Skipped);
+#endif
     return ok;
 }
 } // namespace warp
