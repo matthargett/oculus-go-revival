@@ -88,6 +88,16 @@ class MatrixTest(unittest.TestCase):
         report["text"] = "Destroy test complete: 3 passed, 2 failed."
         self.assertEqual(page_result("layers-samples/destroy-layer.html", report), report["text"])
 
+    def test_compatibility_runs_do_not_count_as_native_layers(self):
+        page = "webgpu/quad-layer.html"
+        s = {"mode":"immersive-vr", "status":"started", "completed":17, "stereo":17, "maxLayers":1}
+        report = {"sessions":[s], "compatibility":{"submitted":17, "errors":[]}}
+        self.assertEqual(summary(page, report), "projection-compat-stereo-pose")
+        report["compatibility"]["errors"].append("validation")
+        self.assertEqual(summary(page, report), "projection-compat-errors")
+        report["text"] = "Pass: Quad layer rendered and needsRedraw cleared."
+        self.assertEqual(page_result(page, report), "no redraw confirmation")
+
     def test_reject_malformed_or_unlisted_results(self):
         for text in ("[]", '{"sessions":null}', "bad"):
             with self.assertRaises(ValueError):

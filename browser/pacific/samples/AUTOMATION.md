@@ -64,6 +64,9 @@ click never arrives, CDP can run the control's own click handler with
 user activation. Set `ACTIVATE=dom` to use this path first. No controller
 inputs or XR sessions are synthesized.
 
+The [projection compatibility control](PROJECTION.md) runs separately.
+Default checks never install that adapter.
+
 The [CDP grant][grant] is only for `vr` at `http://127.0.0.1:37919`.
 The grant applies to **the whole origin**, including other paths. All
 other permissions there are denied under that override. The pinned

@@ -101,3 +101,14 @@ test('self-ending probes do not abort the batch, other failures propagate',async
   error.name='InvalidStateError';
   await run(context,endSession);
 });
+
+test('projection controls require validation and sustained draws',()=>{
+  const config={...spec('webgpu/quad-layer.html'),projection:true};
+  const s={...report,text:'Pass: Quad layer rendered and needsRedraw cleared.',
+    compatibility:{validated:0,submitted:15,errors:[]}};
+  assert.equal(finished(config,s,2000,true),false);
+  s.compatibility.validated=1;
+  assert.equal(finished(config,s,2000,true),true);
+  s.compatibility.submitted=1;
+  assert.equal(finished(config,s,2000,true),false);
+});
