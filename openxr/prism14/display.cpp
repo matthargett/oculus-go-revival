@@ -234,6 +234,28 @@ bool pacificActivity(JavaVM *jvm,jobject obj) {
     return activity!=nullptr;
 }
 
+#if PACIFIC_KEY_TEST
+static jmethodID keyPoll;
+bool pacificEnableKeyTest() {
+    auto *e=env();
+    keyPoll=nullptr;
+    if(!e || !child)return false;
+    auto cls=e->GetObjectClass(child);
+    if(error(e) || !cls)return false;
+    auto enable=e->GetMethodID(cls,"enableKeyTest","()V");
+    if(!error(e) && enable) {
+        auto poll=e->GetMethodID(cls,"pollSelect","()Z");
+        if(!error(e) && poll) {
+            e->CallVoidMethod(child,enable);
+            if(!error(e))keyPoll=poll;
+        }
+    }
+    e->DeleteLocalRef(cls);
+    if(keyPoll)LOG("XR_KEY_TEST profile=right-simple pose=none");
+    return keyPoll!=nullptr;
+}
+#endif
+
 bool pacificHasFocus() {
     JNIEnv *e=env();
     if(!e || !activity) return false;
@@ -301,12 +323,24 @@ void trackerStop() {
     motion::stop();
 #endif
     JNIEnv *e=env();
+#if PACIFIC_KEY_TEST
+    keyPoll=nullptr;
+#endif
     releaseChild(e);
     if(e && activity) e->DeleteGlobalRef(activity);
     activity=nullptr; vm=nullptr;
 }
 void recenter() {}
-void readInput(HxInput *i) { *i={}; }
+void readInput(HxInput *i) {
+    *i={};
+#if PACIFIC_KEY_TEST
+    auto *e=env();
+    if(e && child && keyPoll) {
+        auto select=e->CallBooleanMethod(child,keyPoll);
+        if(!error(e))i->touch=select;
+    }
+#endif
+}
 bool readHands(HxHandShared*,bool) { return false; }
 void haptic(int,float,int64_t) {}
 void passthroughWanted() {}

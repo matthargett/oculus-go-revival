@@ -116,6 +116,14 @@ s=once(s,"""    // After the first synchronized frame the session becomes visibl
 # ordered path through SYNCHRONIZED even during startup.
 s=once(s,'    s->exitRequested = true;', """    s->exitRequested = true;
     if (s->state == XR_SESSION_STATE_READY) setState(s, XR_SESSION_STATE_SYNCHRONIZED);""")
+key_test = os.environ.get('PACIFIC_KEY_TEST')=='1'
+if key_test:
+    # Bind only the real right-select signal supplied by RuntimeSurface.
+    # Do not run the upstream phone controller pose or haptic emulation.
+    s=once(s, '    if (h < 0) return SRC_NONE;\n    if (strcmp(rest, "/output/haptic")',
+        '    if (h != 1 || !simple || strcmp(rest, "/input/select/click")) return SRC_NONE;\n    if (strcmp(rest, "/output/haptic")')
+    s=once(s, 'st->interactionProfile = handOf(p, nullptr) >= 0',
+        'st->interactionProfile = handOf(p, nullptr) == 1')
 curved_enabled = os.environ.get('PACIFIC_CURVED') == '1'
 if curved_enabled:
     if not ordered:
@@ -171,6 +179,21 @@ s=once(s,'    if (s && !s->exitRequested && !pacificSyncSurface()) {', """    co
 s=once(s,'    if (XR_SUCCEEDED(r) && pacificSubmitFailed()) return XR_ERROR_RUNTIME_FAILURE;',
        """    if (XR_SUCCEEDED(r) && pacificSubmitFailed()) return XR_ERROR_RUNTIME_FAILURE;
     if (XR_SUCCEEDED(r)) asSession(h)->sync.complete();""")
+if key_test:
+    s='bool pacificEnableKeyTest();\n'+s
+    s=once(s, '        s->profile = s->handProfile = XR_NULL_PATH;', """        s->profile = s->handProfile = XR_NULL_PATH;
+        XrPath simple = XR_NULL_PATH;
+        if (XR_SUCCEEDED(stringToPath(s->instance,"/interaction_profiles/khr/simple_controller",&simple))) {
+            for (int i=0;i<s->instance->bindingCount;++i) {
+                const auto &b=s->instance->bindings[i];
+                auto *path=pathString(s->instance,b.path);
+                if (b.profile==simple && path && !strcmp(path,"/user/hand/right/input/select/click") &&
+                    isLive(b.action,MAGIC_ACTION) && actionAttachedTo(s,static_cast<Action *>(b.action))) {
+                    if (pacificEnableKeyTest()) s->profile=simple;
+                    break;
+                }
+            }
+        }""")
 save('adapter.cpp',curved.adapter(s) if curved_enabled else s)
 s=(scene/'subrect.h').read_text()
 save('bounds.h',s[:s.index('// The Go compositor')].replace('#include <VrApi_Helpers.h>','')+'}\n')
@@ -181,6 +204,8 @@ if ordered:
 constexpr int PacificCube=3;
 
 '''
+if key_test:
+    s+='#define PACIFIC_KEY_TEST 1\n'
 save('layers.h',s)
 # A client may target Vulkan 1.0 on the Pacific 1.1 driver. The compositor
 # only needs 1.0 core commands and Android surface/swapchain extensions.

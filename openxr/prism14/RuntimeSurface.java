@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.app.Application;
 import android.os.Bundle;
 import android.view.Surface;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -13,7 +15,8 @@ import android.util.Log;
 
 /** This class is packaged with the runtime. It never needs a client class. */
 public final class RuntimeSurface implements Runnable, SurfaceHolder.Callback,
-        Application.ActivityLifecycleCallbacks {
+        Application.ActivityLifecycleCallbacks, View.OnKeyListener, View.OnFocusChangeListener,
+        View.OnTouchListener {
     private final Activity owner;
     private volatile Surface current;
     private volatile boolean closed;
@@ -22,6 +25,86 @@ public final class RuntimeSurface implements Runnable, SurfaceHolder.Callback,
     private boolean active;
     private View decor;
     private int originalUi;
+
+    // This hook is activated only by the opt-in test build. Preserve both
+    // edges of a short tap across xrSyncActions calls, without creating
+    // an input device, a controller pose or extra repeats.
+    private volatile boolean keyTest;
+    private int pending, held;
+    private boolean delivered;
+
+    public void enableKeyTest() {
+        keyTest=true;
+        owner.runOnUiThread(this);
+    }
+
+    private void armKeys() {
+        if (!keyTest || view==null || !active) return;
+        view.setFocusableInTouchMode(true);
+        view.setOnKeyListener(this);
+        view.setOnTouchListener(this);
+        view.setOnFocusChangeListener(this);
+        Log.i("PacificXR","XR_KEY_TEST armed="+view.requestFocus());
+    }
+
+    private synchronized void resetKeys() {
+        pending=held=0;
+        delivered=false;
+    }
+
+    @Override public void onFocusChange(View v, boolean focused) {
+        if (!focused) resetKeys();
+    }
+
+    @Override public synchronized boolean onKey(View v, int code, KeyEvent ev) {
+        int bit;
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_CENTER: bit=1; break;
+            case KeyEvent.KEYCODE_BUTTON_A: bit=2; break;
+            case KeyEvent.KEYCODE_ENTER: bit=4; break;
+            default: return false;
+        }
+        if (closed || !keyTest || !active || !owner.hasWindowFocus()) return false;
+        if (ev.isCanceled()) { resetKeys();return true; }
+        if (ev.getAction()==KeyEvent.ACTION_DOWN) return updateSelect(bit,true);
+        if (ev.getAction()==KeyEvent.ACTION_UP) return updateSelect(bit,false);
+        return false;
+    }
+
+    // Chrome can forward key events to the browser window before the
+    // XR activity receives them. A focused surface tap exercises the
+    // same action state without depending on keyboard focus.
+    @Override public synchronized boolean onTouch(View view, MotionEvent ev) {
+        if (closed || !keyTest || !active || !owner.hasWindowFocus()) return false;
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: return updateSelect(8,true);
+            case MotionEvent.ACTION_UP: return updateSelect(8,false);
+            case MotionEvent.ACTION_CANCEL: resetKeys();break;
+            default: break;
+        }
+        return true;
+    }
+
+    private boolean updateSelect(int bit, boolean pressed) {
+        int before=held;
+        if (pressed) held|=bit;
+        else held&=~bit;
+        if ((before==0)!=(held==0)) {
+            if (pending==16) resetKeys();
+            else ++pending;
+        }
+        return true;
+    }
+
+    public synchronized boolean pollSelect() {
+        if (closed || !keyTest || !owner.hasWindowFocus()) resetKeys();
+        if (pending>0) {
+            --pending;
+            delivered=!delivered;
+            Log.i("PacificXR","XR_KEY_TEST select="+delivered);
+        }
+        return delivered;
+    }
 
     public RuntimeSurface(Activity activity) {
         owner=activity;
@@ -49,7 +132,7 @@ public final class RuntimeSurface implements Runnable, SurfaceHolder.Callback,
             detach();
             return;
         }
-        if (view!=null) return;
+        if (view!=null) { armKeys();return; }
         try {
             owner.getApplication().registerActivityLifecycleCallbacks(this);
             registered=true;
@@ -66,6 +149,7 @@ public final class RuntimeSurface implements Runnable, SurfaceHolder.Callback,
             active=true;
             owner.addContentView(view,new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+            armKeys();
         } catch (RuntimeException ex) {
             Log.e("PacificXR","Cannot attach activity child surface",ex);
             closed=true;
@@ -100,10 +184,10 @@ public final class RuntimeSurface implements Runnable, SurfaceHolder.Callback,
     @Override public void surfaceChanged(SurfaceHolder h,int format,int w,int height) { update(); }
     @Override public void surfaceDestroyed(SurfaceHolder h) { current=null; }
     @Override public void onActivityPaused(Activity a) {
-        if (a==owner) { active=false; current=null; }
+        if (a==owner) { active=false; current=null; resetKeys(); }
     }
     @Override public void onActivityResumed(Activity a) {
-        if (a==owner) { active=true; update(); }
+        if (a==owner) { active=true; update(); armKeys(); }
     }
     @Override public void onActivityDestroyed(Activity a) {
         if (a==owner) { closed=true; detach(); }
