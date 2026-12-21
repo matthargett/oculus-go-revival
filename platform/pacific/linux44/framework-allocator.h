@@ -67,19 +67,50 @@ static void vendor_root(void) {
 #include <linux/magic.h>
 #include <sys/resource.h>
 #include <sys/vfs.h>
-// SDM sets this timer for the primary display on every frame. Keep /sys
-// read-only in the parent and isolate the exception to the composer child.
-static void composer_idle_time(void) {
-    const char *path="/sys/devices/virtual/graphics/fb0/idle_time";
+static int composer_sysfs_node(const char *path) {
     struct stat st;
     struct statfs fs;
-    if(lstat(path,&st) || !S_ISREG(st.st_mode) || st.st_uid!=0 ||
-       statfs(path,&fs) || fs.f_type!=SYSFS_MAGIC) return;
-    check(!unshare(CLONE_NEWNS));
-    check(!mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL));
+    return !lstat(path,&st) && S_ISREG(st.st_mode) && st.st_uid==0 &&
+           !statfs(path,&fs) && fs.f_type==SYSFS_MAGIC;
+}
+static void composer_bind_control(const char *path) {
     check(!mount(path,path,NULL,MS_BIND,NULL));
     check(!mount(NULL,path,NULL,MS_BIND|MS_REMOUNT|MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL));
     check(!chown(path,0,1003) && !chmod(path,0664));
+}
+#if TEST_COMPOSER_DFPS
+// dynamic_fps can read as EOF until power-on. Check the same panel limits
+// used by mdss_mdp_dfps_update_params, excluding the experimental 90 Hz DT.
+static int composer_panel_range(void) {
+    const char *path="/sys/devices/virtual/graphics/fb0/msm_fb_panel_info";
+    if (!composer_sysfs_node(path)) return 0;
+    int fd=open(path,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    if (fd<0) return 0;
+    char buf[4096];
+    ssize_t n=read(fd,buf,sizeof(buf)-1);
+    close(fd);
+    if (n<=0) return 0;
+    buf[n]=0;
+    return strstr(buf,"\ndyn_fps_en=1\nmin_fps=60\nmax_fps=72\n")!=NULL;
+}
+#endif
+// SDM sets idle_time on every frame. Keep /sys read-only in the parent and
+// grant writable bind mounts exclusively to the composer child.
+static void composer_controls(void) {
+    const char *idle="/sys/devices/virtual/graphics/fb0/idle_time";
+    if (!composer_sysfs_node(idle)) return;
+    check(!unshare(CLONE_NEWNS));
+    check(!mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL));
+    composer_bind_control(idle);
+#if TEST_COMPOSER_DFPS
+    const char *fps="/sys/devices/virtual/graphics/fb0/dynamic_fps";
+    if (composer_sysfs_node(fps) && composer_panel_range()) {
+        composer_bind_control(fps);
+        logmsg("composer dynamic_fps enabled range=60-72\n");
+    } else {
+        logmsg("composer dynamic_fps denied: node or panel range\n");
+    }
+#endif
 }
 #endif
 static void start_hal(const char *bin,int uid) {
@@ -106,7 +137,7 @@ static void start_hal(const char *bin,int uid) {
         }
 #endif
         if(!strcmp(bin,"/vendor/bin/hw/android.hardware.graphics.composer@2.1-service"))
-            composer_idle_time();
+            composer_controls();
 #endif
         int n=uid!=1000?0:(vendor_manager?2:(compositor?3:1));
         if (!strcmp(bin,"/vendor/bin/hw/android.hardware.health@2.0-service.marlin")) n=0;
