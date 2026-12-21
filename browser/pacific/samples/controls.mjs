@@ -80,6 +80,7 @@ export function snapshot(config) {
               document.body?.innerText || '').slice(-320);
   const nativeMedia=typeof window.XRMediaBinding?.prototype?.createEquirectLayer==='function';
   const sample={...report,text,visible:document.visibilityState==='visible',mediaBinding:nativeMedia};
+  if(config.projection)sample.compatibility=window.__pacificProjection;
   if(config.bench){
     sample.spacewarp=document.querySelector('#spacewarp-status')?.textContent.slice(-180);
     sample.frameRate=window.__xrSession?.frameRate;
@@ -106,6 +107,8 @@ export function finished(config,s,elapsed,clicked) {
   if(!x)return elapsed>=2500;
   if(config.bench)return /Benchmark result|Benchmark failed|Benchmark cancelled/.test(s.text)||elapsed>=210000;
   if(config.destroy)return /Destroy test complete|does not implement destroy/.test(s.text)||elapsed>=14000;
+  if(config.projection)return s.compatibility?.errors?.length>0||/Error:/.test(s.text)||
+      (s.compatibility?.submitted>=15&&s.compatibility.validated>=1&&/needsRedraw cleared/.test(s.text))||elapsed>=15000;
   if(config.redraw)return /needsRedraw cleared|Error:/.test(s.text)||elapsed>=10000;
   if(config.probe)return /30-stereo-submissions/.test(s.text)||elapsed>=10000;
   if(config.media)return x.completed>=15||elapsed>=10000;

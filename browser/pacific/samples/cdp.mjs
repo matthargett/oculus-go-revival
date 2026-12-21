@@ -8,10 +8,18 @@ import {configurePage,endSession,finished,inspect,sampleRoot,snapshot,spec} from
 const adb=(...args)=>execFileSync('adb',['-s','PACIFICRAM',...args],{encoding:'utf8',timeout:4500}).trim();
 const out=(...r)=>console.log(new Date().toISOString().slice(11,23),...r);
 const allowed=new Set(fs.readFileSync(new URL('./pages.txt',import.meta.url),'utf8').trim().split('\n').concat('probe.html'));
-const observer=fs.readFileSync(new URL('./observe.js',import.meta.url),'utf8');
+let observer=fs.readFileSync(new URL('./observe.js',import.meta.url),'utf8');
 const input=process.argv.slice(2);
 if(!input.length || input.some(x=>!allowed.has(x)))throw Error('Supply one or more paths from pages.txt or probe.html');
 const plan=input.map(page=>spec(page,process.env.VARIANT||'default'));
+const projection=process.env.COMPAT==='projection';
+if(process.env.COMPAT&&!projection)throw Error('Unknown compatibility experiment');
+if(projection){
+  if(plan.some(config=>!config.redraw))throw Error('Only the four WebGPU geometric pages are supported');
+  for(const config of plan)config.projection=true;
+  observer+='\n'+fs.readFileSync(new URL('./compose.js',import.meta.url),'utf8');
+  out('compatibility experiment','one projection, no native geometric layers');
+}
 if(typeof WebSocket!=='function')throw Error('Use Node.js 22.4 or newer');
 if(adb('shell','uname -r')!=='4.4.302-pacific')throw Error('No Pacific RAM lab');
 const uptime=Number(adb('shell','cat /proc/uptime').split(' ')[0]);
@@ -180,7 +188,8 @@ async function run(config){
     }
     if(finished(config,sample,elapsed,activated!=='none'))break;
   }
-  sample.variant=sample.variant||variant;
+  sample.variant=projection?'projection-compat-'+variant:sample.variant||variant;
+  if(projection&&!sample.compatibility)throw Error('Compatibility adapter not loaded');
   if(config.bench&&!/Benchmark result|Benchmark failed|Benchmark cancelled/.test(sample.text) &&
      sample.sessions?.some(s=>s.mode==='immersive-vr' && s.status==='started'))sample.cutoff=true;
   sample.activation=activated;
