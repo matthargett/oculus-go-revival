@@ -10,8 +10,23 @@ d=$(mktemp -d "$PWD/.layers.XXXXXX")
 trap 'rm -rf "$d"' EXIT
 mkdir -p "$d/lib/arm64-v8a" "$d/classes"
 python3 -B shaders.py "$d" >"$d/shaders.h"
+extra=()
+apk=monado.apk
+case ${PACIFIC_MONADO_PROFILE:-0} in
+    0) ;;
+    1)
+        : "${REPO:?}" "${PACIFIC_MESH:?Private v6 calibration required}"
+        apk=profile.apk
+        mkdir -p "$d/xrt"
+        # Standalone equivalent of the Monado Android CMake header for these public types.
+        printf '#pragma once\n#define XRT_FEATURE_AHARDWARE_BUFFER\n' >"$d/xrt/xrt_config_android.h"
+        python3 -B "$REPO/openxr/prism14/lens.py" "$PACIFIC_MESH" "$d/lens.h"
+        extra=(-DPACIFIC_MONADO_PROFILE -I"$MONADO/src/xrt/include" -I"$REPO/openxr/prism14" profile/check.cpp)
+        ;;
+    *) echo 'PACIFIC_MONADO_PROFILE must be 0 or 1' >&2; exit 2 ;;
+esac
 "$bin/aarch64-linux-android34-clang++" -std=c++17 -O2 -Wall -Werror -fvisibility=hidden \
-    -fno-exceptions -fno-rtti -static-libstdc++ -shared -fPIC -I"$d" layers.cpp \
+    -fno-exceptions -fno-rtti -static-libstdc++ -shared -fPIC -I"$d" layers.cpp ${extra[@]+"${extra[@]}"} \
     -landroid -lvulkan -llog -Wl,--no-undefined,-s,-soname,liblayers.so \
     -o "$d/lib/arm64-v8a/liblayers.so"
 "$JAVA_HOME/bin/javac" --release 8 -cp "$ANDROID_JAR" -d "$d/classes" Probe.java
@@ -26,5 +41,5 @@ if [[ ! -f layers.keystore ]]; then
         -dname "CN=Local diagnostic"
 fi
 "$BUILD_TOOLS/apksigner" sign --ks layers.keystore --ks-pass pass:android \
-    --out monado.apk "$d/aligned.apk"
-"$BUILD_TOOLS/apksigner" verify monado.apk
+    --out "$apk" "$d/aligned.apk"
+"$BUILD_TOOLS/apksigner" verify "$apk"
