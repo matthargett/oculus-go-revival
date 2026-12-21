@@ -25,6 +25,38 @@ the media change and push the combined sound32.sqfs first.
   start. The app profile opts its private /data mount into the six small
   Android directory attributes.
 
+### App zygote and WebView process groups
+
+An ordinary application can launch while the first isolated Chromium
+renderer crashes system_server. The regular zygote creates process groups
+as root. For app zygote and WebView children, [Android 14 instead asks
+system_server to do it][process]. In a temporary Go guest, the recovery
+hierarchy was writable but its root was owned by root:root with mode
+0755. Creating `/sys/fs/cgroup/uid_90000` failed with EACCES. The
+ActivityManager process-start handler raised an assertion and the system
+service manager died.
+
+Only in the activities profile, check the cgroup2 filesystem and set the
+root to Android system:system 0775 before zygote starts, matching the
+[LineageOS 21 hierarchy][policy]. [libprocessgroup][library] uses this
+owner and mode for new UID and PID groups. Give system:system write access
+to the root `cgroup.procs` as well. The [4.4 migration check][kernel]
+requires write access at the common ancestor. This bind shares the
+temporary recovery hierarchy. The ownership changes last until the RAM
+boot ends. Keep the services-only profile's read-only bind.
+
+Run `python3 -B test_activity_cgroups.py` with a host C compiler. It
+exercises both branches with fake syscalls, including a wrong filesystem,
+unexpected ownership and a failure at each operation. In the guest check
+the directory before launching an isolated renderer. Verify the renderer
+starts, the same system_server survives and the page returns a report.
+Do not disable renderer isolation to make the browser start.
+
+[process]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android-14.0.0_r25/services/core/java/com/android/server/am/ProcessList.java#L2428-L2449
+[policy]: https://github.com/LineageOS/android_system_core/blob/lineage-21.0/libprocessgroup/profiles/cgroups.json#L33-L43
+[library]: https://github.com/LineageOS/android_system_core/blob/lineage-21.0/libprocessgroup/processgroup.cpp#L646-L688
+[kernel]: https://github.com/LineageOS/android_kernel_google_marlin/blob/lineage-21/kernel/cgroup.c#L2851-L2894
+
 ## Check a run
 
 The hard deadline can be set up to 300 seconds for this profile. Android
