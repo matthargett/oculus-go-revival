@@ -372,7 +372,22 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
     // wsi::images includes VK_IMAGE_USAGE_TRANSFER_SRC_BIT for all
     // Vulkan eyes. Let clients request that use for explicit readback.
     XrSwapchainUsageFlags usage=XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT|XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
-    if(s->vulkan)usage|=XR_SWAPCHAIN_USAGE_TRANSFER_SRC_BIT;
+    if(s->vulkan)usage|=XR_SWAPCHAIN_USAGE_TRANSFER_SRC_BIT|XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
+    else if(ci->usageFlags & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT) {
+        // glTexStorage2D creates immutable storage. A compatible view can
+        // reinterpret its format only with texture-view support.
+        GLint n=0;
+        glGetIntegerv(GL_NUM_EXTENSIONS,&n);
+        for(GLint i=0;i<n;++i) {
+            const auto *name=reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS,i));
+            if(!name)continue;
+            if((!strcmp(name,"GL_OES_texture_view") && eglGetProcAddress("glTextureViewOES")) ||
+               (!strcmp(name,"GL_EXT_texture_view") && eglGetProcAddress("glTextureViewEXT"))) {
+                usage|=XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT;
+                break;
+            }
+        }
+    }
     if(ci->arraySize!=1 || ci->faceCount!=1 || ci->sampleCount!=1 || ci->mipCount!=1 ||
        ci->createFlags || ci->width>2560 || ci->height>2560 ||
        (ci->usageFlags & ~usage))
