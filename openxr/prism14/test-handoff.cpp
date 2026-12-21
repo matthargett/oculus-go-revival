@@ -21,7 +21,11 @@ static int calls;
 static bool timeout;
 static int simulate(pthread_cond_t *c,pthread_mutex_t *m,clockid_t clock,const timespec *ts) {
     assert(m==&mutex && c==&h.posted && clock==CLOCK_MONOTONIC);
+#if PACIFIC_WARP_GRACE
+    assert(ts->tv_sec==1 && ts->tv_nsec==3900000);
+#else
     assert(ts->tv_sec==1 && ts->tv_nsec==1900000);
+#endif
     if(timeout)return ETIMEDOUT;
     hxp::now+=100000;
     if(++calls==1)return 0;  // spurious wake must preserve absolute timeout
@@ -32,11 +36,25 @@ static int simulate(pthread_cond_t *c,pthread_mutex_t *m,clockid_t clock,const t
 
 int main(){
     assert(!WarpHandoff::until(5,0));
+#if PACIFIC_WARP_EARLY
+    assert(!WarpHandoff::until(1,2500002));
+    assert(WarpHandoff::until(2,2500002)==4000002);
+    assert(WarpHandoff::until(1,2)==4000001);
+#else
     assert(!WarpHandoff::until(1,2));
+#endif
+#if PACIFIC_WARP_GRACE
+    assert(WarpHandoff::until(2,2)==4000002);
+    assert(WarpHandoff::until(1000002,2)==5000002);
+    assert(WarpHandoff::until(2750002,2)==5000002);
+    assert(WarpHandoff::until(5000001,2)==5000002);
+    assert(!WarpHandoff::until(5000002,2));
+#else
     assert(WarpHandoff::until(2,2)==2000002);
     assert(WarpHandoff::until(750002,2)==2750002);
     assert(WarpHandoff::until(2750001,2)==2750002);
     assert(!WarpHandoff::until(2750002,2));
+#endif
     hxp::now=999900000;
     assert(h.yieldIfDue(&mutex)==WarpHandoff::Skipped);
     h.arm(999300000);
