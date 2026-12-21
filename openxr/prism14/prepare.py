@@ -275,3 +275,14 @@ if os.environ.get('PACIFIC_STARTUP_TRACE')=='1':
         LOG("XR_START '''+name+''' result=%d",(int)code);
     return code;'''+src[end:]
         save(filename,src)
+if os.environ.get('PACIFIC_LAYER_TRACE')=='1':
+    s=once(p.read_text(), '    PacificSessionSync sync;', '''    PacificSessionSync sync;
+    PacificLayerTrace layerTrace;''')
+    save(p,'#include "layer-trace.h"\n'+s)
+    s=once(Path('adapter.cpp').read_text(),
+        '    if (XR_SUCCEEDED(r)) asSession(h)->sync.complete();',
+        '''    if (XR_SUCCEEDED(r)) {
+        asSession(h)->sync.complete();
+        asSession(h)->layerTrace.submitted(info);
+    }''')
+    save('adapter.cpp',s)
