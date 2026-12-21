@@ -109,7 +109,8 @@ holds `trace1` through `trace8`, `trace-log` and the PMU output
 before the guest reboots. The trace and its saved copies consume RAM.
 
 For an optional paired trial, see the [SurfaceFlinger scheduling
-comparison](PROFILE-SF-FIFO.md). Only trace 2 requests FIFO 2.
+comparison](PROFILE-SF-FIFO.md). Choose between measuring the effect of
+FIFO 2 or comparing CPU placement while holding FIFO 2 constant.
 
 The private trial on a Go used these binaries and a prototype observer.
 Runs 172 and 173 used the default selector set. Run 174 held 25 of 26

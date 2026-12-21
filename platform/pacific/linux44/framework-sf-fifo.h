@@ -84,20 +84,35 @@ static int sf_matches(int policy,int priority) {
     return getpriority(PRIO_PROCESS,sf_trial.pid)==sf_trial.nice && !errno;
 }
 
+#if TEST_PROFILE_SF_SPLIT
+#include "framework-sf-split.h"
+#endif
+
 // Restore before any trace output or error check. If an independent caller
 // changed the policy, never overwrite its choice.
 static void sf_restore(void) {
-    if(!sf_trial.active || !sf_policy(SF_FIFO_POLICY,SF_FIFO_PRIO))return;
-    struct sched_param normal={0};
-    if(!sched_setscheduler(sf_trial.pid,sf_trial.policy,&normal))sf_trial.active=0;
+    if(sf_trial.active && sf_policy(SF_FIFO_POLICY,SF_FIFO_PRIO)) {
+        struct sched_param normal={0};
+        if(!sched_setscheduler(sf_trial.pid,sf_trial.policy,&normal))sf_trial.active=0;
+    }
+#if TEST_PROFILE_SF_SPLIT
+    split_restore();
+#endif
 }
 
 static int sf_enter(int index) {
     if(index!=1 && index!=2)return 1;
     if(!sf_budget() || !sf_matches(sf_trial.policy,0))return 0;
+#if TEST_PROFILE_SF_SPLIT
+    if(!split_enter(index) || !sf_matches(sf_trial.policy,0) || !sf_budget()) {
+        sf_restore();
+        return 0;
+    }
+#else
     if(index==1)return 1;
+#endif
     struct sched_param rt={.sched_priority=SF_FIFO_PRIO};
-    if(sched_setscheduler(sf_trial.pid,SF_FIFO_POLICY,&rt))return 0;
+    if(sched_setscheduler(sf_trial.pid,SF_FIFO_POLICY,&rt)){sf_restore();return 0;}
     sf_trial.active=1;
     if(sf_matches(SF_FIFO_POLICY,SF_FIFO_PRIO))return 1;
     sf_restore();
@@ -106,11 +121,19 @@ static int sf_enter(int index) {
 
 static int sf_leave(int index) {
     if(index!=1 && index!=2)return 1;
-    if(index==2)sf_restore();
+    int fifo=index==2;
+#if TEST_PROFILE_SF_SPLIT
+    fifo=1;
+    int matched=split_mask(0)==SF_CPUS && split_mask(1)==(index==1?ALL_CPUS:WARP_CPUS);
+#endif
+    if(fifo)sf_restore();
     int restored=!sf_trial.active && sf_matches(sf_trial.policy,0);
+#if TEST_PROFILE_SF_SPLIT
+    if(!split_leave(index,matched))restored=0;
+#endif
     int ok=restored && sf_budget();
     dprintf(2,"sf_fifo trace=%d fifo=%d policy=%d nice=%d restored=%d ok=%d\n",
-            index,index==2,sf_trial.policy,sf_trial.nice,restored,ok);
+            index,fifo,sf_trial.policy,sf_trial.nice,restored,ok);
     if(index==2 && restored){close(sf_trial.dir);sf_trial.dir=-1;}
     return ok;
 }

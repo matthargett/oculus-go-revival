@@ -35,13 +35,24 @@ class Profile(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'activities display lab'):
             guest(Path('unused'), profile_sf_fifo=True, activities=False)
 
+    def test_split_requires_fifo(self):
+        with self.assertRaisesRegex(ValueError, '--profile-sf-split requires --profile-sf-fifo'):
+            guest(Path('unused'), profile_sf_split=True)
+        with self.assertRaisesRegex(ValueError, '--profile-sf-fifo requires --profile-display'):
+            guest(None, profile_sf_split=True, profile_sf_fifo=True)
+
     def test_fifo_policy(self):
         with tempfile.TemporaryDirectory() as folder:
             exe = Path(folder)/'fifo'
             source = Path(__file__).with_name('test_sf_fifo.c')
-            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
-                            source, '-o', exe], check=True)
-            subprocess.run([exe], check=True, capture_output=True)
+            for split in (0, 1):
+                with self.subTest(split=split):
+                    subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
+                                    f'-DTEST_PROFILE_SF_SPLIT={split}', source, '-o', exe], check=True)
+                    result = subprocess.run([exe], check=True, capture_output=True, text=True)
+                    self.assertEqual('sf_split trace=' in result.stderr, bool(split))
+                    self.assertNotIn('PrismWarp', result.stderr)
+                    self.assertNotIn('org.gorevival', result.stderr)
 
     def test_pins(self):
         self.assertEqual(DISPLAY_PROFILES, {
@@ -65,6 +76,7 @@ class Profile(unittest.TestCase):
             helper.write_bytes(payload)
             checked = guest(helper)
             self.assertEqual(guest(helper, profile_sf_fifo=True), checked)
+            self.assertEqual(guest(helper, profile_sf_fifo=True, profile_sf_split=True), checked)
             helper.write_bytes(b'a'*len(payload))
             self.assertEqual(checked, payload)
             with self.assertRaisesRegex(ValueError, 'digest'):
