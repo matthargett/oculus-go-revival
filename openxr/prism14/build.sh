@@ -46,6 +46,13 @@ case ${PACIFIC_WARP_SPLIT:-0} in
        esac ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_SPLIT_SPACING:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_WARP_SPLIT:-0} = 1 && ${PACIFIC_PUBLISH_GUARD:-0} = 1 &&
+          ${PACIFIC_SPLIT_US:-0} = 9500 ]] || exit 2
+       files+=(-DPACIFIC_SPLIT_SPACING=1) ;;
+    *) exit 2 ;;
+esac
 case ${PACIFIC_WARP_SLACK:-0} in
     0) ;;
     1) [[ ${PACIFIC_WARP_PACKET:-0} = 1 && ${PACIFIC_WARP_HANDOFF:-0} = 1 &&

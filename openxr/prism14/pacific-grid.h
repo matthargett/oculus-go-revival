@@ -70,6 +70,19 @@ inline int64_t next(int64_t now,int64_t last,int64_t step,int64_t phase) {
 // A slow present can delay publication far beyond the preceding
 // xrWaitFrame. Skip one producer slot if it would queue full scenes
 // back-to-back. The warp worker stays on its original scan grid.
+#if PACIFIC_SPLIT_SPACING
+// Timestamp at entry to the optional yield *after* the scene submit.
+// A successful warp is required. Reuse of an old timestamp is excluded
+// by the last xrWaitFrame check, including after a skipped handoff.
+inline int64_t lastScene;
+inline void markScene(int64_t stamp) {
+    __atomic_store_n(&lastScene,stamp,__ATOMIC_RELEASE);
+}
+inline bool tailOnly(int64_t last,int64_t first,int64_t publish,int64_t slot) {
+    return last>0 && first>=last && first<publish && slot-publish>=4000000 &&
+           slot-first>=21000000 && slot-first<=app;
+}
+#endif
 inline int64_t lastPublication;
 inline void publish(int64_t stamp) {
     __atomic_store_n(&lastPublication,stamp,__ATOMIC_RELEASE);
@@ -82,6 +95,17 @@ inline int64_t producer(int64_t now,int64_t last) {
     constexpr int64_t spacing=10000000;
     if(last && previous>=last && previous<=now &&
        now-previous<spacing && slot-previous<spacing) {
+#if PACIFIC_SPLIT_SPACING
+        const auto first=__atomic_load_n(&lastScene,__ATOMIC_ACQUIRE);
+        if(tailOnly(last,first,previous,slot)) {
+#ifdef __ANDROID__
+            __android_log_print(ANDROID_LOG_INFO,"PacificXR",
+                "XR_SPACING last=%lld first=%lld publish=%lld now=%lld slot=%lld",
+                (long long)last,(long long)first,(long long)previous,(long long)now,(long long)slot);
+#endif
+            return slot;
+        }
+#endif
 #ifdef __ANDROID__
         __android_log_print(ANDROID_LOG_INFO,"PacificXR",
             "XR_GUARD publish=%lld now=%lld slot=%lld next=%lld",
