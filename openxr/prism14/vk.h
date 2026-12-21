@@ -37,6 +37,7 @@ constexpr int EyeBuffers=2;
 constexpr int EyeBuffers=3;
 #endif
 struct HxSwapchainGfx {
+    uint32_t imageCount;
     int width,height;
     GLuint textures[EyeBuffers];
 #if PACIFIC_GL_SRGB
