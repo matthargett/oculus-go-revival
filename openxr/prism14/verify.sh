@@ -21,6 +21,8 @@ import hashlib,os,pathlib,re,subprocess,tempfile,zipfile
 Path=pathlib.Path
 scene=Path(os.environ['REPO'])/'openxr/scene'
 base=Path('clients')
+interleave=os.getenv('PACIFIC_VK_INTERLEAVE','0')
+assert interleave in ('0','control','yield','profile','profile-base','profile-control')
 for file in ['quality.h','prism.h','vulkan.cpp','gles.cpp','shaders.py','bounce.glsl','scene.glsl','resolve.glsl',
              'dawn/start.h','dawn/stereo.h','dawn/renderer.cpp','dawn/prism.wgsl']:
     assert (scene/file).read_bytes()==(base/Path(file).name).read_bytes(), file
@@ -63,8 +65,9 @@ for target in ['runtime','gles','vulkan','dawn']:
             assert (b'XR_MOTION' in so.read_bytes())==imu
             assert (b'XR_PERF n=' in so.read_bytes())==(os.getenv('XR_PERF')=='1')
         else:
+            timed=os.getenv('XR_GPU')=='1' or (target=='vulkan' and interleave.startswith('profile'))
             for marker in (b'XR_TIMER ', b'XR_DRAW n='):
-                assert (marker in so.read_bytes())==(os.getenv('XR_GPU')=='1')
+                assert (marker in so.read_bytes())==timed
         info=subprocess.check_output([readelf,'-h','-d','--dyn-syms',so],text=True)
         assert 'AArch64' in info and ('xrNegotiateLoaderRuntimeInterface' if target=='runtime' else 'ANativeActivity_onCreate') in info
         deps=set(re.findall(r'Shared library: \[(.*)\]',info))
@@ -88,6 +91,12 @@ for target in ['runtime','gles','vulkan','dawn']:
             spare=os.getenv('PACIFIC_VK_SPARE_REPLAY')=='1'
             check=os.getenv('PACIFIC_VK_STEREO_TEST','0')
             comparison=os.getenv('PACIFIC_VK_RESOLVE_COMPARE','0')
+            split_submit=interleave not in ('0','profile-base')
+            assert interleave=='0' or (spare and check=='1' and comparison=='0' and os.getenv('XR_GPU')!='1')
+            assert (b'XR_SPLIT mode=' in so.read_bytes())==split_submit
+            assert (b'xrYieldWarpPACIFIC' in so.read_bytes())==(interleave in ('yield','profile'))
+            if split_submit:
+                assert ('XR_SPLIT mode='+interleave+' ').encode() in so.read_bytes()
             assert comparison in ('0','1')
             assert (b'XR_RESOLVE_DIFF done' in so.read_bytes())==(comparison=='1')
             assert comparison=='0' or (check=='1' and resolve=='both')
