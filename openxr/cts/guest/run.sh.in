@@ -15,7 +15,7 @@ trap '$t rm -f "$report"' EXIT
 $t chmod 0622 "$report"
 cases='@CASES@'
 plugin='@PLUGIN@'
-case $plugin in OpenGLES|Vulkan2) ;; *) exit 2 ;; esac
+case $plugin in OpenGLES|Vulkan|Vulkan2) ;; *) exit 2 ;; esac
 cmd activity force-stop --user 0 "$pkg" || :
 $t timeout -s KILL 15 cmd activity start -W --user 0 -n "$pkg/android.app.NativeActivity" \
     --esa args "$cases,--reporter,ctsxml::out=$report" --es graphicsPlugin "$plugin" --ez skipXml true || :

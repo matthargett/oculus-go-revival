@@ -6,7 +6,7 @@ Use a private, offline, storage-isolated activity guest with the diagnostic runt
 
 1. Verify the Android ARM64-capable [Khronos 1.1.65.0 APK](https://github.com/KhronosGroup/OpenXR-CTS/releases/tag/openxr-cts-1.1.65.0) against SHA-256 `0f2f10c2d92114f6fb82eebd1a9e1e9eab6f94ab77d6bcff550a40767e5aa8f6` and the upstream signature. Install it unchanged as `org.khronos.openxr.cts` in the guest for user 0.
 2. From `openxr/cts`, generate a script for a single group and plugin with the commands below. Stage it through the same launch directory as the activity tests. Keep the command output, including its XML delimiters, in a private timeline file.
-3. Check the matching capture. Repeat for `extra`, `session` or `spaces`. Use the same plugin in both commands.
+3. Check the matching capture. Repeat for `extra`, `session` or `spaces`. Use the same plugin in both commands. Choose `Vulkan2`, `Vulkan` (legacy) or `OpenGLES`.
 
 ```sh
 python3 -B report.py --guest-script --group guest/core.txt --plugin Vulkan2 > "$PRIVATE/run"
