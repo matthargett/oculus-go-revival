@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Usage and boundaries in AUTOMATION.md. Disposable RAM sessions only.
+import fs from 'node:fs';
+import {setTimeout as wait} from 'node:timers/promises';
+import {execFileSync} from 'node:child_process';
+import {configurePage,endSession,finished,inspect,sampleRoot,snapshot,spec} from './controls.mjs';
+
+const adb=(...args)=>execFileSync('adb',['-s','PACIFICRAM',...args],{encoding:'utf8',timeout:4500}).trim();
+const out=(...r)=>console.log(new Date().toISOString().slice(11,23),...r);
+const allowed=new Set(fs.readFileSync(new URL('./pages.txt',import.meta.url),'utf8').trim().split('\n').concat('probe.html'));
+const observer=fs.readFileSync(new URL('./observe.js',import.meta.url),'utf8');
+const input=process.argv.slice(2);
+if(!input.length || input.some(x=>!allowed.has(x)))throw Error('Supply one or more paths from pages.txt or probe.html');
+const plan=input.map(page=>spec(page,process.env.VARIANT||'default'));
+if(typeof WebSocket!=='function')throw Error('Use Node.js 22.4 or newer');
+if(adb('shell','uname -r')!=='4.4.302-pacific')throw Error('No Pacific RAM lab');
+const uptime=Number(adb('shell','cat /proc/uptime').split(' ')[0]);
+if(!Number.isFinite(uptime) || uptime<=0 || uptime>=298)throw Error('Outside RAM run window');
+const deadline=performance.now()+(298-uptime)*1000;
+const port=adb('forward','tcp:0','localabstract:chrome_devtools_remote');
+let ws,seq=0,root,pg,granted=false,polyfill=false,crashed=false;
+const pending=new Map();
+function call(method,params={},limit=4800) {
+  const id=++seq;
+  return new Promise((resolve,reject)=>{
+    const t=setTimeout(()=>{pending.delete(id);reject(Error('timeout '+method))},limit);
+    pending.set(id,msg=>{
+      clearTimeout(t);pending.delete(id);
+      if(msg.error)reject(Error(method+': '+msg.error.message));
+      else resolve(msg.result);
+    });
+    ws.send(JSON.stringify({id,method,params}));
+  });
+}
+function budget(){
+  if(crashed)throw Error('Tab crashed');
+  if(performance.now()>=deadline)throw Error('RAM deadline');
+}
+async function evaluate(expression,userGesture=false){
+  const response=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture});
+  if(response.exceptionDetails)throw Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
+  return response.result.value;
+}
+async function checkSite(href){
+  const url=await evaluate('location.href');
+  const u=new URL(url);
+  if(sampleRoot({url,type:'page'},allowed)?.href!==root.href ||
+     (href&&u.origin+u.pathname!==href))throw Error('Unexpected sample URL');
+}
+async function connect(){
+  let tab,lastError;
+  for(let i=0;i<60&&!tab;i++){
+    budget();
+    let list;
+    try{
+      list=await (await fetch('http://127.0.0.1:'+port+'/json/list',
+        {signal:AbortSignal.timeout(1400),redirect:'error'})).json();
+    }catch(e){lastError=e.message;}
+    const matches=Array.isArray(list)?list.filter(x=>sampleRoot(x,allowed)):[];
+    if(matches.length>1)throw Error('More than one matching sample tab');
+    tab=matches[0];
+    if(!tab)await wait(500);
+  }
+  if(!tab)throw Error('No sample tab in DevTools '+(lastError||''));
+  root=sampleRoot(tab,allowed);
+  const w=new URL(tab.webSocketDebuggerUrl);
+  if(w.protocol!=='ws:'||!['localhost','127.0.0.1'].includes(w.hostname)||
+     !w.pathname.startsWith('/devtools/page/'))throw Error('Invalid endpoint');
+  ws=new WebSocket('ws://127.0.0.1:'+port+w.pathname);
+  ws.onmessage=({data})=>{
+    const m=JSON.parse(data);
+    if(pending.has(m.id)){pending.get(m.id)(m);return;}
+    if(m.method==='Runtime.consoleAPICalled'){
+      const args=m.params.args.map(a=>a.value||a.description||'').join(' ');
+      if(/Injected Layers Polyfill/.test(args))polyfill=true;
+      if(/Injected Layers Polyfill/.test(args)||/error|warning/.test(m.params.type)||
+         /XRWEB (session|draw|fatal|xr:packed)/.test(args))out('console',args.slice(0,240));
+    }
+    if(m.method==='Runtime.exceptionThrown')out('exception',m.params.exceptionDetails.exception?.description?.slice(0,220));
+    if(m.method==='Inspector.targetCrashed'){crashed=true;out('crash');}
+  };
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('DevTools connection timeout')),5000);
+    ws.onopen=()=>{clearTimeout(timer);resolve();};
+    ws.onerror=()=>{clearTimeout(timer);reject(Error('Cannot attach'));};
+  });
+  await call('Page.enable');await call('Runtime.enable');
+  await checkSite();
+  // Guard the instrumentation in case of a navigation away from this tab.
+  await call('Page.addScriptToEvaluateOnNewDocument',{
+    source:'if(location.origin==='+JSON.stringify(root.origin)+'&&location.pathname.startsWith('+
+      JSON.stringify(root.pathname)+')){'+observer+'\n}'});
+  // A timeout may mean the grant took effect but we never received the reply.
+  granted=true;
+  await call('Browser.grantPermissions',{permissions:['vr'],origin:root.origin});
+  out('vr granted for loopback');
+}
+async function ensureVisible(){
+  if(await evaluate('document.visibilityState==="visible"'))return;
+  await call('Page.bringToFront');await wait(150);
+  if(await evaluate('document.visibilityState==="visible"'))return;
+  adb('shell','touch /data/local/tmp/apptest/return-web');
+  for(let i=0;i<12;i++){
+    await wait(170);
+    if(await evaluate('document.visibilityState==="visible"'))return;
+    if(i===4)await call('Page.bringToFront');
+  }
+  throw Error('Tab still hidden after Android focus recovery');
+}
+function serialized(fn,...args){
+  return '('+fn.toString()+')('+args.map(arg=>JSON.stringify(arg)).join(',')+')';
+}
+async function run(config){
+  const {page,variant}=config;
+  budget();pg=page;
+  out('start',page);
+  await checkSite();
+  await ensureVisible();
+  const url=new URL(page,root).href;
+  // A fresh document lets the observer see inline sessions and early JS errors.
+  polyfill=false;
+  const r=await call('Page.navigate',{url});
+  if(r.errorText)throw Error(r.errorText);
+  await wait(340);
+  let state,activated='none',configured=['default','tracking'].includes(variant);
+  const info=serialized(inspect,config,url);
+  for(let i=0;i<65;i++){
+    budget();
+    try{
+      state=await evaluate(info);
+      if(state?.hidden){await checkSite(url);await ensureVisible();continue;}
+      if(state&&!configured){
+        configured=await evaluate(serialized(configurePage,config));
+        await wait(200);continue;
+      }
+      if(state?.ready||config.passive&&state)break;
+      if(i>=12 && /Multiview Unsupported|DEMUXER_ERROR|NO_SUPPORTED_STREAMS|Cannot play this video/i.test(
+          (state?.status||'')+' '+(state?.label||'')))break;
+    }catch(e){if(!/context|navigat/i.test(e.message))throw e;}
+    await wait(120);
+  }
+  await checkSite(url);
+  if(!configured)throw Error('Could not set sample variant');
+  if(!state || state.hidden)throw Error('Sample did not load in foreground');
+  out('button',JSON.stringify(state));
+  const dom=async()=>{
+    await checkSite(url);
+    const clicked=await evaluate('(()=>{const b=document.querySelector('+JSON.stringify(config.selector)+
+      ');if(!b||b.disabled||document.visibilityState!=="visible")return false;b.click();return true})()',true);
+    if(!clicked)throw Error('DOM activation unavailable');
+  };
+  if(state.ready){
+    await wait(140);
+    await checkSite(url);
+    state=await evaluate(info);
+    if(state?.ready){
+      if(process.env.ACTIVATE==='dom'||!state.hit){await dom();activated='dom';}
+      else{
+        for(const type of ['mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{
+          type,x:state.x,y:state.y,button:'left',clickCount:1});
+        activated='mouse';
+      }
+    }
+  }
+  const begin=performance.now();
+  let sample,frameRate;
+  for(;;){
+    await wait(300);
+    await checkSite(url);
+    sample=await evaluate(serialized(snapshot,config));
+    if(config.bench){
+      if(sample.frameRate>0)frameRate=sample.frameRate;
+      sample.frameRate=frameRate||null;
+    }
+    const elapsed=performance.now()-begin;
+    const request=sample.sessions?.find(x=>x.mode==='immersive-vr'||config.inline&&x.required?.includes('local'));
+    if(performance.now()>=deadline){sample.cutoff=true;break;}
+    if(!request&&activated==='mouse'&&!sample.activations&&elapsed>800&&sample.visible){
+      await dom();activated='mouse-then-dom';continue;
+    }
+    if(finished(config,sample,elapsed,activated!=='none'))break;
+  }
+  sample.variant=sample.variant||variant;
+  if(config.bench&&!/Benchmark result|Benchmark failed|Benchmark cancelled/.test(sample.text) &&
+     sample.sessions?.some(s=>s.mode==='immersive-vr' && s.status==='started'))sample.cutoff=true;
+  sample.activation=activated;
+  sample.button=state;
+  sample.polyfill=polyfill;
+  out('result',page,JSON.stringify(sample));
+  if(sample.sessions?.some(x=>x.mode==='immersive-vr' && x.status==='requested'))
+    throw Error('Unresolved immersive request');
+  await evaluate(serialized(endSession));
+  await wait(130);
+}
+try{
+  await connect();
+  for(const config of plan)await run(config);
+}catch(e){out('ERROR',pg,e.message);process.exitCode=1;}
+finally{
+  if(granted){
+    try{await call('Browser.resetPermissions',{},2000);out('permissions reset');}
+    catch(e){out('permission cleanup failed',e.message);process.exitCode=1;}
+  }
+  ws?.close();
+  try{adb('forward','--remove','tcp:'+port);}
+  catch(e){out('ADB forward cleanup failed',e.message);process.exitCode=1;}
+}
