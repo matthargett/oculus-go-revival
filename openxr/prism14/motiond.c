@@ -42,6 +42,20 @@ static int allow(int fd) {
         struct stat s;
         if(!lstat(path,&s) && S_ISDIR(s.st_mode) && s.st_uid==c.uid)return 1;
     }
+#ifdef PACIFIC_IMU_HELLO_XR
+    // Disposable test guest only. Keep the peer credentials check and
+    // restrict additions to the two exact verified hello_xr installs.
+    const char *hello[]={
+        "/data/user/0/org.khronos.openxr.hello_xr.vulkan",
+        "/data/user/0/org.khronos.openxr.hello_xr.opengles",
+        "/data/data/org.khronos.openxr.hello_xr.vulkan",
+        "/data/data/org.khronos.openxr.hello_xr.opengles"
+    };
+    for(size_t i=0;i<sizeof(hello)/sizeof(hello[0]);++i) {
+        struct stat s;
+        if(!lstat(hello[i],&s) && S_ISDIR(s.st_mode) && s.st_uid==c.uid)return 1;
+    }
+#endif
     return 0;
 }
 static int handle(struct pollfd *fds,Fusion *f) {
