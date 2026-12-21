@@ -22,7 +22,9 @@ trap '/system/bin/toybox rm -f "$file"' EXIT
 case "$#,${1:-}" in
     0,) echo '_ --disable-fre --no-first-run --disable-background-networking' >"$file" ;;
     1,openxr) echo '_ --disable-fre --no-first-run --disable-background-networking --force-webxr-runtime=openxr --enable-features=OpenXR,WebXRWebGPUBinding --enable-webgpu-developer-features' >"$file" ;;
-    *) echo 'Expected no arguments or openxr' >&2; exit 2 ;;
+    1,binding) echo '_ --disable-fre --no-first-run --disable-background-networking --enable-features=WebXRWebGPUBinding' >"$file" ;;
+    1,provider) echo '_ --disable-fre --no-first-run --disable-background-networking --force-webxr-runtime=openxr --enable-features=OpenXR,WebXRWebGPUBinding' >"$file" ;;
+    *) echo 'Expected no arguments, binding, provider or openxr' >&2; exit 2 ;;
 esac
 $t chmod 0644 "$file"
 getprop ro.build.type
