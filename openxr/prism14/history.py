@@ -24,13 +24,21 @@ def read_history(log):
         raise ValueError('expected one ordered window producer')
     return frames
 
-def intervals(text):
+def intervals(text, *, activity=None):
     windows = re.findall(r'^SF_BEGIN\n(.*?)^SF_END$', text, re.M|re.S)
     if not windows or len(windows)!=text.count('SF_BEGIN'):
         raise ValueError('incomplete surface trace')
-    layer = set(re.findall(r'^(?:LAYER=)?(org\.gorevival\.xr14\.[^\s]+PrismSurface#\d+)$',text,re.M))
-    if len(layer)!=1:
-        raise ValueError('expected one Prism layer')
+    if activity is None:
+        layer = set(re.findall(r'^(?:LAYER=)?(org\.gorevival\.xr14\.[^\s]+PrismSurface#\d+)$',text,re.M))
+        if len(layer)!=1:
+            raise ValueError('expected one Prism layer')
+    else:
+        # A NativeActivity can have several child surfaces. Require an
+        # exact component and the same layer ID in every queried window.
+        child = re.escape('SurfaceView['+activity+'](BLAST)#')
+        names = re.findall(r'^LAYER=('+child+r'\d+)\nSF_BEGIN$', text, re.M)
+        if len(names)!=len(windows) or len(set(names))!=1:
+            raise ValueError('expected one activity child layer')
     records = {}
     previous = set()
     for window in windows:
@@ -48,9 +56,9 @@ def intervals(text):
         previous = current
     return [(p,*records[p]) for p in sorted(records)]
 
-def join(log,text):
+def join(log,text, *, activity=None):
     history = read_history(log)
-    sf = intervals(text)
+    sf = intervals(text,activity=activity)
     ready = {}
     for frame in history:
         if not frame.status and frame.ready>0:
