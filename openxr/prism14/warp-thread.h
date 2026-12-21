@@ -15,6 +15,9 @@
 #endif
 #if PACIFIC_WARP_HANDOFF
 #include "warp-handoff.h"
+#if PACIFIC_WARP_SPLIT
+#include "warp-split.h"
+#endif
 #endif
 #if PACIFIC_GRID_ANCHOR
 #include "panel-clock.h"
@@ -29,6 +32,39 @@ static WarpHandoff handoff;
 #endif
 static HxComposeView latest[2];
 static uint64_t source;
+static bool grid;
+#if PACIFIC_WARP_SPLIT
+static WarpLoan loan;
+static HxSessionGfx *owner;
+// Only the single producer that owns this queue may call here, with
+// both eyes acquired and no Vulkan API calls in progress on its thread.
+XrResult yieldQueue(HxSessionGfx *s) {
+    pthread_mutex_lock(&lock);
+    XrResult result=XR_TIMEOUT_EXPIRED;
+    const auto ticket=__atomic_load_n(&handoff.due,__ATOMIC_ACQUIRE);
+    const auto limit=loan.limit(hxp::nowNs(),ticket);
+    if(started && owner==s && grid && !closing && !failed && queueOwners==2 &&
+       latest[0].swapchain && latest[1].swapchain && !loan.offered && limit) {
+        const timespec ts{time_t(limit/1000000000),long(limit%1000000000)};
+        loan.offered=true;
+        loan.posted=false;
+        while(loan.offered && !failed && !closing) {
+            if(pthread_cond_clockwait(&handoff.posted,&lock,CLOCK_MONOTONIC,&ts))break;
+        }
+        // A timed-out waiter can race with a successful submit. The
+        // result under the lock decides, never the condition return.
+        loan.offered=false;
+        if(loan.posted){++loan.granted;result=XR_SUCCESS;}
+        else ++loan.timeouts;
+    } else ++loan.skipped;
+    if(failed || closing)result=XR_ERROR_RUNTIME_FAILURE;
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+static bool freeQueue(){return loan.available(queueOwners);}
+#else
+static bool freeQueue(){return !queueOwners;}
+#endif
 #ifdef PACIFIC_FRAME_HISTORY
 static int64_t published,lateNs;
 #if PACIFIC_WARP_PACKET
@@ -57,7 +93,6 @@ struct PacketLog {
 static GLsync produced;
 static XrQuaternionf delta[2];
 static int64_t period=13888889;
-static bool grid;
 static bool fadeOnLoss;
 static Visibility visibility;
 float gain() {return visibility.gain;}
@@ -229,7 +264,7 @@ static void *run(void *p) {
         if(dequeued-before>maxDequeue)maxDequeue=dequeued-before;
         pthread_mutex_lock(&lock);
         if(closing){pthread_mutex_unlock(&lock);break;}
-        bool post=latest[0].swapchain && !queueOwners && !__atomic_load_n(&waiting,__ATOMIC_RELAXED);
+        bool post=latest[0].swapchain && freeQueue() && !__atomic_load_n(&waiting,__ATOMIC_RELAXED);
 #if PACIFIC_WARP_SLACK
         const auto slot=firstSlot;
         firstSlot=0; // Never wait twice, including a busy retry.
@@ -243,7 +278,7 @@ static void *run(void *p) {
                 pacific_grid::sleepTo(wake);
                 pthread_mutex_lock(&lock);
                 if(closing){pthread_mutex_unlock(&lock);break;}
-                post=latest[0].swapchain && !queueOwners &&
+                post=latest[0].swapchain && freeQueue() &&
                      !__atomic_load_n(&waiting,__ATOMIC_RELAXED);
             }
         }
@@ -256,6 +291,9 @@ static void *run(void *p) {
         if(post)ok=s->vulkan?wsi::compose(s->window,latest):gl.draw();
         else ++busy;
 #if PACIFIC_WARP_HANDOFF
+#if PACIFIC_WARP_SPLIT
+        if(post)loan.finish(ok);
+#endif
         if(grid && post && s->vulkan)handoff.complete();
 #if PACIFIC_WARP_EARLY
         // A late repeat cannot take the drain path. Publish its successor
@@ -323,12 +361,19 @@ static void *run(void *p) {
                 auto gate=worstGate,eye=worstEye;
 #if PACIFIC_WARP_HANDOFF
                 auto stats=handoff.resetStats();
+#if PACIFIC_WARP_SPLIT
+                auto report=loan;
+                loan.granted=loan.skipped=loan.timeouts=0;
+#endif
 #endif
                 worstGate=worstEye=0;
                 pthread_mutex_unlock(&lock);
 #if PACIFIC_WARP_HANDOFF
                 if(grid)LOG("XR_HANDOFF wait=%u timeout=%u max_us=%lld",
                             stats.waits,stats.timeouts,(long long)(stats.worst/1000));
+#endif
+#if PACIFIC_WARP_SPLIT
+                LOG("XR_LOAN grant=%u skip=%u timeout=%u",report.granted,report.skipped,report.timeouts);
 #endif
                 LOG("XR_QUEUE gate_us=%lld eye_us=%lld",(long long)(gate/1000),(long long)(eye/1000));
             }
@@ -392,6 +437,9 @@ void stop() {
 #if PACIFIC_PUBLISH_GUARD
     pacific_grid::publish(0);
 #endif
+#if PACIFIC_WARP_SPLIT
+    loan={};owner=nullptr;
+#endif
     produced=nullptr;source=0;queueOwners=tracked=0;maxAngle=0;
     memset(latest,0,sizeof(latest));started=closing=failed=false;
 }
@@ -413,6 +461,9 @@ bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
 #endif
 #endif
     if(!started) {
+#if PACIFIC_WARP_SPLIT
+        owner=s;
+#endif
         grid=pacific_grid::active(hz);
         period=grid?pacific_grid::scan:int64_t(1e9/hz);
         if(grid)LOG("XR_GRID scan_ns=%lld app_offset_us=%lld",(long long)period,(long long)(pacific_grid::offset/1000));

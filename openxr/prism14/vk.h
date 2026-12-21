@@ -53,6 +53,9 @@ struct HxSwapchainGfx {
 #ifdef GFX_VK
 #ifdef PACIFIC_WARP
 namespace warp {
+#if PACIFIC_WARP_SPLIT
+XrResult yieldQueue(HxSessionGfx*);
+#endif
 void late(const HxComposeView*);
 XrQuaternionf rotation(int);
 float gain();
