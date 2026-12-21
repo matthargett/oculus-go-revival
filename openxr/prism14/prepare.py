@@ -64,6 +64,25 @@ if os.environ.get('PACIFIC_WARP')=='1':
     XrTime predicted = now + period + (grid ? pacific_grid::scan : periodNs(s->instance));""")
     if s.count('warp::stop();')!=1 or 'return {-v, v, v, -v};' not in s or s.count(period)!=1:
         raise SystemExit('unexpected HyperXR warp paths')
+def once(source,old,new):
+    if source.count(old)!=1:
+        raise SystemExit('unexpected session state path: '+old)
+    return source.replace(old,new)
+
+s='#include "session-sync.h"\n'+s
+s=once(s,'uint64_t frameCount;', 'uint64_t frameCount;\n    PacificSessionSync sync;')
+s=once(s,"""    s->frameCount = 0;
+    setState(s, XR_SESSION_STATE_SYNCHRONIZED);""", """    s->frameCount = 0;
+    s->sync.begin();""")
+s=once(s,"""    // After the first synchronized frame the session becomes visible and focused.
+    if (s->state == XR_SESSION_STATE_SYNCHRONIZED && s->frameCount > 0 && !s->exitRequested) {
+        setState(s, XR_SESSION_STATE_VISIBLE);
+        setState(s, XR_SESSION_STATE_FOCUSED);
+    }""", "")
+# Requested exit is allowed before any successful frame. Preserve the
+# ordered path through SYNCHRONIZED even during startup.
+s=once(s,'    s->exitRequested = true;', """    s->exitRequested = true;
+    if (s->state == XR_SESSION_STATE_READY) setState(s, XR_SESSION_STATE_SYNCHRONIZED);""")
 save(p,s)
 s=(root/'adapter.cpp').read_text().replace('#include "../subrect.h"','#include "bounds.h"')
 s=s.replace('Pacific XR (HyperXR)','Pacific XR 14 (untracked display test)')
@@ -99,6 +118,12 @@ if os.environ.get('PACIFIC_WARP_SPLIT')=='1':
         return XR_SUCCESS;
     }
 """+lookup)
+s=once(s,'    if (s && !s->exitRequested && !pacificSyncSurface()) {', """    const bool surface = s && !s->exitRequested && pacificSyncSurface();
+    if (s) s->sync.poll(s, surface, setState);
+    if (s && !s->exitRequested && !surface) {""")
+s=once(s,'    if (XR_SUCCEEDED(r) && pacificSubmitFailed()) return XR_ERROR_RUNTIME_FAILURE;',
+       """    if (XR_SUCCEEDED(r) && pacificSubmitFailed()) return XR_ERROR_RUNTIME_FAILURE;
+    if (XR_SUCCEEDED(r)) asSession(h)->sync.complete();""")
 save('adapter.cpp',s)
 s=(scene/'subrect.h').read_text()
 save('bounds.h',s[:s.index('// The Go compositor')].replace('#include <VrApi_Helpers.h>','')+'}\n')
