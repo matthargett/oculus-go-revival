@@ -142,3 +142,37 @@ python3 -B -m unittest test_matrix test_launch
 [media]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_media_binding.idl
 [gpu]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_binding.idl
 [gl]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_webgl_binding.idl
+
+## Optional WebGL quad teardown control
+
+Run these separately in the disposable guest after following the setup above.
+The first command is the native baseline. Only the second command injects
+the [quad teardown control](destroy-control.js).
+
+```sh
+node cdp.mjs layers-samples/destroy-layer.html >native.log
+PACIFIC_DESTROY_CONTROL=1 node cdp.mjs layers-samples/destroy-layer.html >control.log
+node --test destroy-control.test.mjs cdp.test.mjs
+```
+
+At Chromium revision `b8b3d567f935b5119cf60ac377e3b9cfcc8bc657`,
+[Blink's destroy method](https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_composition_layer.cc#67)
+is a stub. This control isolates the API and layer-list failures. It calls
+native destruction, queues a real render-state update without the destroyed
+quad, rejects its reuse and makes repeated destruction idempotent. It handles
+the sample's plain array dictionaries and WebGL quad, with no support for
+other creators, bindings or layer types. The page, its checks, the native
+render-state getter, texture objects and GL error handling stay unchanged.
+
+Only one exact loopback route is eligible. The separate `control-only`
+record contains the original check messages and counts, the current native
+layer list and the control's call counts. The matrix ignores this record.
+The runner unregisters the injection during cleanup. An already loaded
+document retains its wrappers until navigation.
+
+[Opaque textures](https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc#3457)
+cannot be deleted from JavaScript. The retained-texture failure is expected
+to remain. This control cannot prevent submission in the current frame,
+directly free compositor resources or establish optical disappearance. Those require
+a browser fix and device verification against the
+[WebXR Layers lifecycle](https://immersive-web.github.io/layers/#dom-xrcompositionlayer-destroy).

@@ -11,9 +11,13 @@ const allowed=new Set(fs.readFileSync(new URL('./pages.txt',import.meta.url),'ut
 let observer=fs.readFileSync(new URL('./observe.js',import.meta.url),'utf8');
 const input=process.argv.slice(2);
 if(!input.length || input.some(x=>!allowed.has(x)))throw Error('Supply one or more paths from pages.txt or probe.html');
+const destroyControl=process.env.PACIFIC_DESTROY_CONTROL==='1';
+if(destroyControl&&(input.length!==1||input[0]!=='layers-samples/destroy-layer.html'))
+  throw Error('Destroy control must run in isolation on destroy-layer.html');
 const plan=input.map(page=>spec(page,process.env.VARIANT||'default'));
 const projection=process.env.COMPAT==='projection';
 if(process.env.COMPAT&&!projection)throw Error('Unknown compatibility experiment');
+if(projection&&destroyControl)throw Error('Choose one compatibility control');
 if(projection){
   if(plan.some(config=>!config.redraw))throw Error('Only the four WebGPU geometric pages are supported');
   for(const config of plan)config.projection=true;
@@ -26,6 +30,7 @@ const uptime=Number(adb('shell','cat /proc/uptime').split(' ')[0]);
 if(!Number.isFinite(uptime) || uptime<=0 || uptime>=298)throw Error('Outside RAM run window');
 const deadline=performance.now()+(298-uptime)*1000;
 const port=adb('forward','tcp:0','localabstract:chrome_devtools_remote');
+let controlID;
 let ws,seq=0,root,pg,granted=false,polyfill=false,crashed=false;
 const pending=new Map();
 function call(method,params={},limit=4800) {
@@ -98,6 +103,15 @@ async function connect(){
   await call('Page.addScriptToEvaluateOnNewDocument',{
     source:'if(location.origin==='+JSON.stringify(root.origin)+'&&location.pathname.startsWith('+
       JSON.stringify(root.pathname)+')){'+observer+'\n}'});
+  if(destroyControl){
+    const script=fs.readFileSync(new URL('./destroy-control.js',import.meta.url),'utf8');
+    const url=new URL(input[0],root).href;
+    const installed=await call('Page.addScriptToEvaluateOnNewDocument',{
+      source:'if(location.href==='+JSON.stringify(url)+'){'+script+'\n}'});
+    controlID=installed.identifier;
+    if(!controlID)throw Error('No destroy control identifier');
+    out('CONTROL ONLY: results excluded from the native matrix');
+  }
   // A timeout may mean the grant took effect but we never received the reply.
   granted=true;
   await call('Browser.grantPermissions',{permissions:['vr'],origin:root.origin});
@@ -195,7 +209,17 @@ async function run(config){
   sample.activation=activated;
   sample.button=state;
   sample.polyfill=polyfill;
-  out('result',page,JSON.stringify(sample));
+  if(destroyControl){
+    await checkSite(url);
+    sample.variant='quad-destroy-control';
+    sample.control=await evaluate(`({
+      counts: self.__pacificDestroy || null,
+      layers: self.__xrSession?.renderState.layers?.map(x=>x.constructor.name),
+      checks: [...document.querySelectorAll('#results li')].map(x=>x.textContent.slice(0,240))
+    })`);
+    out('control-only',page,JSON.stringify(sample));
+    if(!sample.control?.counts)throw Error('Destroy control not installed');
+  }else out('result',page,JSON.stringify(sample));
   if(sample.sessions?.some(x=>x.mode==='immersive-vr' && x.status==='requested'))
     throw Error('Unresolved immersive request');
   await evaluate(serialized(endSession));
@@ -206,6 +230,10 @@ try{
   for(const config of plan)await run(config);
 }catch(e){out('ERROR',pg,e.message);process.exitCode=1;}
 finally{
+  if(controlID){
+    try{await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:controlID},2000);}
+    catch(e){out('control cleanup failed',e.message);process.exitCode=1;}
+  }
   if(granted){
     try{await call('Browser.resetPermissions',{},2000);out('permissions reset');}
     catch(e){out('permission cleanup failed',e.message);process.exitCode=1;}
