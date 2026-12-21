@@ -38,3 +38,25 @@ for us in 4500 9500; do
   c++ -std=c++17 -DPACIFIC_SPLIT_US="$us" test-split.cpp -o /tmp/prism-loan && /tmp/prism-loan
 done
 ```
+
+## Measure scene spacing across a handoff
+
+With a 9.5 ms lead and the publication guard enabled, try
+`PACIFIC_SPLIT_SPACING=1`. The heavy scene and its much smaller tail can
+finish far apart. For a granted handoff only, keep a scheduled start when
+the preceding scene submit returned between 21 ms and one app period
+before the slot, and publication preceded it by at least 4 ms. This
+timestamp bounds submission spacing. It cannot establish GPU completion.
+
+Run 215 on the Go recovered 53 starts and raised the displayed scene rate
+from 35.12 to 35.75 fps. Three submitted pairs went unseen, up from one.
+Keep this experiment off until there is a gain in delivery too.
+
+```sh
+c++ -std=c++17 -Wall -Werror test-spacing.cpp -o /tmp/prism-spacing && /tmp/prism-spacing
+python3 -B test_split_report.py
+python3 -B split_report.py boost.log.gz
+```
+
+The report uses complete 72-frame blocks after the final launch marker.
+Guard and spacing counts cover the full launch, including partial blocks.
