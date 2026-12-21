@@ -139,6 +139,46 @@ struct GL {
     EGLContext ctx;
     GLuint vao,buf[2],program;
     GLint uv,q,light;
+#if PACIFIC_GL_SRGB
+    GLint encode,windowEncoding;
+#endif
+#if PACIFIC_GL_SRGB_AUDIT
+    bool colorChecked;
+    bool checkColors() {
+        // Only enabled in a supervised diagnostic. The shared warp
+        // context owns its default pack state and has no PBO bound.
+        GLuint fb=0;
+        glGenFramebuffers(1,&fb);
+        if(!fb)return false;
+        bool ok=true;
+        for(int eye=0;eye<2 && ok;++eye) {
+            const auto &v=latest[eye];
+            const auto *sc=v.swapchain;
+            GLubyte src[4]{},out[4]{};
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,fb);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,
+                                   sc->textures[v.imageIndex],0);
+            if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) {
+                ok=false;
+                break;
+            }
+            GLint encoding=0;
+            glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,
+                GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING,&encoding);
+            glReadPixels(sc->width/4,sc->height/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,src);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+            const int x=width<height?width/2:width*(1+4*eye)/8;
+            const int y=width<height?height*(7-4*eye)/8:height/2;
+            glReadPixels(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,out);
+            LOG("XR_GL_COLOR eye=%d encoding=%#x source=%u,%u,%u,%u window=%u,%u,%u,%u",
+                eye,encoding,src[0],src[1],src[2],src[3],out[0],out[1],out[2],out[3]);
+            ok=encoding==(sc->srgb?GL_SRGB:GL_LINEAR) && glGetError()==GL_NO_ERROR;
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+        glDeleteFramebuffers(1,&fb);
+        return ok;
+    }
+#endif
     int width,height;
     bool init(HxSessionGfx *s) {
         EGLint attr[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
@@ -175,6 +215,13 @@ struct GL {
         glUseProgram(program);
         glUniform1i(glGetUniformLocation(program,"src"),0);
         glUniform1i(glGetUniformLocation(program,"turn"),width<height);
+#if PACIFIC_GL_SRGB
+        encode=glGetUniformLocation(program,"encode");
+        glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_BACK,
+            GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING,&windowEncoding);
+        if(encode<0 || (windowEncoding!=GL_LINEAR && windowEncoding!=GL_SRGB))return false;
+        LOG("XR_GL_WINDOW encoding=%#x",windowEncoding);
+#endif
         light=glGetUniformLocation(program,"gain");
         uv=glGetUniformLocation(program,"uv");q=glGetUniformLocation(program,"q");
         glGenVertexArrays(1,&vao);glBindVertexArray(vao);
@@ -203,11 +250,20 @@ struct GL {
             glUniform4fv(q,1,&delta[e].x);
             glUniform4f(uv,float(r.offset.x)/sc->width,float(r.offset.y)/sc->height,
                            float(r.extent.width)/sc->width,float(r.extent.height)/sc->height);
+#if PACIFIC_GL_SRGB
+            glUniform1i(encode,sc->srgb && windowEncoding==GL_LINEAR);
+#endif
             glBindTexture(GL_TEXTURE_2D,sc->textures[v.imageIndex]);
             for(int i=0;i<4;++i)glVertexAttribPointer(i,2,GL_FLOAT,GL_FALSE,sizeof(optics::Vertex),
                 (const void*)(sizeof(optics::mesh[0])*e+8*i));
             glDrawElements(GL_TRIANGLES,6144,GL_UNSIGNED_SHORT,nullptr);
         }
+#if PACIFIC_GL_SRGB_AUDIT
+        if(!colorChecked) {
+            if(!checkColors())return false;
+            colorChecked=true;
+        }
+#endif
 #ifdef PACIFIC_WARP_AUDIT
         if(!inspected) {
             audit::capture(latest,width,height);
