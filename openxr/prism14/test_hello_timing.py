@@ -45,6 +45,17 @@ class HelloTiming(unittest.TestCase):
         self.assertEqual(run['after_first_second']['tracked'],6)
         self.assertAlmostEqual(run['after_first_second']['source_hz'],1e9/(2*SCAN),3)
 
+    def test_odm(self):
+        log,text = sample()
+        info = ('RuntimeInterface::LoadRuntime succeeded loading runtime defined in manifest file '
+                '/odm/etc/openxr/1/active_runtime.aarch64.json using interface version 1 and OpenXR API version 1.1')
+        manifest = log.replace('OpenXR-Loader Got runtime: package: org.gorevival.openxr,',info)
+        self.assertEqual(report(manifest,text)[0]['discovery'],'odm')
+        with self.assertRaises(ValueError):
+            report(manifest.replace('/odm/','/invalid/'),text)
+        with self.assertRaises(ValueError):
+            report(log+'\n'+info,text)
+
     def test_mismatch(self):
         log,text = sample()
         for bad in [text.replace('#23','#24',1), text.replace('BLAST','other'),
