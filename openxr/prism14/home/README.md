@@ -36,3 +36,20 @@ mkdir -p build/test
 The resulting activity is `org.gorevival.xr14.home/.Home`. The `PrismHome` log reports the surface size and a package availability bitmask. Vulkan, OpenGL ES, Dawn and Cinema have values 1, 2, 4 and 8 respectively. Check both eyes for a level, readable title and matching selection. Tap volume to cycle and hold either volume key for 600 ms to open. The D-pad changes selection, and Cross, Enter or D-pad Center opens it. Verify the activity returns after closing a client.
 
 The host test covers 400 navigation cases across all package combinations, policy toggling and restoration, and the Prism-only extra selection. It cannot verify system key delivery, a specific controller's button mapping or a through-lens view.
+
+## Navigation update cost
+
+A selection change between app tiles redraws one 848 × 164 region, or
+848 × 332 when crossing rows. GL updates the existing texture before
+either eye draws. A surface recreation, changed app list, status message
+or tracking policy selection still requires a full panel. No bitmap
+cache or second stereo texture is needed.
+
+On a Pacific Android 14 RAM guest, 24 alternating synthetic gamepad
+left/right events per build produced 24 distinct SurfaceView presents.
+Median panel raster time went from 52.88 to 8.84 ms. Median Android
+key time to layer present fell from 91.99 to 49.55 ms, and p95 from
+120.29 to 60.65 ms. Each input was isolated between draws and matched
+by monotonic interval. Includes Android dispatch and scheduling.
+Excludes Bluetooth and physical scanout. These samples cover horizontal
+moves. Check the policy row, cross-row movement and resume separately.
