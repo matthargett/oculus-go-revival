@@ -343,9 +343,34 @@ XrResult gfxCreateSession(const void *binding,HxSessionGfx **out) {
             s->display==eglGetCurrentDisplay() && s->context==eglGetCurrentContext();
         if(ok && !s->config) {
             EGLint id=0,count=0;
-            ok=eglQueryContext(s->display,s->context,EGL_CONFIG_ID,&id) && id>0;
-            EGLint wanted[]={EGL_CONFIG_ID,id,EGL_NONE};
-            if(ok)ok=eglChooseConfig(s->display,wanted,&s->config,1,&count) && count==1 && s->config;
+            const bool queried=eglQueryContext(s->display,s->context,EGL_CONFIG_ID,&id);
+            const EGLint queryError=queried?EGL_SUCCESS:eglGetError();
+            if(queried && id>0) {
+                EGLint wanted[]={EGL_CONFIG_ID,id,EGL_NONE};
+                ok=eglChooseConfig(s->display,wanted,&s->config,1,&count) && count==1 && s->config;
+            } else {
+                // Chromium may supply an EGL_KHR_no_config_context. Keep
+                // that context current and verify sharing before choosing
+                // an ES3 RGBA8888 window config for the warp worker.
+                ok=false;
+                EGLint wanted[]={EGL_RENDERABLE_TYPE,0x40,EGL_SURFACE_TYPE,EGL_WINDOW_BIT|EGL_PBUFFER_BIT,
+                    EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,
+                    EGL_SAMPLE_BUFFERS,0,EGL_CONFIG_CAVEAT,EGL_NONE,EGL_NONE};
+                EGLConfig configs[128]{};
+                if(eglChooseConfig(s->display,wanted,configs,128,&count))for(int i=0;i<count;++i) {
+                    EGLint bits=0,samples=0;
+                    if(!eglGetConfigAttrib(s->display,configs[i],EGL_BUFFER_SIZE,&bits) || bits!=32 ||
+                       !eglGetConfigAttrib(s->display,configs[i],EGL_SAMPLE_BUFFERS,&samples) || samples)continue;
+                    EGLint attr[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
+                    auto test=eglCreateContext(s->display,configs[i],s->context,attr);
+                    if(!test) { eglGetError();continue; }
+                    eglDestroyContext(s->display,test);
+                    s->config=configs[i];
+                    ok=eglGetConfigAttrib(s->display,s->config,EGL_CONFIG_ID,&id);
+                    if(ok)break;
+                }
+                LOG("XR_EGL configless candidates=%d shared=%d query=%#x",count,ok,queryError);
+            }
             LOG("XR_EGL recovered=%d config_id=%d",ok,id);
         }
 #ifndef PACIFIC_WARP
