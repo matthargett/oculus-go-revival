@@ -493,8 +493,14 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
         }
         if(!view)return XR_ERROR_FEATURE_UNSUPPORTED;
     }
+    uint32_t widthLimit=go_vk::maxExtent();
+#if PACIFIC_ORDERED
+    // A packed 4K equirectangular layer needs 32 MiB per image.
+    // Preserve prior square and array limits, and reject a 4K square.
+    if(ci->arraySize==1 && !cube && ci->height<=2048)widthLimit=PacificLayerWidth;
+#endif
     if(!ci->arraySize || ci->arraySize>maxArray || (!cube && ci->faceCount!=1) || ci->sampleCount!=1 || ci->mipCount!=1 ||
-       (ci->createFlags & ~allowed) || ci->width>2560 || ci->height>2560 ||
+       (ci->createFlags & ~allowed) || ci->width>widthLimit || ci->height>go_vk::maxExtent() ||
        (ci->usageFlags & ~usage))
         return XR_ERROR_FEATURE_UNSUPPORTED;
     auto sc=static_cast<HxSwapchainGfx*>(calloc(1,sizeof(HxSwapchainGfx)));
