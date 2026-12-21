@@ -347,10 +347,11 @@ void stop() {
     vkDestroyCommandPool(d.vk,d.pool,nullptr);
     d={};
 }
-bool images(HxSwapchainGfx *sc,XrSwapchainUsageFlags) {
+bool images(HxSwapchainGfx *sc,XrSwapchainUsageFlags usage) {
     VkPhysicalDeviceMemoryProperties mem{};
     vkGetPhysicalDeviceMemoryProperties(go_vk::physical,&mem);
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    if(usage & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT)ci.flags|=VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
     ci.imageType=VK_IMAGE_TYPE_2D;ci.format=EyeFormat;
     ci.extent={uint32_t(sc->width),uint32_t(sc->height),1};
     ci.mipLevels=ci.arrayLayers=1;ci.samples=VK_SAMPLE_COUNT_1_BIT;
