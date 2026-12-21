@@ -23,14 +23,23 @@ PYGEN
 "$JAVA_HOME/bin/javac" --release 8 -cp "$ANDROID_JAR" -d "$d/classes" Probe.java Receiver.java
 "$JAVA_HOME/bin/java" -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 --min-api 34 \
     --lib "$ANDROID_JAR" --output "$d" "$d"/classes/org/gorevival/xr14/ipc/*.class
-"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o "$d/base.apk"
-(cd "$d"; zip -q base.apk classes.dex lib/arm64-v8a/libpair.so)
-"$BUILD_TOOLS/zipalign" -p 4 "$d/base.apk" "$d/aligned.apk"
 if [[ ! -f pair.keystore ]]; then
     "$JAVA_HOME/bin/keytool" -genkeypair -keystore pair.keystore -alias pair \
         -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 3650 \
         -dname "CN=Local diagnostic"
 fi
-"$BUILD_TOOLS/apksigner" sign --ks pair.keystore --ks-pass pass:android \
-    --out ipc.apk "$d/aligned.apk"
-"$BUILD_TOOLS/apksigner" verify ipc.apk
+package_probe() {
+    local manifest=$1 apk=$2
+    "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$manifest" -o "$d/$apk"
+    (cd "$d"; zip -q "$apk" classes.dex lib/arm64-v8a/libpair.so)
+    "$BUILD_TOOLS/zipalign" -f -p 4 "$d/$apk" "$d/aligned.apk"
+    "$BUILD_TOOLS/apksigner" sign --ks pair.keystore --ks-pass pass:android \
+        --out "$apk" "$d/aligned.apk"
+    "$BUILD_TOOLS/apksigner" verify "$apk"
+}
+case ${1:-single} in
+    single) package_probe AndroidManifest.xml ipc.apk ;;
+    split) package_probe Service.xml ipc-service.apk
+           package_probe Client.xml ipc-client.apk ;;
+    *) echo "usage: bash build.sh [single|split]" >&2; exit 2 ;;
+esac

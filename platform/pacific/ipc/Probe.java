@@ -3,6 +3,7 @@ package org.gorevival.xr14.ipc;
 
 import android.app.Activity;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.os.*;
 import android.util.Log;
 import java.io.IOException;
@@ -13,10 +14,36 @@ public final class Probe extends Activity implements ServiceConnection {
     private static native long socketPair();
     static native boolean gpu(int socket, boolean producer);
     private boolean bound,started;
+    private int expected;
+    static final String CLIENT="org.gorevival.xr14.ipc.client";
+    static final String SERVICE="org.gorevival.xr14.ipc.service";
+
+    // Both endpoints must be explicitly visible, have the expected package
+    // name and signing identity, and run under different application UIDs.
+    static int peerUid(Context owner,String peer) {
+        PackageManager pm=owner.getPackageManager();
+        try {
+            int uid=pm.getApplicationInfo(peer,0).uid;
+            if (uid>=10000 && uid!=android.os.Process.myUid() &&
+                    pm.checkSignatures(owner.getPackageName(),peer)==PackageManager.SIGNATURE_MATCH)
+                return uid;
+        } catch (PackageManager.NameNotFoundException ex) {
+            throw new SecurityException("peer not installed",ex);
+        }
+        throw new SecurityException("unexpected peer");
+    }
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        bound=bindService(new Intent(this,Receiver.class),this,BIND_AUTO_CREATE);
+        Intent target=new Intent(this,Receiver.class);
+        expected=android.os.Process.myUid();
+        if (CLIENT.equals(getPackageName())) {
+            try { expected=peerUid(this,SERVICE); }
+            catch (SecurityException e) { Log.e(TAG,"FAIL peer",e); finish(); return; }
+            target.setClassName(SERVICE,Receiver.class.getName());
+            target.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+        }
+        bound=bindService(target,this,BIND_AUTO_CREATE);
         if (!bound) { Log.e(TAG,"FAIL bind"); finish(); }
     }
 
@@ -38,6 +65,7 @@ public final class Probe extends Activity implements ServiceConnection {
                                 throw new IOException("transaction");
                             out.readException();
                             int pid=out.readInt();
+                            if (out.readInt()!=expected) throw new SecurityException("unexpected receiver UID");
                             if (pid<=0 || pid==android.os.Process.myPid())
                                 throw new IOException("expected a different PID");
                             Log.i(TAG,"producer="+android.os.Process.myPid()+" receiver="+pid);
