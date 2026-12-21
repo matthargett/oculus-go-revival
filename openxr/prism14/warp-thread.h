@@ -28,6 +28,28 @@ static HxComposeView latest[2];
 static uint64_t source;
 #ifdef PACIFIC_FRAME_HISTORY
 static int64_t published,lateNs;
+#if PACIFIC_WARP_PACKET
+// Emit six timestamps together after posting. XR_HISTORY trails by six,
+// so an unfinished final group has no corresponding history rows.
+struct PacketLog {
+    long long stamp[6][3]{};
+    unsigned count{};
+    void add(uint64_t id,int64_t sample,int64_t gyro) {
+        auto &s=stamp[count++];
+        s[0]=static_cast<long long>(id);
+        s[1]=sample;
+        s[2]=gyro;
+        if(count==6) {
+            LOG("XR_PACKET %lld %lld %lld %lld %lld %lld %lld %lld %lld "
+                "%lld %lld %lld %lld %lld %lld %lld %lld %lld",
+                stamp[0][0],stamp[0][1],stamp[0][2],stamp[1][0],stamp[1][1],stamp[1][2],
+                stamp[2][0],stamp[2][1],stamp[2][2],stamp[3][0],stamp[3][1],stamp[3][2],
+                stamp[4][0],stamp[4][1],stamp[4][2],stamp[5][0],stamp[5][1],stamp[5][2]);
+            count=0;
+        }
+    }
+};
+#endif
 #endif
 static GLsync produced;
 static XrQuaternionf delta[2];
@@ -181,6 +203,9 @@ static void *run(void *p) {
 #endif
     bool ok=s->vulkan || gl.init(s);
 #ifdef PACIFIC_FRAME_HISTORY
+#if PACIFIC_WARP_PACKET
+    PacketLog packets;
+#endif
     frame_history::History history;
     if(ok)history.open(s->window);
 #endif
@@ -240,6 +265,9 @@ static void *run(void *p) {
         if(post && ok) {
 #ifdef PACIFIC_FRAME_HISTORY
             history.record(info,lateNs,now);
+#if PACIFIC_WARP_PACKET
+            if(info.id)packets.add(info.id,lateNs,motion::measuredGyroNs);
+#endif
 #endif
             ++posts;
             if(prev && now-prev>worst)worst=now-prev;

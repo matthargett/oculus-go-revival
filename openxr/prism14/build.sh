@@ -30,6 +30,12 @@ case ${PACIFIC_FRAME_HISTORY:-0} in
        files+=(-DPACIFIC_FRAME_HISTORY) ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_WARP_PACKET:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_FRAME_HISTORY:-0} = 1 && $USE_IMU = 1 ]] || exit 2
+       files+=(-DPACIFIC_WARP_PACKET=1) ;;
+    *) exit 2 ;;
+esac
 case ${PACIFIC_WARP_AUDIT:-0} in
     0) ;;
     1) [[ $PACIFIC_WARP = 1 ]] || exit 2
