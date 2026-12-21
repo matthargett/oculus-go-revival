@@ -80,7 +80,6 @@ s=s.replace('            auto *p = reinterpret_cast<const XrCompositionLayerProj
             auto *p = reinterpret_cast<const XrCompositionLayerProjection *>(l);''')
 if not vk:
     s=inject(s,'    {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME,','    {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,','')
-s=s.replace('    {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME, XR_KHR_vulkan_enable_SPEC_VERSION},\n','')
 if os.environ.get('PACIFIC_WARP_SPLIT')=='1':
     header='XRAPI_ATTR XrResult XRAPI_CALL goGetInstanceProcAddr('
     lookup='    if (r == XR_ERROR_FUNCTION_UNSUPPORTED) return lookupVK(h, name, fn);'
