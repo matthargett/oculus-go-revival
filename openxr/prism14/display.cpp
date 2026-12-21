@@ -265,10 +265,29 @@ bool pacificTransfer(HxSwapchainGfx *sc,uint32_t i,bool acquire) {
 #endif
     return true;
 }
+#if PACIFIC_ORDERED
+void pacificComposeLayers(HxSessionGfx *g,const HxConfig& cfg,const XrPosef& head,const PacificLayers& batch) {
+    g->failed=false;
+    if(!batch.count || !g->window) { warp::stop(); return; }
+    if(batch.count>ovrMaxLayerCount) { g->failed=true;return; }
+    HxComposeView v[2]{};
+    const auto &first=batch.items[0];
+    for (int e=0;e<2;++e) {
+        v[e].swapchain=first.quad?first.plane.swapchain:first.views[e].swapchain;
+        v[e].imageIndex=first.quad?first.plane.imageIndex:first.views[e].imageIndex;
+        v[e].pose=hx::compose(head,{{0,0,0,1},{(e?0.5f:-0.5f)*cfg.ipdM,0,0}});
+        v[e].rect.extent={1280,1440};
+    }
+    g->failed=!warp::publish(g,v,cfg.refreshHz,&batch);
+    if(!g->failed && ++g->frames<=2)
+        LOG("XR_ORDERED count=%u eyes=1280x1440",batch.count);
+}
+#else
 void pacificComposeLayers(HxSessionGfx *g,const HxConfig&,const XrPosef&,const PacificLayers&) {
     g->failed=true; // The adapter rejects non-projection layers.
 }
 
+#endif
 namespace hxp {
 int64_t nowNs() {
     timespec t;
@@ -388,14 +407,21 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
             }
         }
     }
+    const XrSwapchainCreateFlags allowed =
+#if PACIFIC_ORDERED
+        XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT;
+#else
+        0;
+#endif
     if(ci->arraySize!=1 || ci->faceCount!=1 || ci->sampleCount!=1 || ci->mipCount!=1 ||
-       ci->createFlags || ci->width>2560 || ci->height>2560 ||
+       (ci->createFlags & ~allowed) || ci->width>2560 || ci->height>2560 ||
        (ci->usageFlags & ~usage))
         return XR_ERROR_FEATURE_UNSUPPORTED;
     auto sc=static_cast<HxSwapchainGfx*>(calloc(1,sizeof(HxSwapchainGfx)));
     if(!sc) return XR_ERROR_OUT_OF_MEMORY;
     sc->width=ci->width;sc->height=ci->height;
     bool ok=false;
+    sc->imageCount=(ci->createFlags&XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT)?1:EyeBuffers;
     if(!s->vulkan) {
         GLint prev=0;
         glGetIntegerv(GL_TEXTURE_BINDING_2D,&prev);
@@ -421,7 +447,7 @@ XrResult gfxCreateSwapchain(HxSessionGfx *s,const XrSwapchainCreateInfo *ci,HxSw
     else ok=wsi::images(sc,ci->usageFlags);
 #endif
     if(!ok) { gfxDestroySwapchain(sc); return XR_ERROR_RUNTIME_FAILURE; }
-    *out=sc;*count=EyeBuffers;
+    *out=sc;*count=sc->imageCount;
     LOG("Allocated %s eye %dx%d x%d",s->vulkan?"Vulkan":"GLES",sc->width,sc->height,EyeBuffers);
     return XR_SUCCESS;
 }
@@ -438,11 +464,11 @@ void gfxDestroySwapchain(HxSwapchainGfx *sc) {
     free(sc);
 }
 XrResult gfxEnumerateImages(HxSwapchainGfx *sc,uint32_t capacity,uint32_t *count,XrSwapchainImageBaseHeader *images) {
-    *count=EyeBuffers;
+    *count=sc->imageCount;
     if(!capacity) return XR_SUCCESS;
-    if(capacity<EyeBuffers) return XR_ERROR_SIZE_INSUFFICIENT;
+    if(capacity<sc->imageCount) return XR_ERROR_SIZE_INSUFFICIENT;
     if(!images) return XR_ERROR_VALIDATION_FAILURE;
-    for(int i=0;i<EyeBuffers;++i) {
+    for(unsigned i=0;i<sc->imageCount;++i) {
         if(vkMode) {
             auto &v=reinterpret_cast<XrSwapchainImageVulkanKHR*>(images)[i];
             if(v.type!=XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR) return XR_ERROR_VALIDATION_FAILURE;

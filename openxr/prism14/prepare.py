@@ -12,7 +12,12 @@ def save(name,s): Path(name).write_text(s)
 def inject(s,first,end,new):
     a=s.index(first); b=s.index(end,a); return s[:a]+new+s[b:]
 p=Path('build/runtime_go.cpp')
-s=p.read_text().replace('constexpr int MAX_LAYERS = 16;', 'constexpr int MAX_LAYERS = 1;')
+ordered=os.environ.get('PACIFIC_ORDERED')=='1'
+limit=16 if ordered else 1
+s=p.read_text().replace('constexpr int MAX_LAYERS = 16;', f'constexpr int MAX_LAYERS = {limit};')
+if ordered:
+    if 'constexpr int MAX_LAYERS = 16;' not in s:
+        raise SystemExit('unexpected upstream layer limit')
 s=s.replace('p->trackingProperties.orientationTracking = XR_TRUE;', 'p->trackingProperties.orientationTracking = XR_FALSE;')
 s=s.replace('XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT;', 'XR_VIEW_STATE_POSITION_VALID_BIT;')
 s=inject(s,'    // orientation is tracked; position comes','    return XR_SUCCESS;', '''    loc->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
@@ -94,8 +99,14 @@ s=inject(s,'    XrTime previous = s->lastPredicted;', 'XRAPI_ATTR XrResult XRAPI
 }
 
 ''')
-s=inject(s,'        } else if (l->type == XR_TYPE_COMPOSITION_LAYER_QUAD)', '        } else return XR_ERROR_LAYER_INVALID;', '')
-s=s.replace('            auto *p = reinterpret_cast<const XrCompositionLayerProjection *>(l);','''            if (l->layerFlags) return XR_ERROR_FEATURE_UNSUPPORTED;
+if ordered:
+    s=s.replace('        if (!l) return XR_ERROR_LAYER_INVALID;', '''        if (!l) return XR_ERROR_LAYER_INVALID;
+        constexpr XrCompositionLayerFlags known = XR_COMPOSITION_LAYER_CORRECT_CHROMATIC_ABERRATION_BIT |
+            XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT | XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+        if (l->layerFlags & ~known) return XR_ERROR_VALIDATION_FAILURE;''')
+else:
+    s=inject(s,'        } else if (l->type == XR_TYPE_COMPOSITION_LAYER_QUAD)', '        } else return XR_ERROR_LAYER_INVALID;', '')
+    s=s.replace('            auto *p = reinterpret_cast<const XrCompositionLayerProjection *>(l);','''            if (l->layerFlags) return XR_ERROR_FEATURE_UNSUPPORTED;
             auto *p = reinterpret_cast<const XrCompositionLayerProjection *>(l);''')
 if not vk:
     s=inject(s,'    {XR_KHR_VULKAN_ENABLE_EXTENSION_NAME,','    {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,','')
@@ -127,7 +138,12 @@ s=once(s,'    if (XR_SUCCEEDED(r) && pacificSubmitFailed()) return XR_ERROR_RUNT
 save('adapter.cpp',s)
 s=(scene/'subrect.h').read_text()
 save('bounds.h',s[:s.index('// The Go compositor')].replace('#include <VrApi_Helpers.h>','')+'}\n')
-s=(root/'layers.h').read_text().replace('#include <VrApi_Types.h>', 'constexpr int ovrMaxLayerCount=1;')
+s=(root/'layers.h').read_text().replace('#include <VrApi_Types.h>', f'constexpr int ovrMaxLayerCount={limit};')
+if ordered:
+    s+='''
+#define PACIFIC_ORDERED 1
+
+'''
 save('layers.h',s)
 # A client may target Vulkan 1.0 on the Pacific 1.1 driver. The compositor
 # only needs 1.0 core commands and Android surface/swapchain extensions.

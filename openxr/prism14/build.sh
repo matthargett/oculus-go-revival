@@ -20,6 +20,12 @@ case "$PACIFIC_GL_SRGB,${PACIFIC_GL_SRGB_AUDIT:-0}" in
     1,0|1,1) [[ $PACIFIC_WARP = 1 ]] || { echo "sRGB requires PACIFIC_WARP=1" >&2; exit 2; } ;;
     *) echo "Use PACIFIC_GL_SRGB=1 for the optional sRGB test and audit." >&2; exit 2 ;;
 esac
+export PACIFIC_ORDERED=${PACIFIC_ORDERED:-0}
+case "$PACIFIC_ORDERED,$PACIFIC_WARP,${PACIFIC_GL_SRGB_AUDIT:-0},${PACIFIC_WARP_AUDIT:-0}" in
+    0,*) ;;
+    1,1,0,0) python3 -B ordered-shaders.py ;;
+    *) echo 'Ordered layers require warp without capture instrumentation' >&2; exit 2 ;;
+esac
 warp_source=warp.py
 case ${PACIFIC_VK_REPLAY:-0} in
     0) ;;
