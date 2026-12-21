@@ -107,6 +107,9 @@ holds `trace1` through `trace8`, `trace-log` and the PMU output
 `counters` as root-owned, shell-readable files on tmpfs. Transfer them
 before the guest reboots. The trace and its saved copies consume RAM.
 
+For an optional paired trial, see the [SurfaceFlinger scheduling
+comparison](PROFILE-SF-FIFO.md). Only trace 2 requests FIFO 2.
+
 The private trial on a Go used these binaries and a prototype observer.
 Runs 172 and 173 used the default selector set. Run 174 held 25 of 26
 selectors and reported all 25 released without error. The local-memory

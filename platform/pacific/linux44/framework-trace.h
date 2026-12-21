@@ -52,16 +52,37 @@ static void profile_write(int trace,const char *name,const char *value) {
     close(fd);
 }
 
+#if TEST_PROFILE_SF_FIFO
+#include "framework-sf-fifo.h"
+#endif
+
 static void capture_trace(int trace,int reports,int index) {
     profile_write(trace,"tracing_on","0");
     profile_write(trace,"trace","\n");
     char name[24];
     snprintf(name,sizeof(name),"trace%d",index);
     int output=profile_output(reports,name);
+#if TEST_PROFILE_SF_FIFO
+    if(index==1)check(sf_find() && !atexit(sf_restore));
+#endif
     profile_write(trace,"tracing_on","1");
+#if TEST_PROFILE_SF_FIFO
+    if(!sf_enter(index)) {
+        sf_restore();
+        profile_write(trace,"tracing_on","0");
+        dprintf(2,"sf_fifo trace=%d rejected\n",index);
+        exit(7);
+    }
+#endif
     struct timespec left={2,500000000};
     int rc;
     do { rc=nanosleep(&left,&left); } while(rc && errno==EINTR);
+#if TEST_PROFILE_SF_FIFO
+    if(!sf_leave(index)) {
+        sf_restore();
+        rc=-1;
+    }
+#endif
     profile_write(trace,"tracing_on","0");
     check(!rc);
     int input=openat(trace,"trace",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
