@@ -115,7 +115,7 @@ struct OrderedVk {
     void record(Slot &slot,unsigned index,const PacificLayer &layer,int eye,XrPosef target) {
         Push p{};
         HxSwapchainGfx *sc;
-        uint32_t i;
+        uint32_t i,slice;
         XrRect2Di rect;
         int blend;
         if(layer.quad) {
@@ -125,7 +125,7 @@ struct OrderedVk {
             p.rot=pose.orientation;
             p.offset[0]=pose.position.x;p.offset[1]=pose.position.y;p.offset[2]=pose.position.z;
             p.shape[0]=q.size.width;p.shape[1]=q.size.height;
-            sc=q.swapchain;i=q.imageIndex;rect=q.rect;blend=q.blendAlpha;
+            sc=q.swapchain;i=q.imageIndex;slice=q.arraySlice;rect=q.rect;blend=q.blendAlpha;
         } else {
             const auto &v=layer.views[eye];
             p.rot=hx::qmul(hx::qconj(v.pose.orientation),target.orientation);
@@ -134,13 +134,13 @@ struct OrderedVk {
             if(l==r || t==b)return;
             p.shape[2]=1;
             p.tangent[0]=l;p.tangent[1]=b;p.tangent[2]=1.f/(r-l);p.tangent[3]=1.f/(t-b);
-            sc=v.swapchain;i=v.imageIndex;rect=v.rect;blend=v.blendAlpha;
+            sc=v.swapchain;i=v.imageIndex;slice=v.arraySlice;rect=v.rect;blend=v.blendAlpha;
         }
         p.shape[3]=blend?(layer.straight?2.f:1.f):0.f;
         p.crop[0]=float(rect.offset.x)/sc->width;p.crop[1]=float(rect.offset.y)/sc->height;
         p.crop[2]=float(rect.extent.width)/sc->width;p.crop[3]=float(rect.extent.height)/sc->height;
         auto &set=slot.input[index*2+eye];
-        VkDescriptorImageInfo image{d.sampler,sc->views[i],Read};
+        VkDescriptorImageInfo image{d.sampler,slice?sc->second[i]:sc->views[i],Read};
         VkWriteDescriptorSet ds{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         ds.dstSet=set;ds.descriptorCount=1;
         ds.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;ds.pImageInfo=&image;
@@ -170,7 +170,7 @@ struct OrderedVk {
         auto add=[&](HxSwapchainGfx *chain,unsigned index){
             for(unsigned j=0;j<n;++j)if(chains[j]==chain && indices[j]==index)return;
             chains[n]=chain;indices[n]=index;++n;
-            change(cmd,chain->images[index],Color,Read);
+            change(cmd,chain->images[index],Color,Read,chain->arraySize);
         };
         for(unsigned j=0;j<batch.count;++j) {
             auto &p=batch.items[j];
@@ -187,7 +187,7 @@ struct OrderedVk {
             for(unsigned j=0;j<batch.count;++j)record(slot,j,batch.items[j],e,v[e].pose);
             vkCmdEndRenderPass(cmd);
         }
-        for(unsigned j=0;j<n;++j)change(cmd,chains[j]->images[indices[j]],Read,Color);
+        for(unsigned j=0;j<n;++j)change(cmd,chains[j]->images[indices[j]],Read,Color,chains[j]->arraySize);
         if(!submit(slot.frame,VK_NULL_HANDLE) || !compose(window,v))return false;
         // Both submits use the same queue. The dependent warp fence also
         // covers all shader reads from the original application images.
