@@ -185,3 +185,39 @@ if vk:
             subprocess.run([tool/'spirv-val','--target-env','vulkan1.0',spv],check=True)
             words=[hex(x[0]) for x in struct.iter_unpack('<I',spv.read_bytes())]
             print('constexpr uint32_t '+stage+'[]={'+','.join(words)+'};',file=f)
+# Optional, result-only tracing for private guest startup tests. Only
+# include the bounded public call list. Never log names, paths or handles.
+if os.environ.get('PACIFIC_STARTUP_TRACE')=='1':
+    import re
+    for filename,names in (
+        ('build/runtime_go.cpp', ('CreateSession','CreateReferenceSpace','CreateSwapchain',
+            'EnumerateSwapchainFormats','EnumerateSwapchainImages','EnumerateReferenceSpaces',
+            'CreateActionSpace','SuggestInteractionProfileBindings','AttachSessionActionSets',
+            'GetCurrentInteractionProfile','BeginSession','BeginFrame','WaitFrame','EndFrame',
+            'SyncActions','LocateViews','GetViewConfigurationProperties','StringToPath')),
+        ('adapter.cpp', ('goEndFrame','goPollEvent','goAttachSessionActionSets',
+            'goEnumerateViewConfigurationViews'))):
+        src=Path(filename).read_text()
+        for name in names:
+            prefix='XRAPI_ATTR XrResult XRAPI_CALL '+name+'('
+            if src.count(prefix)!=1:
+                raise SystemExit('unexpected function count for '+name)
+            start=src.index('{',src.index(prefix))+1
+            end=src.index('\n}',start)
+            inner=src[start:end]
+            extra=''
+            if name=='CreateSwapchain':
+                extra='''    if(ci) LOG("XR_START swap width=%u height=%u layers=%u samples=%u format=%lld flags=%llu usage=%llu",
+        ci->width,ci->height,ci->arraySize,ci->sampleCount,(long long)ci->format,
+        (unsigned long long)ci->createFlags,(unsigned long long)ci->usageFlags);
+'''
+            if name=='CreateReferenceSpace':
+                extra='    if(ci) LOG("XR_START reference=%d",(int)ci->referenceSpaceType);\n'
+            src=src[:start]+'''
+'''+extra+'''    const auto code = [&]() -> XrResult {'''+inner+'''
+    }();
+    static unsigned seen;
+    if (__atomic_fetch_add(&seen,1u,__ATOMIC_RELAXED)<5 || XR_FAILED(code))
+        LOG("XR_START '''+name+''' result=%d",(int)code);
+    return code;'''+src[end:]
+        save(filename,src)
