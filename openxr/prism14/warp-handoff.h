@@ -17,7 +17,15 @@ struct WarpHandoff {
         arm(0);
         pthread_cond_signal(&posted);
     }
-    static int64_t until(int64_t now,int64_t target) {
+    static int64_t until(int64_t now,int64_t target,int64_t blocked=0) {
+#if PACIFIC_WARP_SLOW_GATE
+        // Off-phase producers leaving a long present can still jump
+        // the next warp even if their acquire narrowly precedes it.
+        if(blocked>=5000000 && target>0 && now<target && now>=target-4500000)
+            return now<target-500000 ? now+5500000 : target+5000000;
+#else
+        (void)blocked;
+#endif
 #if PACIFIC_WARP_GRACE
         // Leave time for the due warp to finish dequeueing and reacquire
         // the lock. A spurious wake never extends either deadline.
@@ -35,11 +43,11 @@ struct WarpHandoff {
         return now-target<cap-budget ? now+budget : target+cap;
     }
     enum Outcome { Skipped, Posted, Timeout };
-    Outcome yieldIfDue(pthread_mutex_t *lock) {
+    Outcome yieldIfDue(pthread_mutex_t *lock,int64_t blocked=0) {
         auto ticket=__atomic_load_n(&due,__ATOMIC_ACQUIRE);
         if(!ticket)return Skipped;
         auto start=hxp::nowNs();
-        auto limit=until(start,ticket);
+        auto limit=until(start,ticket,blocked);
         if(!limit)return Skipped;
         timespec ts{time_t(limit/1000000000),long(limit%1000000000)};
         auto result=Posted;

@@ -384,7 +384,7 @@ bool transfer(HxSwapchainGfx *sc,uint32_t i,bool acquire,bool vk) {
     if(acquire && vk && started && grid && !closing && !failed &&
        !queueOwners && latest[0].swapchain)
 #if PACIFIC_WARP_TICKETS
-        result=handoff.yieldIfDue(&lock);
+        result=handoff.yieldIfDue(&lock,locked-enter);
 #else
         handoff.yieldIfDue(&lock);
 #endif
