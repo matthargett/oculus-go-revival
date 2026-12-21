@@ -121,6 +121,15 @@ case ${PACIFIC_GRID_ANCHOR:-0} in
        files+=(-DPACIFIC_GRID_ANCHOR=1 "-DPACIFIC_GRID_LEAD_NS=$((lead*1000))") ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_GL_SCAN:-0} in
+    0) ;;
+    # Keep the half-rate Vulkan handoff and repeat predictors unchanged.
+    1) [[ $PACIFIC_DIRECT_GL = 1 && ${PACIFIC_GRID_ANCHOR:-0} = 1 &&
+          ${PACIFIC_APP_HZ:-36} = 36 && ${PACIFIC_WARP_SPLIT:-0} = 0 &&
+          ${PACIFIC_WARP_DRAIN:-0} = 0 && ${PACIFIC_WARP_SLACK:-0} = 0 ]] || exit 2
+       files+=(-DPACIFIC_GL_SCAN=1) ;;
+    *) exit 2 ;;
+esac
 case ${PACIFIC_WARP_HANDOFF:-0} in
     0) ;;
     1) [[ ${PACIFIC_GRID:-0} = 1 && $USE_VK = 1 ]] || exit 2
