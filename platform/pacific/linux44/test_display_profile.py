@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Offline input checks for the opt-in display profiling guest."""
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -26,6 +27,22 @@ class Profile(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'activities display lab'):
                 guest(Path('unused'), **{key: False})
 
+    def test_fifo_requires_profile(self):
+        with self.assertRaisesRegex(ValueError, '--profile-sf-fifo requires --profile-display'):
+            guest(None, profile_sf_fifo=True)
+        with self.assertRaisesRegex(ValueError, 'ordinary display scheduling baseline'):
+            guest(Path('unused'), profile_sf_fifo=True, display_rtprio=True)
+        with self.assertRaisesRegex(ValueError, 'activities display lab'):
+            guest(Path('unused'), profile_sf_fifo=True, activities=False)
+
+    def test_fifo_policy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            exe = Path(folder)/'fifo'
+            source = Path(__file__).with_name('test_sf_fifo.c')
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
+                            source, '-o', exe], check=True)
+            subprocess.run([exe], check=True, capture_output=True)
+
     def test_pins(self):
         self.assertEqual(DISPLAY_PROFILES, {
             902216: 'e892b57f24c284a24c2f5fc414176a97711b0b013e63566d495817610cd57793',
@@ -47,6 +64,7 @@ class Profile(unittest.TestCase):
             helper = root/'bin'/'helper'
             helper.write_bytes(payload)
             checked = guest(helper)
+            self.assertEqual(guest(helper, profile_sf_fifo=True), checked)
             helper.write_bytes(b'a'*len(payload))
             self.assertEqual(checked, payload)
             with self.assertRaisesRegex(ValueError, 'digest'):

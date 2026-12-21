@@ -71,6 +71,10 @@ DISPLAY_PROFILES = {
 
 def display_profile(args):
     path = getattr(args, "profile_display", None)
+    if getattr(args, "profile_sf_fifo", False):
+        require(path is not None, "--profile-sf-fifo requires --profile-display")
+        require(not getattr(args, "display_rtprio", False),
+                "--profile-sf-fifo requires an ordinary display scheduling baseline")
     if path is None:
         return None
     require(args.activities and args.composer and args.zygote and args.kgsl and
@@ -239,6 +243,8 @@ class Lineage:
                 if self.reader:
                     require({"CONFIG_MISCFIFO=y", "CONFIG_OCULUS_MINISENSOR_SPI=y"} <= config,
                             "BMI055 reader requires the Pacific minisensor and FIFO drivers")
+                if getattr(self.args, "profile_sf_fifo", False):
+                    profile_flags.append("-DTEST_PROFILE_SF_FIFO=1")
                 size, digest, count = {
                     "probe": (5324800, "222586987bf25425537780edb15de53a4866b46c7ddef8fdcbf2ac605d2106b5", 1),
                     "services": (502464512, "e12b5fb4ad8f462a4ba7bc341c61f9af660de9170391d8eaa28ff9b823670e7f", 32),
@@ -372,6 +378,8 @@ if __name__ == "__main__":
     cli.add_argument("--panel", action="store_true", help="enable a shell framebuffer test on the Go")
     cli.add_argument("--allocator", type=Path)
     cli.add_argument("--stereo",type=Path)
+    cli.add_argument("--profile-sf-fifo", action="store_true",
+                     help="test SurfaceFlinger main thread FIFO 2 during display trace 2 only")
     cli.add_argument("--profile-display", type=Path, metavar="HELPER",
                      help="enable private PMU and frame traces with a pinned static helper")
     cli.add_argument("--health", action="store_true", help="add read-only vendor battery diagnostics")
