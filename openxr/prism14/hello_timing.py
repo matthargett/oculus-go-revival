@@ -35,13 +35,15 @@ def analyze(log,text,pkg):
     component = pkg+'/android.app.NativeActivity'
     if 'Status: ok' not in text or not re.search(r'mCurrentFocus=.* '+re.escape(component)+r'\}',text):
         raise ValueError('no focus')
-    if ('OpenXR-Loader Got runtime: package: org.gorevival.openxr,' not in log or
-            'PacificXR Loader negotiation result 0' not in log or
+    broker = 'OpenXR-Loader Got runtime: package: org.gorevival.openxr,' in log
+    manifest = ('RuntimeInterface::LoadRuntime succeeded loading runtime defined in manifest file '
+                '/odm/etc/openxr/1/active_runtime.aarch64.json using interface version 1 ' in log)
+    if (broker==manifest or 'PacificXR Loader negotiation result 0' not in log or
             'PacificXR NativeActivity surface path=runtime child' not in log):
         raise ValueError('missing runtime or child')
     history, rows = join(log,text,activity=component)
     stamps = decode(log)
-    return dict(package=pkg, guard_skips=log.count('PacificXR XR_GUARD '),
+    return dict(package=pkg, discovery='broker' if broker else 'odm', guard_skips=log.count('PacificXR XR_GUARD '),
                 exact_present=history['confirmed'], all=summarize(rows,stamps),
                 after_first_second=summarize([r for r in rows if r[0]>=rows[0][0]+10**9],stamps))
 
