@@ -104,8 +104,10 @@ s=(scene/'subrect.h').read_text()
 save('bounds.h',s[:s.index('// The Go compositor')].replace('#include <VrApi_Helpers.h>','')+'}\n')
 s=(root/'layers.h').read_text().replace('#include <VrApi_Types.h>', 'constexpr int ovrMaxLayerCount=1;')
 save('layers.h',s)
+# A client may target Vulkan 1.0 on the Pacific 1.1 driver. The compositor
+# only needs 1.0 core commands and Android surface/swapchain extensions.
 s=(root/'vk_entries.h').read_text()
-s=inject(s,'    p->minApiVersionSupported =','    asInstance(h)->gfxRequirementsQueried', '''    p->minApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
+s=inject(s,'    p->minApiVersionSupported =','    asInstance(h)->gfxRequirementsQueried', '''    p->minApiVersionSupported = XR_MAKE_VERSION(1, 0, 0);
     p->maxApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
 ''')
 s=inject(s,'    if (go_vk::path == go_vk::Path::Shared', '    VkInstanceCreateInfo ci', '''    // Never mix a private HAL with platform WSI objects.
@@ -120,7 +122,7 @@ if vk:
     with open('build/present.h','w') as f:
         for stage in ['vert','frag']:
             spv=Path('build/present.'+stage+'.spv')
-            subprocess.run([tool/'glslc','--target-env=vulkan1.1','-O','present.'+stage,'-o',spv],check=True)
-            subprocess.run([tool/'spirv-val','--target-env','vulkan1.1',spv],check=True)
+            subprocess.run([tool/'glslc','--target-env=vulkan1.0','-O','present.'+stage,'-o',spv],check=True)
+            subprocess.run([tool/'spirv-val','--target-env','vulkan1.0',spv],check=True)
             words=[hex(x[0]) for x in struct.iter_unpack('<I',spv.read_bytes())]
             print('constexpr uint32_t '+stage+'[]={'+','.join(words)+'};',file=f)
