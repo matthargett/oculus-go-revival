@@ -71,6 +71,8 @@ DISPLAY_PROFILES = {
 
 def display_profile(args):
     path = getattr(args, "profile_display", None)
+    require(not getattr(args, "profile_sf_split", False) or getattr(args, "profile_sf_fifo", False),
+            "--profile-sf-split requires --profile-sf-fifo")
     if getattr(args, "profile_sf_fifo", False):
         require(path is not None, "--profile-sf-fifo requires --profile-display")
         require(not getattr(args, "display_rtprio", False),
@@ -245,6 +247,8 @@ class Lineage:
                             "BMI055 reader requires the Pacific minisensor and FIFO drivers")
                 if getattr(self.args, "profile_sf_fifo", False):
                     profile_flags.append("-DTEST_PROFILE_SF_FIFO=1")
+                    if getattr(self.args, "profile_sf_split", False):
+                        profile_flags.append("-DTEST_PROFILE_SF_SPLIT=1")
                 size, digest, count = {
                     "probe": (5324800, "222586987bf25425537780edb15de53a4866b46c7ddef8fdcbf2ac605d2106b5", 1),
                     "services": (502464512, "e12b5fb4ad8f462a4ba7bc341c61f9af660de9170391d8eaa28ff9b823670e7f", 32),
@@ -378,8 +382,10 @@ if __name__ == "__main__":
     cli.add_argument("--panel", action="store_true", help="enable a shell framebuffer test on the Go")
     cli.add_argument("--allocator", type=Path)
     cli.add_argument("--stereo",type=Path)
+    cli.add_argument("--profile-sf-split", action="store_true",
+                     help="pair FIFO 2 on CPUs 0–1 with a PrismWarp CPU 2–3 trial in trace 2")
     cli.add_argument("--profile-sf-fifo", action="store_true",
-                     help="test SurfaceFlinger main thread FIFO 2 during display trace 2 only")
+                     help="test SurfaceFlinger main thread FIFO 2 in trace 2, or both traces with --profile-sf-split")
     cli.add_argument("--profile-display", type=Path, metavar="HELPER",
                      help="enable private PMU and frame traces with a pinned static helper")
     cli.add_argument("--health", action="store_true", help="add read-only vendor battery diagnostics")
