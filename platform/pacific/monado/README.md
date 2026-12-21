@@ -131,3 +131,80 @@ Keep keys, APKs and device logs private.
 [end]: https://gitlab.freedesktop.org/monado/monado/-/blob/1f117617d2589fe9d6e163f94cca8df5a3df3edd/src/xrt/state_trackers/oxr/oxr_session_frame_end.c#L1869-1949
 [exit]: https://gitlab.freedesktop.org/monado/monado/-/blob/1f117617d2589fe9d6e163f94cca8df5a3df3edd/src/xrt/state_trackers/oxr/oxr_session.c#L624-642
 [license]: https://gitlab.freedesktop.org/monado/monado/-/blob/1f117617d2589fe9d6e163f94cca8df5a3df3edd/LICENSE
+
+## Optional Pacific HMD component
+
+[The service-side adapter fixture](profile/pacific.hpp) derives from the
+pinned upstream xrt_device type and implements three callbacks. Tests use
+the real Monado xrt_device_get_tracked_pose, xrt_device_get_view_poses
+and xrt_device_compute_distortion entry points. The C++ object owns its
+inputs and panel storage. It has no prober, compositor, destroy callback
+or lifetime integration. Never hand this test object to a live service
+or free it with u_device_free. Move its callbacks into a service-owned
+driver with the matching lifecycle and process admission before use.
+
+The [pose protocol](../../../openxr/prism14/pose.h) carries the existing
+fusion output. Before initialization, report no valid pose. While fresh,
+return tracked orientation and a valid, fixed origin. On loss, hold the
+last orientation and clear tracking. Never report tracked position.
+Read the calibrated sample outside the compositor callback. There is no
+motion prediction, historic lookup, recenter UX or synthetic controller.
+A request preceding the current sample or over two display periods ahead
+gets the held orientation without tracking. The test uses a nominal
+72 Hz clock and 63.5 mm IPD. Do not derive user IPD from lens spacing.
+
+For each eye the device exposes a 90° field in both axes and a native
+1280×1440 image. The Go's RGB tangents use downward-positive Y. The
+[upstream mesh builder][mesh] samples the driver on a uniform grid.
+Retain out-of-range coordinates and use the same diagonal as the two
+calibration triangles per cell. The [mesh shader][meshshader] applies
+the vertex rotation and the UV-to-ray transform. Rotate the final output
+once. Confirm the actual window orientation before selecting the portrait
+variant.
+
+### Host tests
+
+Set REPO to this checkout and MONADO to the pinned source. Run from
+platform/pacific/monado. Use a C++17 compiler.
+
+```sh
+unset PACIFIC_MESH
+bash profile/host.sh
+export PACIFIC_MESH=/private/path/to/validated-pacific-v6-mesh
+bash profile/host.sh
+```
+
+Both the synthetic and private tests checked 16,900 UV queries (101,400
+RGB tangent components) through the Monado interface. Maximum absolute
+errors were 1.20×10⁻⁷ and 2.39×10⁻⁷ respectively, rounded up. The grid
+covers both eyes in both orientations and the 65×65 vertex positions
+used by the default mesh builder. The test also checks invalid arguments,
+clock boundaries, lost status, malformed packets, held orientation and
+recovery. These are mathematical checks. They cannot prove optical fit.
+
+### Disposable Android test
+
+Use the same private, offline activity guest and toolchain as the first
+test. With PACIFIC_MESH set to the actual local calibration, build using
+`PACIFIC_MONADO_PROFILE=1 bash build.sh`. This creates profile.apk, which
+contains calibration data. Keep it local. This variant uses the same
+application ID and signing key as monado.apk. Verify the locally built APK
+and its signer before installation in a guest with trusted packages only.
+
+Use the [separate motion reader](../../../openxr/prism14/MOTION.md)
+with the optional IMU_MONADO_PROBE=1 package policy. Stage profile.apk
+under /data/local/tmp/apks and invoke `run.sh profile` through the guest
+runner. Keep the default admission list unchanged for other boots. The
+reader checks ownership of an exact app directory. This is suitable for
+a disposable lab only. A product should authorize the runtime service
+directly and keep sensor transport out of app processes.
+
+The optional APK repeats the original graphics check, then exercises
+the callbacks. Inspect GoMonado and GoProfile records separately. The
+live check requires a system-UID peer, 96 complete packets and multiple
+advancing gyro timestamps. It then withholds samples locally for 35 ms.
+Expected held flags are 3 (orientation and position valid, neither
+tracked). The motion service itself continues running.
+
+[mesh]: https://gitlab.freedesktop.org/monado/monado/-/blob/1f117617d2589fe9d6e163f94cca8df5a3df3edd/src/xrt/auxiliary/util/u_distortion_mesh.c#L35-124
+[meshshader]: https://gitlab.freedesktop.org/monado/monado/-/blob/1f117617d2589fe9d6e163f94cca8df5a3df3edd/src/xrt/auxiliary/render/shaders/mesh.vert

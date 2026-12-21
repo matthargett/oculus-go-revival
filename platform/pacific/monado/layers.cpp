@@ -410,6 +410,10 @@ Java_org_gorevival_xr14_monado_Probe_probe(JNIEnv*,jclass) {
         manager && ASensorManager_getDefaultSensor(manager,ASENSOR_TYPE_ACCELEROMETER),
         manager && ASensorManager_getDefaultSensor(manager,ASENSOR_TYPE_GYROSCOPE));
     bool ok=Run().run();
+#ifdef PACIFIC_MONADO_PROFILE
+    extern bool profile_check();
+    ok=profile_check() && ok;
+#endif
     LOG("finished pass=%d",ok);
     return ok;
 }
