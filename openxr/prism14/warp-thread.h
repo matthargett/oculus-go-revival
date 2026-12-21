@@ -22,6 +22,12 @@
 #if PACIFIC_GRID_ANCHOR
 #include "panel-clock.h"
 #endif
+#if PACIFIC_ORDERED
+namespace wsi {
+bool composeOrdered(ANativeWindow*,const HxComposeView*,const PacificLayers&,uint64_t);
+void resetOrdered();
+}
+#endif
 namespace warp {
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_t thread;
@@ -32,6 +38,9 @@ static WarpHandoff handoff;
 #endif
 static HxComposeView latest[2];
 static uint64_t source;
+#if PACIFIC_ORDERED
+#include "ordered.h"
+#endif
 static bool grid;
 #if PACIFIC_WARP_SPLIT
 static WarpLoan loan;
@@ -136,6 +145,9 @@ void late(const HxComposeView *views) {
 }
 XrQuaternionf rotation(int eye) {return delta[eye];}
 struct GL {
+#if PACIFIC_ORDERED
+    OrderedGL composer;
+#endif
     EGLContext ctx;
     GLuint vao,buf[2],program;
     GLint uv,q,light;
@@ -240,11 +252,20 @@ struct GL {
         if(produced) {
             glWaitSync(produced,0,GL_TIMEOUT_IGNORED);glDeleteSync(produced);produced=nullptr;
         }
-        late(latest);
+        auto *rendered=latest;
+#if PACIFIC_ORDERED
+        if(ordered.count) {
+            if(!composer.draw())return false;
+            rendered=composer.views;
+            glUseProgram(program);
+            glBindVertexArray(vao);
+        }
+#endif
+        late(rendered);
         glUniform1f(light,gain());
         glClear(GL_COLOR_BUFFER_BIT);
         for(int e=0;e<2;++e) {
-            auto &v=latest[e];auto *sc=v.swapchain;auto &r=v.rect;
+            auto &v=rendered[e];auto *sc=v.swapchain;auto &r=v.rect;
             if(width<height)glViewport(0,e?0:height/2,width,e?height/2:height-height/2);
             else glViewport(e?width/2:0,0,e?width-width/2:width/2,height);
             glUniform4fv(q,1,&delta[e].x);
@@ -270,6 +291,11 @@ struct GL {
             inspected=true;
         }
 #endif
+#if PACIFIC_ORDERED
+        if(ordered.count) {
+            if(!composer.consumed())return false;
+        } else
+#endif
         for(auto &v:latest) {
             auto &sync=v.swapchain->consumed[v.imageIndex];
             if(sync)glDeleteSync(sync);
@@ -282,6 +308,9 @@ struct GL {
     void stop(HxSessionGfx *s) {
         if(!ctx)return;
         if(eglGetCurrentContext()==ctx) {
+#if PACIFIC_ORDERED
+            composer.stop();
+#endif
             glFinish();glDeleteBuffers(2,buf);glDeleteVertexArrays(1,&vao);
             if(program)glDeleteProgram(program);
             eglMakeCurrent(s->display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -350,6 +379,11 @@ static void *run(void *p) {
         auto info=post?history.begin(frame,published,before):frame_history::History::Frame{};
 #endif
         if(grid && post)lastWarp=hxp::nowNs();
+#if PACIFIC_ORDERED
+        if(post && s->vulkan && ordered.count)
+            ok=wsi::composeOrdered(s->window,latest,ordered,frame);
+        else
+#endif
         if(post)ok=s->vulkan?wsi::compose(s->window,latest):gl.draw();
         else ++busy;
 #if PACIFIC_WARP_HANDOFF
@@ -505,10 +539,14 @@ void stop() {
     pacific_grid::markScene(0);
 #endif
 #endif
+#if PACIFIC_ORDERED
+    ordered.count=0;
+    wsi::resetOrdered();
+#endif
     produced=nullptr;source=0;queueOwners=tracked=0;maxAngle=0;
     memset(latest,0,sizeof(latest));started=closing=failed=false;
 }
-bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
+bool publish(HxSessionGfx *s,const HxComposeView *v,float hz,const PacificLayers *layers=nullptr) {
     GLsync done=nullptr;
     if(!s->vulkan) {
         if(eglGetCurrentContext()!=s->context)return false;
@@ -518,6 +556,10 @@ bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
     producerLock();
     if(produced)glDeleteSync(produced);
     produced=done;
+#if PACIFIC_ORDERED
+    ordered.count=layers?layers->count:0;
+    if(ordered.count)memcpy(ordered.items,layers->items,ordered.count*sizeof(PacificLayer));
+#endif
     ++source;memcpy(latest,v,sizeof(latest));
 #ifdef PACIFIC_FRAME_HISTORY
     published=hxp::nowNs();
@@ -570,6 +612,12 @@ bool transfer(HxSwapchainGfx *sc,uint32_t i,bool acquire,bool vk) {
 #endif
     bool ok=!failed && !closing;
     if(acquire) {
+#if PACIFIC_ORDERED
+        if(ordered.count)forEachSource([&](HxSwapchainGfx *chain,unsigned image){
+            if(sc==chain && i==image)latest[0].swapchain=nullptr;
+            return true;
+        });
+#endif
         for(auto &v:latest)if(v.swapchain==sc && v.imageIndex==i)latest[0].swapchain=nullptr;
         if(vk) {
             int64_t before=hxp::nowNs();

@@ -2,6 +2,7 @@
 // Present the last released images from the two independent XR swapchains
 // directly from the application's Vulkan queue into Android's native window.
 #include "vk.h"
+#include "layers.h"
 #include "audit.h"
 #ifdef PACIFIC_WARP
 #include "build/lens.h"
@@ -304,8 +305,17 @@ bool submit(Frame &f,VkSemaphore ready) {
     CHECK(vkQueueSubmit(d.queue,1,&si,f.fence));
     return true;
 }
+#if PACIFIC_ORDERED
+#include "ordered-vk.h"
+#endif
 } // namespace
 
+#if PACIFIC_ORDERED
+bool composeOrdered(ANativeWindow *w,const HxComposeView *v,const PacificLayers &batch,uint64_t source) {
+    return layered.draw(w,v,batch,source);
+}
+void resetOrdered() { layered.seen=0; }
+#endif
 bool bind(const XrGraphicsBindingVulkanKHR &b) {
     if(b.type!=XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR || !b.device || !b.instance || b.instance!=go_vk::instance ||
         b.physicalDevice!=go_vk::physical || d.vk) return false;
@@ -334,6 +344,9 @@ void detach() {
 void stop() {
     if(!d.vk)return;
     detach();
+#if PACIFIC_ORDERED
+    layered.stop();
+#endif
     capture.release();
     for(auto &f:d.frames) {
         vkDestroyFence(d.vk,f.fence,nullptr);
