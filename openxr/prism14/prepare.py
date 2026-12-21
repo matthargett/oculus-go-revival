@@ -114,6 +114,16 @@ s=inject(s,'    if (go_vk::path == go_vk::Path::Shared', '    VkInstanceCreateIn
     if (create != (PFN_vkCreateInstance)go_vk::get(nullptr,"vkCreateInstance"))
         return XR_ERROR_GRAPHICS_DEVICE_INVALID;
 ''')
+s=inject(s,'    if (go_vk::instance && go_vk::instance != inst)', '    auto enumerate =', '''    // Legacy Vulkan clients own and may replace their VkInstance between
+    // sessions. The old handle need no longer be alive. Never retarget a
+    // live compositor or a runtime-created Vulkan2 instance here.
+    if (go_vk::instance && go_vk::instance != inst) {
+        auto *owner=asInstance(h);
+        if (owner->session || !extEnabled(owner,XR_KHR_VULKAN_ENABLE_EXTENSION_NAME) ||
+            extEnabled(owner,XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME))
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+''')
 s=s.replace('    go_vk::instance = inst;', '    if (props.apiVersion<VK_API_VERSION_1_1) return XR_ERROR_GRAPHICS_DEVICE_INVALID;\n    go_vk::instance = inst;')
 save('vk_entries.h',s)
 if vk:
