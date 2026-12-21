@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Usage and boundaries in AUTOMATION.md. Disposable RAM sessions only.
 import fs from 'node:fs';
+import {pages as corrections,intercept,menu} from './fixes.mjs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {execFileSync} from 'node:child_process';
 import {configurePage,endSession,finished,inspect,sampleRoot,snapshot,spec} from './controls.mjs';
@@ -17,6 +18,23 @@ if(destroyControl&&(input.length!==1||input[0]!=='layers-samples/destroy-layer.h
 const plan=input.map(page=>spec(page,process.env.VARIANT||'default'));
 const projection=process.env.COMPAT==='projection';
 if(process.env.COMPAT&&!projection)throw Error('Unknown compatibility experiment');
+const sourceControl=process.env.PACIFIC_SOURCE_CONTROL==='1';
+const menuControl=process.env.PACIFIC_MENU_CONTROL==='1';
+if(menuControl&&(!sourceControl||input.length!==1||input[0]!=='layers-samples/eqrt-video.html'))
+  throw Error('Menu control requires the corrected video page alone');
+let proof,menuProof,failed;
+if(sourceControl){
+  if(projection||destroyControl||process.env.VARIANT||input.some(page=>!corrections.has(page)||page===menu))
+    throw Error('Corrected source controls must run separately');
+  out('CONTROL ONLY: corrected source excluded from the native matrix');
+}
+const videoStats=process.env.PACIFIC_VIDEO_STATS==='1';
+if(videoStats){
+  if(plan.some(c=>!c.media&&c.page!=='layers-samples/eqrt-video.html'))
+    throw Error('Use video evidence only for video pages');
+  for(const config of plan)config.videoStats=true;
+  observer+='\n'+fs.readFileSync(new URL('./video-observer.js',import.meta.url),'utf8');
+}
 if(projection&&destroyControl)throw Error('Choose one compatibility control');
 if(projection){
   if(plan.some(config=>!config.redraw))throw Error('Only the four WebGPU geometric pages are supported');
@@ -83,10 +101,23 @@ async function connect(){
   ws.onmessage=({data})=>{
     const m=JSON.parse(data);
     if(pending.has(m.id)){pending.get(m.id)(m);return;}
+    if(sourceControl&&m.method==='Fetch.requestPaused'){
+      const asset=menuControl&&m.params.request.url===root.href+menu?menu:pg;
+      intercept(call,m.params,asset,root.href).then(result=>{
+        if(asset===menu)menuProof=result;
+        else proof=result;
+        out('corrected-source',asset,JSON.stringify(result));
+      }).catch(e=>{
+        failed=e;
+        out('correction-rejected',pg,e.message);
+        call('Fetch.failRequest',{requestId:m.params.requestId,errorReason:'Aborted'}).catch(()=>{});
+      });
+      return;
+    }
     if(m.method==='Runtime.consoleAPICalled'){
       const args=m.params.args.map(a=>a.value||a.description||'').join(' ');
       if(/Injected Layers Polyfill/.test(args))polyfill=true;
-      if(/Injected Layers Polyfill/.test(args)||/error|warning/.test(m.params.type)||
+      if(/Injected Layers Polyfill|multiview2? extension is/.test(args)||/error|warning/.test(m.params.type)||
          /XRWEB (session|draw|fatal|xr:packed)/.test(args))out('console',args.slice(0,240));
     }
     if(m.method==='Runtime.exceptionThrown')out('exception',m.params.exceptionDetails.exception?.description?.slice(0,220));
@@ -99,6 +130,12 @@ async function connect(){
   });
   await call('Page.enable');await call('Runtime.enable');
   await checkSite();
+  if(sourceControl){
+    await call('Network.enable');
+    await call('Network.setCacheDisabled',{cacheDisabled:true});
+    await call('Fetch.enable',{patterns:[...new Set(menuControl?[...input,menu]:input)].map(page=>({
+      urlPattern:root.href+page,resourceType:page===menu?'Script':'Document',requestStage:'Response'}))});
+  }
   // Guard the instrumentation in case of a navigation away from this tab.
   await call('Page.addScriptToEvaluateOnNewDocument',{
     source:'if(location.origin==='+JSON.stringify(root.origin)+'&&location.pathname.startsWith('+
@@ -134,7 +171,7 @@ function serialized(fn,...args){
 }
 async function run(config){
   const {page,variant}=config;
-  budget();pg=page;
+  budget();pg=page;proof=null;menuProof=null;failed=null;
   out('start',page);
   await checkSite();
   await ensureVisible();
@@ -144,6 +181,8 @@ async function run(config){
   const r=await call('Page.navigate',{url});
   if(r.errorText)throw Error(r.errorText);
   await wait(340);
+  if(failed)throw failed;
+  if(sourceControl&&!proof)throw Error('Missing correction proof');
   let state,activated='none',configured=['default','tracking'].includes(variant);
   const info=serialized(inspect,config,url);
   for(let i=0;i<65;i++){
@@ -162,6 +201,8 @@ async function run(config){
     await wait(120);
   }
   await checkSite(url);
+  if(failed)throw failed;
+  if(menuControl&&!menuProof)throw Error('Missing menu module correction proof');
   if(!configured)throw Error('Could not set sample variant');
   if(!state || state.hidden)throw Error('Sample did not load in foreground');
   out('button',JSON.stringify(state));
@@ -219,6 +260,14 @@ async function run(config){
     })`);
     out('control-only',page,JSON.stringify(sample));
     if(!sample.control?.counts)throw Error('Destroy control not installed');
+  }else if(sourceControl){
+    sample.variant='corrected-source'+(sample.variant==='bunny'?'-bunny':'');
+    sample.correction=proof;
+    if(menuControl){
+      sample.variant='corrected-source-menu-bunny';
+      sample.menuCorrection=menuProof;
+    }
+    out('control-only',page,JSON.stringify(sample));
   }else out('result',page,JSON.stringify(sample));
   if(sample.sessions?.some(x=>x.mode==='immersive-vr' && x.status==='requested'))
     throw Error('Unresolved immersive request');
@@ -233,6 +282,10 @@ finally{
   if(controlID){
     try{await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:controlID},2000);}
     catch(e){out('control cleanup failed',e.message);process.exitCode=1;}
+  }
+  if(sourceControl&&ws?.readyState===1){
+    try{await call('Fetch.disable',{},2000);}
+    catch(e){out('Fetch cleanup failed',e.message);process.exitCode=1;}
   }
   if(granted){
     try{await call('Browser.resetPermissions',{},2000);out('permissions reset');}
