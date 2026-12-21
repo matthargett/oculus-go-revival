@@ -207,6 +207,18 @@ static void *run(void *p) {
         else ++busy;
 #if PACIFIC_WARP_HANDOFF
         if(grid && post && s->vulkan)handoff.complete();
+#if PACIFIC_WARP_EARLY
+        // A late repeat cannot take the drain path. Publish its successor
+        // before unlocking, or a blocked producer may see no ticket at all.
+        int64_t armed=0;
+        if(grid && post && ok && s->vulkan && last && frame==last) {
+            const auto done=hxp::nowNs();
+            if(done-lastWarp>=5000000) {
+                armed=pacific_grid::next(done,lastWarp,period,0);
+                handoff.arm(armed);
+            }
+        }
+#endif
 #endif
         if(!ok)failed=true; // block reacquisition after a failed draw or submit
         pthread_mutex_unlock(&lock);
@@ -281,6 +293,10 @@ static void *run(void *p) {
             if(defer)next+=period;
 #endif
 #if PACIFIC_WARP_HANDOFF
+#if PACIFIC_WARP_EARLY
+            if(armed)next=armed;
+            else
+#endif
             if(s->vulkan)handoff.arm(next);
 #endif
             pacific_grid::sleepTo(next);

@@ -18,8 +18,21 @@ struct WarpHandoff {
         pthread_cond_signal(&posted);
     }
     static int64_t until(int64_t now,int64_t target) {
-        if(target<=0 || now<target || now-target>=2750000)return 0;
-        return now-target<750000 ? now+2000000 : target+2750000;
+#if PACIFIC_WARP_GRACE
+        // Leave time for the due warp to finish dequeueing and reacquire
+        // the lock. A spurious wake never extends either deadline.
+        constexpr int64_t cap=5000000, budget=4000000;
+#else
+        constexpr int64_t cap=2750000, budget=2000000;
+#endif
+#if PACIFIC_WARP_EARLY
+        // Catch an off-phase producer emerging from a late present just
+        // before the next warp. Never extend the actual wait budget.
+        if(target<=0 || now<target-2500000 || now-target>=cap)return 0;
+#else
+        if(target<=0 || now<target || now-target>=cap)return 0;
+#endif
+        return now-target<cap-budget ? now+budget : target+cap;
     }
     enum Outcome { Skipped, Posted, Timeout };
     Outcome yieldIfDue(pthread_mutex_t *lock) {
