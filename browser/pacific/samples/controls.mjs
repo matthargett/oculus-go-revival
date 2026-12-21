@@ -80,6 +80,7 @@ export function snapshot(config) {
               document.body?.innerText || '').slice(-320);
   const nativeMedia=typeof window.XRMediaBinding?.prototype?.createEquirectLayer==='function';
   const sample={...report,text,visible:document.visibilityState==='visible',mediaBinding:nativeMedia};
+  if(config.videoStats)sample.video=window.__xrVideoStats?.();
   if(config.projection)sample.compatibility=window.__pacificProjection;
   if(config.bench){
     sample.spacewarp=document.querySelector('#spacewarp-status')?.textContent.slice(-180);
@@ -111,6 +112,7 @@ export function finished(config,s,elapsed,clicked) {
       (s.compatibility?.submitted>=15&&s.compatibility.validated>=1&&/needsRedraw cleared/.test(s.text))||elapsed>=15000;
   if(config.redraw)return /needsRedraw cleared|Error:/.test(s.text)||elapsed>=10000;
   if(config.probe)return /30-stereo-submissions/.test(s.text)||elapsed>=10000;
+  if(config.videoStats)return x.completed>=15&&s.video?.elapsed>=3000||elapsed>=10000;
   if(config.media)return x.completed>=15||elapsed>=10000;
   return (x.stereo>=15&&x.completed>=15)||elapsed>=6500;
 }

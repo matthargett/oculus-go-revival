@@ -1,0 +1,50 @@
+{
+  "layers-samples/cyld-layer.html": {
+    "before": "4e80ee84745529e35269e03882f4cb1bcfaef6411b83c464044acf25b4da5183",
+    "after": "84e9446537e3a7f1eebb6a8f5d2f845f34184c9553a0ee5d00c19045dfbb103c",
+    "edits": [
+      [
+        "      let force_mono = false;\n      for (let source of xrSession.inputSources) {\n        force_mono |= buttonPressedThisFrame(source.gamepad, 0);\n      }\n      cyldLayer.forceMonoPresentation = force_mono;",
+        "      // The first frame can arrive before the cylinder image has loaded.\n      if (cyldLayer) {\n        let force_mono = false;\n        for (let source of xrSession.inputSources) {\n          if (source.gamepad && buttonPressedThisFrame(source.gamepad, 0)) {\n            force_mono = true;\n            break;\n          }\n        }\n        cyldLayer.forceMonoPresentation = force_mono;\n      }"
+      ]
+    ]
+  },
+  "layers-samples/proj-multiview.html": {
+    "before": "fb82a9197e158da652c0186d1e59ec4ccecf7a54b15bfd16e171a135432c9981",
+    "after": "27b10f5b30950a19703a404731eb09200fdbc6d5329d6a77caca055e94c06a20",
+    "edits": [
+      [
+        "      return tempWebGLContext.getExtension('OCULUS_multiview') != null;",
+        "      return tempWebGLContext.getExtension('OCULUS_multiview') != null ||\n        tempWebGLContext.getExtension('OVR_multiview2') != null;"
+      ]
+    ]
+  },
+  "layers-samples/eqrt-video.html": {
+    "before": "093cbf43d2eb4d2f0598f38c8c276ce35f40c157df67ca5e996356f9129a11ac",
+    "after": "84cfe3652a9092f33675c01c9e62016573d43849a829b0d3c37d8d19c161a8ab",
+    "edits": [
+      [
+        "      if (eqrtLayer && (eqrtVideoNeedsUpdate || eqrtLayer.needsRedraw)) {",
+        "      if (eqrtLayer && eqrtVideoElement.readyState >= eqrtVideoElement.HAVE_CURRENT_DATA &&\n          (eqrtVideoNeedsUpdate || eqrtLayer.needsRedraw)) {"
+      ],
+      [
+        "        let glayer = xrGLFactory.getSubImage(eqrtLayer, frame);\n\n        // TEXTURE_CUBE_MAP expects the Y to be flipped for the faces and it already\n        // is flipped in our texture image.",
+        "        // Both eyes share one texture in the packed video layouts. Request\n        // a valid eye and upload the complete video frame to that texture.\n        const eye = eqrtLayer.layout === 'mono' ? 'none' : 'left';\n        let glayer = xrGLFactory.getSubImage(eqrtLayer, frame, eye);\n"
+      ],
+      [
+        "        force_mono |= buttonPressedThisFrame(source.gamepad, 4);",
+        "        if (source.gamepad) {\n          force_mono |= buttonPressedThisFrame(source.gamepad, 4);\n        }"
+      ]
+    ]
+  },
+  "js/render/nodes/menu-system.js": {
+    "before": "912d686c9ec86791c3e2b35fb9b0af5a5eb23940afd7a2e04ec2afa6c16e57ca",
+    "after": "e4b661a10edebd84e01fe22bfebf2ed0efa08f1f433acaacdbd786d6ac3b100d",
+    "edits": [
+      [
+        "        let pose = frame.getPose(source.gripSpace, refSpace);\n        if (gamepad.buttons[4].pressed) {",
+        "        if (source.gripSpace && gamepad.buttons[4]?.pressed) {\n          let pose = frame.getPose(source.gripSpace, refSpace);"
+      ]
+    ]
+  }
+}

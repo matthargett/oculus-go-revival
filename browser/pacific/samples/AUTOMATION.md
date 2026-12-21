@@ -37,6 +37,9 @@ persistent OS. It refuses pre-existing Chrome flags and stops both test
 apps during cleanup. An abrupt kill can skip exit traps. Discard the
 whole guest and profile after each boot.
 
+See the [sample source controls](CORRECTIONS.md) for separate reruns
+of the cylinder, multiview and video pages.
+
 ## Host driver
 
 Use Node.js 22.4+ with built-in WebSocket and an already authorized
