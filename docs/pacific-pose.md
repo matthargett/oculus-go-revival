@@ -1,5 +1,7 @@
 # Go head tracking and conditional buffer latching
 
+See the [follow-up on the modified compositor, controller response and stereo queue](pacific-response.md) for the on-device tests after run 210.
+
 The [earlier scheduler experiment](pacific-scheduler.md) isolated the
 display and warp threads. We tested two ways of getting a newer head
 pose on the same Android 14 guest. Both used native Vulkan, the 36 Hz
@@ -31,8 +33,7 @@ forwards auto-refresh even for a normal non-shared producer.
 [The newer AOSP fix](https://android.googlesource.com/platform/frameworks/native/+/58bca588b79f339a2ae26f4348b88ac93084e038/services/surfaceflinger/surfaceflinger_flags_new.aconfig#93)
 addresses the same flag. Our [source experiment](../platform/pacific/android14/README.md)
 only allows the redundant off-to-off case through this veto. The
-trace cannot establish both boolean values. No modified SurfaceFlinger
-was installed. Never force all unsignaled transactions through.
+trace cannot establish both boolean values. Runs 209 and 210 used the original SurfaceFlinger. Never force all unsignaled transactions through.
 
 ## Measured timing
 

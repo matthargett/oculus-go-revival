@@ -41,6 +41,17 @@ front end before rebuilding. Apply the patch to a disposable tree only.
 Test the platform's surfaceflinger unit tests and a matching guest build.
 Do not mix a standalone framework binary with a different platform ABI.
 
+## Measured on a Go
+
+The [follow-up RAM tests](../../../docs/pacific-response.md) ran an equivalent
+change in the guest's exact ARM64 executable. In two timed traces on this
+path, 50 of 50 eligible transactions latched before their acquire fences
+signalled. Missing display periods fell from 17 / 9,989 to 7 / 9,981 across
+the two matched workload windows. All 14 modified windows together showed
+519 target candidates, all latched, 482 confirmed before readiness. The
+remaining candidates may already have been ready at latch time. These results
+do not establish that an arbitrary platform build can use this optimization.
+
 ## Hardware acceptance
 
 Verify the old and supplied auto-refresh values, other flags and actual
