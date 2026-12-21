@@ -19,17 +19,21 @@ Do not run it from the outer RAM shell or on a persistent installation.
 All options are independent. Omit `--layers` to retest without explicitly
 requesting the Chromium WebXRLayers feature. Add `--media-binding` to
 expose the experimental [XRMediaBinding][media] for a separate run.
+Add `--frame-rate` to expose `XRSession.frameRate`. On this guest the
+WebGPU benchmark used a 90 Hz fallback and targeted 85.5 fps without
+this flag. It reported 72 Hz and targeted 68.4 fps with the flag.
+Both results were below the minimum two-shape workload.
 The pinned [XRGPUBinding][gpu] only declares projection layer creation.
 The [WebGL binding][gl] also declares geometric layer creation. A missing
 WebGPU method cannot be enabled through a feature flag. The two movie
-options enable the
-original Everest asset and a **substitute** for the equirect video page.
+options enable the original Everest asset and a **substitute** for
+the equirect video page.
 The script forces the OpenXR provider and enables the WebGPU binding and
 developer features. These are diagnostics. Repeat with production flags
 before claiming default browser support.
 
-Chromium checks [Android's debugging setting][adb] before exposing the
-DevTools endpoint. The launcher requires **tmpfs at /data** and leaves
+Chromium starts its [DevTools server][adb] during initialization.
+The launcher requires **tmpfs at /data** and leaves
 the guest's `adb_enabled` at 1 **until RAM exit**. Disabling ADB can
 disconnect the host serving the guest filesystem. This setting disappears
 with the disposable filesystem at shutdown. Never use this helper on a
