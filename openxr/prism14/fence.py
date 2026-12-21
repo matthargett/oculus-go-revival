@@ -38,11 +38,16 @@ def presentations(log,frames):
         if not m:
             raise ValueError('malformed present')
         p = Present(*map(int,m.groups()))
+        # The 203 replay generator omitted the submit marker. Preserve
+        # all other exact timestamps without fabricating a submit time.
+        stamps = p[1:] if p.submit else p[1:4]+p[5:]
         if not (0 < p.pair and prev <= p.begin and p.out-p.begin >= 5000000
-                and list(p[1:]) == sorted(p[1:])):
+                and list(stamps) == sorted(stamps)):
             raise ValueError('duplicate or inconsistent WSI timings')
         prev = p.out
         counts['logged'] += 1
+        if not p.submit:
+            counts['missing_submit'] += 1
         f = pmap.get(p.sample)
         if not f:
             counts['tail_or_outside_history' if p.sample > frames[-1].sample else 'missing_history'] += 1
@@ -57,9 +62,11 @@ def presentations(log,frames):
 
 
 def present_times(p):
-    return dict(dequeue=p.dequeued-p.begin,lock_to_pose=p.sample-p.dequeued,
-                record=p.submit-p.sample,submit_to_present=p.enter-p.submit,
-                present_call=p.returned-p.enter,after_present=p.out-p.returned)
+    phases = dict(dequeue=p.dequeued-p.begin,lock_to_pose=p.sample-p.dequeued,
+                  present_call=p.returned-p.enter,after_present=p.out-p.returned)
+    if p.submit:
+        phases.update(record=p.submit-p.sample,submit_to_present=p.enter-p.submit)
+    return phases
 
 
 def tickets(log):
