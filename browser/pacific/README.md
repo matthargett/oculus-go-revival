@@ -174,3 +174,18 @@ in an attended session.
 
 [wrapper]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_binding.cc#L121-L153
 [packing]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc#L53-L123
+
+## Probe full-size WebGPU array copies
+
+When the XR-compatible device is available, the page also clears two
+1280×1440 RGBA8 array slices to opposite colors and copies each into
+its half of a 2560×1440 canvas. On the next frame the colors reverse.
+Check both centers on both frames using mapped GPU reads and 2D canvas
+copies. This mirrors the matching-format slice packing above. The test
+uses an ordinary canvas and cannot substitute for an XR compositor.
+
+On the Go in run 227, the openxr diagnostic logged the ODM runtime,
+a successful OpenXR instance and the non-fallback Vulkan adapter. The
+record was `xr:packed:1280x1440x2:texture:true,true:2d:true,true:validation:clean`.
+These are center samples. The test leaves per-pixel integrity, immutable
+eye assignment during motion and actual immersive display unverified.
