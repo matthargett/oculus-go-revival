@@ -38,6 +38,8 @@ constexpr int EyeBuffers=3;
 #endif
 struct HxSwapchainGfx {
     uint32_t imageCount,arraySize;
+    bool cube;
+    uint32_t layerCount() const { return cube ? 6u : arraySize; }
     GLuint slices[EyeBuffers][2];
     VkImageView second[EyeBuffers];
     int width,height;
