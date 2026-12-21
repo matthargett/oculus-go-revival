@@ -168,15 +168,23 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setShader(new RadialGradient(570,660,770,0xff223d58,0xff070c19,Shader.TileMode.CLAMP));
         c.drawRect(0,0,1280,1440,p);p.setShader(null);
-        p.setStrokeWidth(2);p.setColor(0x242f889c);
-        for(int i=-15;i<=15;i++) c.drawLine(640+i*51,846,640+i*220,1440,p);
-        for(int i=0;i<13;i++) c.drawLine(0,846+i*i*5,1280,846+i*i*5,p);
-        text(c,p,"Prism",224,429,75,0xfff5f9ff,true);
-        p.setColor(0xff193e47);c.drawRoundRect(new RectF(784,365,1055,431),32,32,p);
-        p.setColor(0xff86f3df);c.drawCircle(819,398,8,p);
-        text(c,p,"Travel · 3DoF",842,409,30,0xffa4f4e2,true);
+        // Canvas clips pixels but still processes off-screen text and paths.
+        // Keep the same panel coordinates and skip the untouched sections.
+        if(top+height>844){
+            p.setStrokeWidth(2);p.setColor(0x242f889c);
+            for(int i=-15;i<=15;i++) c.drawLine(640+i*51,846,640+i*220,1440,p);
+            for(int i=0;i<13;i++) c.drawLine(0,846+i*i*5,1280,846+i*i*5,p);
+        }
+        if(top<432){
+            text(c,p,"Prism",224,429,75,0xfff5f9ff,true);
+            p.setColor(0xff193e47);c.drawRoundRect(new RectF(784,365,1055,431),32,32,p);
+            p.setColor(0xff86f3df);c.drawCircle(819,398,8,p);
+            text(c,p,"Travel · 3DoF",842,409,30,0xffa4f4e2,true);
+        }
         for(int i=0;i<4;i++){
             int x=225+(i%2)*424,y=470+(i/2)*168;
+            // Pad the rounded 405 x 148 frame for the antialiased stroke.
+            if(x-2>=left+width || x+407<=left || y-2>=top+height || y+150<=top)continue;
             boolean ok=(present&(1<<i))!=0,on=ok && active==i;
             int ink=on?0xff0b2530:ok?0xffeef8fd:0xff8394a9;
             RectF tile=new RectF(x,y,x+405,y+148);
@@ -188,6 +196,7 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
             text(c,p,!ok?"Not installed":on?"Open  ›":i==3?"Media player":"Prism demo",
                  x+118,y+109,27,on?0xff1b4956:0xffa2b4cc,false);
         }
+        if(top+height<=804)return b;
         boolean editing=active==Menu.LOSS;
         int ink=editing?0xff0b2530:0xffeef8fd;
         p.setColor(editing?0xff86f3df:0xff17263c);

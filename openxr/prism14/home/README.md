@@ -67,3 +67,23 @@ present fence fell from 97.06 to 69.69 ms at the median and 142.73
 to 101.01 ms at p95. The internal pad turned horizontal Linux keys into
 vertical Android actions on this rotated display. External controllers
 can take a different path. No key mapping changed.
+
+### Selection redraw
+
+When the app list, policy and status are unchanged, changing selection
+updates only the affected tiles and any changed help strip. The panel
+uses its original coordinate system. Skip drawing text and paths outside
+the crop. Keep a full repaint for an invalid texture or changed content.
+
+On the Go, switching between Vulkan and the tracking-loss tile gave these
+results with the same Linux virtual gamepad, 24 measured actions per boot
+and exact producer frame IDs. The CPU column covers panel rasterization.
+End-to-end here starts immediately before the Linux input write and ends
+at Android layer presentation. These timings exclude Bluetooth and light
+output.
+
+| Redraw | CPU median | Present median / p95 |
+| --- | ---: | ---: |
+| Full panel | 62.91 ms | 97.06 / 142.73 ms |
+| Tile and help strip | 30.66 ms | 69.69 / 101.01 ms |
+| Skip off-crop drawing too | 19.07 ms | 60.47 / 85.14 ms |
