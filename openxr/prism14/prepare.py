@@ -84,6 +84,10 @@ s='#include "session-sync.h"\n'+s
 # Advertise rectangle limits per view separately from the largest
 # swapchain. Both recommended views must fit side-by-side for packed
 # stereo. Chromium sizes its swapchain from the per-view maxima.
+if ordered:
+    # Combined image limit, independent of stereo viewport scaling.
+    s=once(s,'p->graphicsProperties.maxSwapchainImageWidth = go_vk::maxExtent();',
+        'p->graphicsProperties.maxSwapchainImageWidth = PacificLayerWidth;')
 s=once(s,'views[i].maxImageRectWidth = go_vk::maxExtent();',
     'views[i].maxImageRectWidth = go_vk::maxExtent() / 2;')
 s='#include "enum-errors.h"\n'+s
@@ -202,6 +206,7 @@ if ordered:
     s+='''
 #define PACIFIC_ORDERED 1
 constexpr int PacificCube=3;
+constexpr unsigned PacificLayerWidth=4096;
 
 '''
 if key_test:
