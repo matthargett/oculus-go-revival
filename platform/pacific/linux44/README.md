@@ -11,6 +11,11 @@ The wearer saw both charts upright and aligned. Full Android on 4.4,
 sensor fusion, long-duration gamepad input, optical timing and charge
 control remain unverified.
 
+The series includes the [Pacific retire-fence fix](PRESENT.md). A fresh
+tree now separates presentation from buffer release. The Android 14
+composer also needs the [720-pixel pipe limit](COMPOSER.md) in its
+temporary display profile.
+
 ## Reproduce the source tree
 
 Use a case-sensitive filesystem, Python 3.9+, tar, patch, GNU make, a host C
@@ -26,6 +31,7 @@ curl -fL https://codeload.github.com/facebookincubator/oculus-linux-kernel/tar.g
 curl -fL https://codeload.github.com/LineageOS/android_kernel_google_marlin/tar.gz/81dd0ed4bd78799e5313771e7abd9f13293fcf83 -o marlin.tgz
 export SRC="$PWD/kernel" OUT="$PWD/out"
 python3 prepare.py go.tgz marlin.tgz "$SRC"
+python3 -B test-present.py "$SRC"
 # Put the Android LLVM toolchain's bin directory first on PATH.
 sh make.sh pacific_defconfig
 sh make.sh dtbs
