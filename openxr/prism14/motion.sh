@@ -6,6 +6,11 @@ cd "$(dirname "$0")"
 umask 077
 mkdir -p build
 flags=(-O2 -Wall -Wextra -Werror)
+case ${IMU_HELLO_XR:-0} in
+    0) ;;
+    1) flags+=(-DPACIFIC_IMU_HELLO_XR=1) ;;
+    *) echo 'IMU_HELLO_XR must be 0 or 1' >&2; exit 2 ;;
+esac
 if [[ -n ${IMU_THERMAL:-} && -z ${IMU_PROFILE:-} ]]; then
     echo "IMU_THERMAL requires a matching IMU_PROFILE" >&2
     exit 1
