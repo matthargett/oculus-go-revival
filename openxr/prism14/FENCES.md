@@ -127,3 +127,6 @@ The results narrow down the evidence in stages.
 An empty set yields null times. The retirement marker can lag actual
 hardware completion. A short retirement-to-ready interval alone does
 not locate a stall.
+
+See [transaction-level decisions](LATCH-POLICY.md) to check whether
+a pending image was eligible for conditional latching.
