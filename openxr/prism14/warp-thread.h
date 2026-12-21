@@ -329,6 +329,9 @@ void stop() {
     handoff.complete();
     handoff.resetStats();
 #endif
+#if PACIFIC_PUBLISH_GUARD
+    pacific_grid::publish(0);
+#endif
     produced=nullptr;source=0;queueOwners=tracked=0;maxAngle=0;
     memset(latest,0,sizeof(latest));started=closing=failed=false;
 }
@@ -345,6 +348,9 @@ bool publish(HxSessionGfx *s,const HxComposeView *v,float hz) {
     ++source;memcpy(latest,v,sizeof(latest));
 #ifdef PACIFIC_FRAME_HISTORY
     published=hxp::nowNs();
+#if PACIFIC_PUBLISH_GUARD
+    pacific_grid::publish(s->vulkan?published:0);
+#endif
 #endif
     if(!started) {
         grid=pacific_grid::active(hz);
