@@ -29,7 +29,8 @@ for arg in "$@"; do
   case "$arg" in
     --everest) test -r "$apks/everest.mp4"; everest=true ;;
     --substitute) substitute=true ;;
-    --media-binding) blink=--enable-blink-features=WebXRMediaBinding ;;
+    --media-binding) blink="${blink:+$blink,}WebXRMediaBinding" ;;
+    --frame-rate) blink="${blink:+$blink,}WebXRFrameRate" ;;
     --layers) features=OpenXR,WebXRWebGPUBinding,WebXRLayers ;;
     *) echo "Unknown launch option" >&2; exit 2 ;;
   esac
@@ -64,7 +65,7 @@ if test "$previous" != 1; then
   cmd settings put global adb_enabled 1
   test "$(cmd settings get global adb_enabled)" = 1
 fi
-echo "_ --disable-fre --no-first-run --disable-background-networking --remote-debugging-port=0 --force-webxr-runtime=openxr --enable-features=$features --enable-webgpu-developer-features $blink" >>"$file"
+echo "_ --disable-fre --no-first-run --disable-background-networking --remote-debugging-port=0 --force-webxr-runtime=openxr --enable-features=$features --enable-webgpu-developer-features ${blink:+--enable-blink-features=$blink}" >>"$file"
 $t chmod 0644 "$file"
 cmd activity start --user 0 -n "$pkg/.Main" --ez everest "$everest" --ez substitute "$substitute"
 # If a failed session leaves XrHostActivity in front, return to Chrome.

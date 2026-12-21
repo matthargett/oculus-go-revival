@@ -63,7 +63,8 @@ esac
                          ("/proc/uptime", root / "uptime"), ("/proc/self/mounts", root / "mounts")):
             source = source.replace(old, str(new))
         script("check", source)
-        result = subprocess.run(["/bin/sh", "check", "--layers", "--everest", "--substitute"],
+        result = subprocess.run(["/bin/sh", "check", "--layers", "--everest", "--substitute",
+                                 "--media-binding", "--frame-rate"],
                                 cwd=root, env={"CASE": scenario}, capture_output=True, timeout=10)
         self.assertEqual(result.returncode == 0, scenario == "normal", result.stderr)
         if scenario == "existing":
@@ -73,6 +74,8 @@ esac
         if scenario in ("normal", "fail"):
             self.assertEqual((root / "previous").read_text(), "1")
             self.assertIn("WebXRLayers", (root / "flags").read_text())
+            self.assertIn("--enable-blink-features=WebXRMediaBinding,WebXRFrameRate",
+                          (root / "flags").read_text())
             self.assertIn("--ez everest true --ez substitute true", (root / "calls").read_text())
         else:
             self.assertFalse((root / "calls").exists())
