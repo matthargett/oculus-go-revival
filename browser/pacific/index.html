@@ -86,6 +86,53 @@ async function canvasReadback(name,d) {
   ctx.unconfigure();
 }
 
+async function packedEyes(d) {
+  const width=1280,height=1440,format='rgba8unorm';
+  const c=document.createElement('canvas'); c.width=width*2;c.height=height;
+  c.style.width='100%';document.body.insertBefore(c,output);
+  const ctx=c.getContext('webgpu');
+  d.pushErrorScope('validation');
+  ctx.configure({device:d,format,alphaMode:'opaque',
+    usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC|GPUTextureUsage.COPY_DST});
+  const eyes=d.createTexture({size:[width,height,2],format,
+    usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
+  const dst=d.createBuffer({size:512,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  const c2=document.createElement('canvas'); c2.width=2;c2.height=1;
+  const copy=c2.getContext('2d',{willReadFrequently:true});
+  const gpu=[],canvas=[];
+  for(let f=0;f<2;f++){
+    const target=ctx.getCurrentTexture(),enc=d.createCommandEncoder();
+    for(let eye=0;eye<2;eye++){
+      const green=eye===f?1:0;
+      const view=eyes.createView({dimension:'2d',baseArrayLayer:eye,arrayLayerCount:1});
+      enc.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',
+        clearValue:{r:1-green,g:green,b:0,a:1}}]}).end();
+      enc.copyTextureToTexture({texture:eyes,origin:[0,0,eye]},
+        {texture:target,origin:[width*eye,0,0]},[width,height,1]);
+      enc.copyTextureToBuffer({texture:target,origin:[width*eye+width/2,height/2,0]},
+        {buffer:dst,offset:256*eye},[1,1,1]);
+    }
+    d.queue.submit([enc.finish()]);
+    function matches(a,stride){
+      return [0,1].every(eye=>{
+        const i=eye*stride,g=eye===f?255:0;
+        return a[i]===255-g && a[i+1]===g && a[i+2]===0 && a[i+3]===255;
+      });
+    }
+    for(let eye=0;eye<2;eye++)
+      copy.drawImage(c,width*eye+width/2,height/2,1,1,eye,0,1,1);
+    canvas.push(matches(copy.getImageData(0,0,2,1).data,4));
+    await dst.mapAsync(GPUMapMode.READ);
+    gpu.push(matches(new Uint8Array(dst.getMappedRange()),256));
+    dst.unmap();
+    await new Promise(requestAnimationFrame);
+  }
+  dst.destroy();eyes.destroy();ctx.unconfigure();
+  const err=await d.popErrorScope();
+  note('xr','packed','1280x1440x2','texture',gpu.join(','),'2d',canvas.join(','),
+       'validation',err?.message || 'clean');
+}
+
 async function adapter(name, options) {
   const a = await navigator.gpu.requestAdapter(options);
   if (!a) { note(name,'null'); return; }
@@ -142,6 +189,7 @@ async function main() {
     if (typeof XRGPUBinding==='function')
       await attempt('xr', () => adapter('xr',{xrCompatible:true}));
   }
+  if(xrDevice)await attempt('packed',()=>packedEyes(xrDevice));
   // xrCompatible is a request parameter, not an adapter property in M162.
   // Only construction against the real session establishes interoperability.
   button.disabled = !(immersive && xrDevice);
