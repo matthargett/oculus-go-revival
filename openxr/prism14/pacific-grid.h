@@ -13,7 +13,12 @@
 namespace pacific_grid {
 constexpr int64_t scan=13903800;
 constexpr int64_t app=2*scan;
+#if PACIFIC_WARP_SPLIT
+// Leave the first pass a head start over the repeat of the old pair.
+constexpr int64_t offset=app-PACIFIC_SPLIT_US*1000LL;
+#else
 constexpr int64_t offset=700000;
+#endif
 
 inline bool active(float hz) {
 #if PACIFIC_GRID

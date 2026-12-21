@@ -36,6 +36,16 @@ case ${PACIFIC_WARP_PACKET:-0} in
        files+=(-DPACIFIC_WARP_PACKET=1) ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_WARP_SPLIT:-0} in
+    0) [[ -z ${PACIFIC_SPLIT_US+x} ]] || exit 2 ;;
+    1) [[ ${PACIFIC_WARP_HANDOFF:-0} = 1 && ${PACIFIC_GRID_ANCHOR:-0} = 1 &&
+          ${PACIFIC_APP_HZ:-0} = 36 ]] || exit 2
+       case ${PACIFIC_SPLIT_US:-4500} in
+           4500|9500) files+=(-DPACIFIC_WARP_SPLIT=1 "-DPACIFIC_SPLIT_US=${PACIFIC_SPLIT_US:-4500}") ;;
+           *) exit 2 ;;
+       esac ;;
+    *) exit 2 ;;
+esac
 case ${PACIFIC_WARP_SLACK:-0} in
     0) ;;
     1) [[ ${PACIFIC_WARP_PACKET:-0} = 1 && ${PACIFIC_WARP_HANDOFF:-0} = 1 &&
