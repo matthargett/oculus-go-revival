@@ -26,7 +26,7 @@ def filters(file):
 
 
 def guest_cases(plugin, requested):
-    check(plugin in ("OpenGLES", "Vulkan2"), "Select the expected Android 14 graphics plugin")
+    check(plugin in ("OpenGLES", "Vulkan", "Vulkan2"), "Select the expected Android 14 graphics plugin")
     check(requested and len(set(requested)) == len(requested) and
           all(re.fullmatch(r"xr[A-Za-z0-9_]+", s) for s in requested),
           "Guest groups require distinct, exact case names")
