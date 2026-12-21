@@ -3,6 +3,8 @@ package android.app;
 import android.view.*;
 import java.util.ArrayDeque;
 public class Activity {
+    public boolean focused=true;
+    public boolean hasWindowFocus(){return focused;}
     public boolean finishing, dead, addingFails;
     public Application app=new Application();
     public ViewGroup root=new ViewGroup();
