@@ -75,3 +75,48 @@ the unmodified CTS fell back to the ODM manifest, negotiated interface
 version 1 and entered the runtime. The two samples created their own
 child surfaces. The system library path in the product fragment still
 requires a real product build and policy test.
+
+## Companion service requirement in the March 17, 2024 Sailfish guest
+
+The Android 14 guest included `CompanionDeviceManager.apk` but omitted
+`android.software.companion_device_setup`. With the OpenXR device feature
+present, ChromePublic 162.0.8232.0 loaded its native library and crashed
+in activity startup when calling `VirtualDeviceManager.getVirtualDevices()`
+on a missing service. The application had not reached the offline page.
+[Chromium's XR form-factor test][formfactor] uses the same OpenXR feature
+that enables automatic runtime selection.
+
+The [Android 14 service startup code][vdm] checks the companion setup
+feature before starting both services. We verified that branch in the
+March 17 donor's installed services.jar. It has no second resource check.
+A resource overlay for `config_enableVirtualDeviceManager` was unnecessary.
+
+For this isolated development profile, set
+`PACIFIC_OPENXR_LAB_COMPANION := true` and `PACIFIC_OPENXR_LAB := true`
+before inheriting the product fragment. Keep the existing signed
+CompanionDeviceManager package. The flag remains independent of
+`PACIFIC_OPENXR_LAB_FEATURE` so the services can be verified separately.
+On the next RAM boot we added only the equivalent companion declaration
+under `/odm/etc/permissions`. Package Manager reported the feature and
+Service Manager listed both `companiondevice` and `virtualdevice`.
+Reproduce these checks in the guest shell.
+
+```sh
+cmd package list features | toybox grep 'android.software.companion_device_setup'
+service list | toybox grep -E 'companiondevice:|virtualdevice:'
+```
+
+The companion monitor logged an unavailable Bluetooth adapter. Service
+startup alone does not establish pairing or justify shipping this feature.
+
+The same Chrome build then got past the missing virtual device. During
+AndroidX XR startup its `OpenXrRuntime.initialize` requested
+`XR_ANDROID_anchor_sharing_export`. The loader correctly returned
+`XR_ERROR_EXTENSION_NOT_PRESENT` on the orientation-only runtime.
+The activity exited before page delivery. This is a separate browser UI
+dependency. Test the browser without an XR form-factor declaration and
+with a temporary OpenXR provider switch to isolate it. Keep unsupported
+extensions out of the runtime's reported capabilities.
+
+[formfactor]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/base/android/java/src/org/chromium/base/DeviceInfo.java#L698-L705
+[vdm]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android-14.0.0_r25/services/java/com/android/server/SystemServer.java#L2438-L2448
