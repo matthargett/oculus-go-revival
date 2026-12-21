@@ -157,10 +157,14 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
         }
         c.restore();
     }
-    private Bitmap panel(){
-        int active=selected, present=available;
-        Bitmap b=Bitmap.createBitmap(1280,1440,Bitmap.Config.ARGB_8888);
+    // Last image in the single GL texture. Only the GL thread owns this.
+    private int textureTile=-1,textureApps;
+    private boolean textureFade;
+    private String textureMessage="";
+    private Bitmap panel(int active,int present,String status,boolean fade,int left,int top,int width,int height){
+        Bitmap b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
         Canvas c=new Canvas(b);
+        c.translate(-left,-top);
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setShader(new RadialGradient(570,660,770,0xff223d58,0xff070c19,Shader.TileMode.CLAMP));
         c.drawRect(0,0,1280,1440,p);p.setShader(null);
@@ -190,9 +194,8 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
         c.drawRoundRect(new RectF(225,806,1054,910),26,26,p);
         text(c,p,LABEL[Menu.LOSS],262,870,34,ink,true);
         p.setTextAlign(Paint.Align.RIGHT);
-        text(c,p,menu.fade()?"Fade to black  ⇄":"Hold view  ⇄",1014,870,34,
+        text(c,p,fade?"Fade to black  ⇄":"Hold view  ⇄",1014,870,34,
              editing?ink:0xff86f3df,true);
-        String status=message;
         p.setTextAlign(Paint.Align.CENTER);
         String action=editing?"change":"open";
         text(c,p,status.isEmpty()?"Volume ± to move   ·   Hold to "+action:status,640,976,34,
@@ -253,6 +256,7 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,buffers[1]);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER,6144*2,indices,GL_STATIC_DRAW);
         for(int i=0;i<4;i++) glEnableVertexAttribArray(i);
+        textureTile=-1; // A recreated context has no previous pixels.
         int[] tex={0};glGenTextures(1,tex,0);glBindTexture(GL_TEXTURE_2D,tex[0]);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -266,9 +270,27 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
         Log.i(TAG,"Stereo surface "+w+"x"+h);
     }
     @Override public void onDrawFrame(GL10 unused){
-        Bitmap image=panel();
-        GLUtils.texImage2D(GL_TEXTURE_2D,0,image,0);
+        int tile=selected;
+        int apps=available;
+        String status=message;
+        boolean fade=menu.fade();
+        // Ordinary app-to-app navigation changes only the two tiles. Include
+        // a margin for stroke/AA. The loss setting changes labels elsewhere.
+        boolean crop=textureTile>=0 && textureTile<Menu.LOSS && tile<Menu.LOSS &&
+                     textureTile!=tile && textureApps==apps && textureFade==fade &&
+                     status.isEmpty() && textureMessage.isEmpty();
+        int left=crop?216:0;
+        int top=crop?462+168*(Math.min(textureTile,tile)/2):0;
+        int width=crop?848:1280;
+        int height=crop?(textureTile/2==tile/2?164:332):1440;
+        Bitmap image=panel(tile,apps,status,fade,left,top,width,height);
+        if(crop) GLUtils.texSubImage2D(GL_TEXTURE_2D,0,left,top,image);
+        else GLUtils.texImage2D(GL_TEXTURE_2D,0,image,0);
         image.recycle();
+        textureTile=tile;
+        textureApps=apps;
+        textureMessage=status;
+        textureFade=fade;
         for(int e=0;e<2;e++){
             if(w<h) glViewport(0,e==0?h/2:0,w,h/2);
             else glViewport(e*w/2,0,w/2,h);
@@ -276,6 +298,8 @@ public final class Home extends Activity implements GLSurfaceView.Renderer {
             for(int i=0;i<4;i++) glVertexAttribPointer(i,2,GL_FLOAT,false,32,1089*32*e+8*i);
             glDrawElements(GL_TRIANGLES,6144,GL_UNSIGNED_SHORT,0);
         }
-        Log.i(TAG,"Rendered "+LABEL[selected]+" available="+available+" GL="+glGetError());
+        int error=glGetError();
+        if(error!=GL_NO_ERROR) textureTile=-1;
+        Log.i(TAG,"Rendered "+LABEL[tile]+" available="+apps+" GL="+error+" crop="+crop);
     }
 }
