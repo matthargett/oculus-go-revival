@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory() as d:
         (build/p).parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(source/p,build/p)
     shutil.copyfile(pathlib.Path(__file__).with_name('scene-input.py'),build/'scene-input.py')
+    shutil.copyfile(pathlib.Path(__file__).with_name('gamepad-input.h'),build/'gamepad-input.h')
     clients=build/'clients.sh'
     text=clients.read_text()
     if text.count('\ncd clients\n')!=1:
