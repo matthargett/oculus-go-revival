@@ -45,6 +45,9 @@ XRAPI_ATTR XrResult XRAPI_CALL goEnumerateInstanceExtensionProperties(const char
 XRAPI_ATTR XrResult XRAPI_CALL goCreateInstance(const XrInstanceCreateInfo *ci, XrInstance *out) {
     if (!ci || !out || ci->type != XR_TYPE_INSTANCE_CREATE_INFO) return XR_ERROR_VALIDATION_FAILURE;
     if (gInstance) return XR_ERROR_LIMIT_REACHED;
+    if (ci->enabledApiLayerCount && !ci->enabledApiLayerNames) return XR_ERROR_VALIDATION_FAILURE;
+    for (uint32_t i = 0; i < ci->enabledApiLayerCount; ++i)
+        if (!ci->enabledApiLayerNames[i]) return XR_ERROR_VALIDATION_FAILURE;
     if (ci->enabledExtensionCount && !ci->enabledExtensionNames) return XR_ERROR_VALIDATION_FAILURE;
     bool vulkan = false, gles = false;
     for (uint32_t i = 0; i < ci->enabledExtensionCount; ++i) {
@@ -63,8 +66,14 @@ XRAPI_ATTR XrResult XRAPI_CALL goCreateInstance(const XrInstanceCreateInfo *ci, 
         if (n->type != XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR) continue;
         auto a = reinterpret_cast<const XrInstanceCreateInfoAndroidKHR *>(n);
         XrResult r = XR_ERROR_INITIALIZATION_FAILED;
+        // The Android loader has already resolved and chained the requested
+        // API layers. The embedded implementation only creates the final
+        // runtime instance and must not try to resolve the same layers.
+        XrInstanceCreateInfo runtimeInfo = *ci;
+        runtimeInfo.enabledApiLayerCount = 0;
+        runtimeInfo.enabledApiLayerNames = nullptr;
         if (go_vk::select(vulkan) && pacificActivity(static_cast<JavaVM *>(a->applicationVM), static_cast<jobject>(a->applicationActivity)))
-            r = CreateInstance(ci, out);
+            r = CreateInstance(&runtimeInfo, out);
         if (XR_FAILED(r)) hxp::trackerStop();
         return r;
     }
