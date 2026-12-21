@@ -1,5 +1,9 @@
 # Pacific compatibility target and hardware evidence
 
+For the later session-state fix, 16-layer tests, Monado evaluation and
+[official browser results](pacific-xr-bringup.md), see the follow-up.
+The results below describe the earlier compatibility baseline.
+
 Target inexpensive, seated XR without a PC or Google Play services. Start
 with unmodified arm64 Android applications using the Khronos loader,
 Vulkan and WebXR on WebGPU. Keep GLES as an independent compatibility

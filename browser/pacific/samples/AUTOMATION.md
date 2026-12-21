@@ -163,7 +163,7 @@ node --test destroy-control.test.mjs cdp.test.mjs
 ```
 
 At Chromium revision `b8b3d567f935b5119cf60ac377e3b9cfcc8bc657`,
-[Blink's destroy method](https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_composition_layer.cc#67)
+[Blink's destroy method](https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_composition_layer.cc#62)
 is a stub. This control isolates the API and layer-list failures. It calls
 native destruction, queues a real render-state update without the destroyed
 quad, rejects its reuse and makes repeated destruction idempotent. It handles
