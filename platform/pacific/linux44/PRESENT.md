@@ -19,12 +19,11 @@ timeout handling remain in force. A NULL release allocation now reports
 
 ## Build and check
 
-Use a fresh [prepared kernel tree](README.md). After `prepare.py`, run
-the following from this directory, then build the kernel as usual.
+Run [prepare.py](README.md) on a fresh directory. It now applies the
+present patch immediately after the layer-color patch. Do not reapply it
+to an already prepared tree. Test the result from this directory.
 
 ```sh
-python3 -B test-present.py "$SRC"
-patch -d "$SRC" -p1 -f -F0 < pacific-present.patch
 python3 -B test-present.py "$SRC"
 ```
 
