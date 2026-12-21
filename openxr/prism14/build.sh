@@ -62,6 +62,12 @@ case ${PACIFIC_WARP_HANDOFF:-0} in
        files+=(-DPACIFIC_WARP_HANDOFF=1) ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_WARP_TICKETS:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_WARP_HANDOFF:-0} = 1 && ${PACIFIC_FRAME_HISTORY:-0} = 1 ]] || exit 2
+       files+=(-DPACIFIC_WARP_TICKETS=1) ;;
+    *) exit 2 ;;
+esac
 case ${PACIFIC_WARP_DRAIN:-0} in
     0) ;;
     1) [[ ${PACIFIC_GRID_ANCHOR:-0} = 1 && ${PACIFIC_FRAME_HISTORY:-0} = 1 ]] || exit 2

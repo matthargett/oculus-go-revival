@@ -298,6 +298,9 @@ bool submit(Frame &f,VkSemaphore ready) {
         si.pWaitSemaphores=&f.available; si.pWaitDstStageMask=&at;
         si.pSignalSemaphores=&ready;
     }
+#if PACIFIC_WARP_TICKETS
+    if(ready)presentTimes.submit=hxp::nowNs();
+#endif
     CHECK(vkQueueSubmit(d.queue,1,&si,f.fence));
     return true;
 }
@@ -511,7 +514,13 @@ bool compose(ANativeWindow *w,const HxComposeView *v) {
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&target.ready;
     pi.swapchainCount=1;pi.pSwapchains=&s.chain;pi.pImageIndices=&index;
+#if PACIFIC_WARP_TICKETS
+    presentTimes.enter=hxp::nowNs();
+#endif
     VkResult result=vkQueuePresentKHR(d.queue,&pi);
+#if PACIFIC_WARP_TICKETS
+    presentTimes.returned=hxp::nowNs();
+#endif
     if(inspect && !capture.read(f.fence)) ERR("XR_RGB Vulkan readback failed");
     if(result!=VK_SUCCESS && result!=VK_SUBOPTIMAL_KHR){ERR("vkQueuePresentKHR %d",result);return false;}
     return true;
