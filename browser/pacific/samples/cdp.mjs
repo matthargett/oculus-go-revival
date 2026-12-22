@@ -479,6 +479,10 @@ try{
     await checkSite();
     const expression=fs.readFileSync(new URL('./multiview-probe.js',import.meta.url),'utf8');
     out('multiview-probe',JSON.stringify(await evaluate(expression)));
+    if(process.env.PACIFIC_WG_PROBE==='1'){
+      const wg=fs.readFileSync(new URL('./view-instancing-probe.js',import.meta.url),'utf8');
+      out('view-instancing-probe',JSON.stringify(await evaluate(wg,false,Math.min(12000,remaining(deadline)))));
+    }
   }else for(const config of plan)await run(config);
 }catch(e){out('ERROR',pg,e.message);process.exitCode=1;}
 finally{
