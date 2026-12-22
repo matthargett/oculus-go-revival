@@ -53,7 +53,7 @@ def main():
         subprocess.run(["java", "-cp", tmp, "org.gorevival.websamples.FixSource", tmp],
                        check=True, cwd=here)
         subprocess.run(["node", "--test", "verify-fixes.mjs", "verify-control.mjs",
-                        "packed.test.mjs", "lod.test.mjs"],
+                        "packed.test.mjs", "lod.test.mjs", "queue.test.mjs"],
                        check=True, cwd=here, env={**os.environ, "SAMPLE_RESPONSES": tmp})
 
 

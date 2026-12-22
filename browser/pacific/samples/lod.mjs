@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Stock WebGPU scene with lower tessellation. All edits are hash checked.
+// WebGPU scene with optional lower tessellation. All edits are hash checked.
 import {readFileSync} from 'node:fs';
 
 const {active}=JSON.parse(readFileSync(new URL('./benchmark-edits.json',import.meta.url)));
@@ -38,14 +38,63 @@ function meshes(){
   ]);
 }
 
-export function setup(config,mode,selector,scale='0.75',encoder='bundle'){
+// Schedule a *new* XR callback only once a queue slot is available.
+// No pose or texture survives the callback. The browser still owns frame
+// delivery and the exact benchmark measurement windows.
+export function afterSubmit(session,device,request,limit,pending){
+  const done=device.queue.onSubmittedWorkDone();
+  pending.add(done);
+  done.then(()=>pending.delete(done));
+  if(pending.size<limit)request(session);
+  else pending.values().next().value.then(()=>request(session));
+}
+
+function schedule(queue){
+  if(queue==='normal')return [];
+  const end='        updateBenchmark(time, session);';
+  if(queue==='timed')return [[end,'        device.queue.onSubmittedWorkDone();\n'+end]];
+  const callback='      function onXRFrame(time, frame) {';
+  return [
+    [callback,`      const outstanding = new WeakMap();
+      ${afterSubmit.toString()}
+      function next(session) {
+        if (xrButton.session === session) session.requestAnimationFrame(onXRFrame);
+      }
+
+${callback}`],
+    ['        session.requestAnimationFrame(onXRFrame);\n\n        updateInputSources(frame);',
+     '        updateInputSources(frame);'],
+    [end,`        if (!outstanding.has(session)) outstanding.set(session, new Set());
+        afterSubmit(session,device,next,${queue==='one'?1:2},outstanding.get(session));
+${end}`],
+  ];
+}
+
+const nativeHashes={
+  "lod": {
+    "normal": "d734dee0c96416a37b60f0cff8942b61309177504495f42507434ca286b74ed6",
+    "timed": "c97044d258fdfe5ccc9b12cad3bdff8070c183680e7de91209fb127ef26be2ce",
+    "one": "d3fe0281c76b52f6d4d527ca554ef000e2f61543f44a6cf5589995d40ac0831d",
+    "two": "33d33335f8f47434ffa128042783874a99994fa0f3ba689b4b9e907152724e66"
+  },
+  "original": {
+    "normal": "b6a63e67fcf8de633e3339295d688f28d2949c9bf884c0467823615f769d50a2",
+    "timed": "38df58f80d47b6ed965d6d92926ec5b10014a8a51b39a690af1ede1dc2c6c177",
+    "one": "20d1ba03001cd4282a41b182b9f085b8c55ffe165b7e2b8afa3e5f49e2d8f81e",
+    "two": "913954d1f8e768b491dabcfc8edc4add452c5e60bf56de557287f090e6391588"
+  }
+};
+export function setup(config,mode,selector,scale='0.75',encoder='bundle',mesh='lod',queue='normal'){
+  if(!['lod','original'].includes(mesh)||!['normal','timed','one','two'].includes(queue)
+      ||((mesh!=='lod'||queue!=='normal')&&scale!=='1')||(queue!=='normal'&&mode!=='lod-benchmark'))
+    throw Error('Use queue controls only with a native-size WebGPU benchmark');
   if(config.page!==page||!['lod-scene','lod-benchmark'].includes(mode)
       ||!Object.hasOwn(pageHashes,scale)||!Object.hasOwn(scriptHashes,encoder))
     throw Error('Unsupported LOD diagnostic');
   if(mode==='lod-scene'){config.bench=false;config.selector=selector;}
   const pageEdits=[
-    ...active.edits,...meshes(),
-    ['const rings = 32;','const rings = 12;'],
+    ...active.edits,...schedule(queue),
+    ...(mesh==='original'?[]:[...meshes(),['const rings = 32;','const rings = 12;']]),
     [`        update() {
           if (!this.activePrimitives.length)`,
      `        update(sharedEncoder) {
@@ -157,17 +206,18 @@ export function setup(config,mode,selector,scale='0.75',encoder='bundle'){
   ];
   return {
     assets:[page,script],
-    variant:`diagnostic-${mode}-${scale}-${encoder}`,
+    variant:`diagnostic-${mode}-${scale}-${encoder}`+
+        (mesh==='lod'&&queue==='normal'?'':`-${mesh}-${queue}`),
     observer:readFileSync(new URL('./lod-observer.js',import.meta.url),'utf8')
         .replace('READ_BACK_TOKEN',String(mode==='lod-scene')),
     catalog:{
-      [page]:{before:active.before,after:pageHashes[scale],edits:pageEdits},
+      [page]:{before:active.before,after:scale==='1'?nativeHashes[mesh][queue]:pageHashes[scale],edits:pageEdits},
       [script]:{before:'af25321a9b22de9ee2a5e0dfd639cf365f52a880d8e1422160540af80be4fe8d',after:scriptHashes[encoder],edits:scriptEdits},
     },
   };
 }
 
-export function assess(sample,modules,mode,scale='0.75',variant='bundle'){
+export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='lod',queue='normal'){
   const xr=sample.sessions?.find(s=>s.mode==='immersive-vr'),p=sample.packed;
   const checks={
     stereo:xr?.completed>=15&&xr?.stereo===xr?.completed,
@@ -177,7 +227,7 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle'){
     drawn:p?.frames>=15&&p.both===p.frames&&p.frames===xr?.completed&&p.draws>=p.frames*4,
     commands:p?.frames>=15&&p.totals.submits===p.frames&&p.totals.passes===2*p.frames&&
       p.totals.bundles===(variant==='bundle'?2*p.frames:0),
-    ripples:p?.firstDispatch===(mode==='lod-scene'?9:2)&&p.firstWorkgroups===(mode==='lod-scene'?456:97),
+    ripples:p?.firstDispatch===(mode==='lod-scene'?9:2)&&p.firstWorkgroups===(mode==='lod-scene'?(mesh==='lod'?456:3646):(mesh==='lod'?97:793)),
   };
   if(mode==='lod-scene'){
     checks.readback=p?.reads?.length>=2&&p.reads.every(r=>!r.err&&r.eyeSize[0]===1280*scale&&r.eyeSize[1]===1440*scale);
@@ -185,6 +235,11 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle'){
   }else{
     checks.scored=!!sample.ripple&&!!sample.msaa&&xr?.firstLoad?.fps>0&&/Benchmark result/.test(sample.text);
   }
-  const metrics=mode==='lod-benchmark'?{firstWindowFps:xr?.firstLoad?.fps??null,holds68p4:xr?.firstLoad?.fps>=68.4}:{};
+  if(queue!=='normal'){
+    const t=p?.timing;
+    checks.queue=t?.submitted===p?.frames&&t?.resolved>0&&t?.queueMs?.n>0&&
+      t?.peak<=({one:1,two:2,timed:Infinity})[queue];
+  }
+  const metrics=mode==='lod-benchmark'?{firstWindowFps:xr?.firstLoad?.fps??null,holds68p4:xr?.firstLoad?.fps>=68.4,holds37:xr?.firstLoad?.fps>=37}:{};
   return {...checks,ok:Object.values(checks).every(Boolean),...metrics};
 }
