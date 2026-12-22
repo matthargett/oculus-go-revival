@@ -34,7 +34,7 @@ def stages(log):
 
 def frequencies(text):
     """Read mono ftrace cpu_frequency notifications. Paired cores share a policy."""
-    if re.search(r'\bLOST \d+ EVENTS|\bunavailable power/cpu_frequency\b', text):
+    if re.search(r'\bLOST \d+ EVENTS|trace=(?:lost|full)|sf=malformed|\bunavailable power/cpu_frequency\b', text):
         raise ValueError('missing CPU transitions')
     events = {0: [], 1: []}
     pattern = r'\b(\d+)\.(\d{1,9}):\s+cpu_frequency:\s+state=(\d+)\s+cpu_id=(\d+)'

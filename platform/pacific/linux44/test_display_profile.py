@@ -68,6 +68,11 @@ class Profile(unittest.TestCase):
             with self.assertRaises(ValueError):
                 guest(None, **{flag: True})
 
+    def test_leader_kgsl(self):
+        with self.assertRaises(ValueError):
+            guest(None, profile_fences=True, profile_leader_kgsl=True)
+        self.assertIsNone(guest(None, profile_fences=True, profile_sf_leader=True, profile_leader_kgsl=True))
+
     def test_pins(self):
         self.assertEqual(DISPLAY_PROFILES, {
             902216: 'e892b57f24c284a24c2f5fc414176a97711b0b013e63566d495817610cd57793',
