@@ -1,0 +1,162 @@
+diff --git a/third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager.cc b/third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager.cc
+--- a/third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager.cc
++++ b/third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager.cc
+@@ -57,10 +57,7 @@
+
+ bool XRLayerSharedImageManager::HasLayerSharedImage(
+     device::LayerId layer_id) const {
+-  return std::any_of(shared_images_.begin(), shared_images_.end(),
+-                     [layer_id](const XRSharedImageData& shared_image) {
+-                       return shared_image.layer_id == layer_id;
+-                     });
++  return LayerSharedImage(layer_id).shared_image != nullptr;
+ }
+
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/modules/xr/xr_session.cc b/third_party/blink/renderer/modules/xr/xr_session.cc
+--- a/third_party/blink/renderer/modules/xr/xr_session.cc
++++ b/third_party/blink/renderer/modules/xr/xr_session.cc
+@@ -2395,7 +2395,12 @@
+     auto* transport_delegate = render_state_->GetTransportDelegate();
+     CHECK(transport_delegate);
+
+-    if (shared_images.empty() &&
++    // Validate WebGPU mailboxes by layer after applying pending layer updates
++    // and assigning any base image to its layer below.
++    const bool webgpu_mailboxes =
++        graphics_api_ == XRGraphicsBinding::Api::kWebGPU &&
++        xr_->frameProvider()->DrawingIntoSharedBuffer();
++    if (!webgpu_mailboxes && shared_images.empty() &&
+         (layers_enabled_ || !render_state_->layers().empty())) {
+       DVLOG(2) << __func__ << ": there is no shared images.";
+       xr_->frameProvider()->SubmitFrame(transport_delegate);
+@@ -2425,10 +2430,30 @@
+
+     // If baseLayer is used or LayerManager is not available, bind the shared
+     // image with the first layer's ID.
++    const auto image_count = shared_images.size();
+     layer_shared_image_manager_.SetSharedImages(
+         LayerManager() ? render_state_->baseLayer()
+                        : render_state_->GetFirstLayer(),
+         std::move(shared_images));
++
++    if (webgpu_mailboxes) {
++      // The layer list and the frame data arrive over separate Mojo pipes.
++      // An image for a previous layer cannot back the active projection.
++      for (XRLayer* layer : render_state_->layers()) {
++        if (layer->LayerType() == XRLayerType::kProjectionLayer &&
++            !layer->HasSharedImage()) {
++          TRACE_EVENT_INSTANT("xr", "XRSession::MissingWebGPUProjectionImage",
++                              "layer", layer->layer_id().GetUnsafeValue(),
++                              "images", image_count);
++          // Pair GetFrameData with a missing submit. Preserve the page's
++          // outstanding callbacks so the next usable frame can run them.
++          layer_shared_image_manager_.Reset();
++          xr_->frameProvider()->SubmitFrame(transport_delegate);
++          MaybeRequestFrame();
++          return;
++        }
++      }
++    }
+
+     // Dispatch the "redraw" event for layers that should be updated.
+     if (layers_enabled_) {
+diff --git a/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc b/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc
+--- a/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc
++++ b/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc
+@@ -4,6 +4,7 @@
+
+ #include "third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.h"
+
++#include "base/trace_event/trace_event.h"
+ #include "third_party/blink/renderer/modules/webgpu/gpu_device.h"
+ #include "third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager.h"
+
+@@ -173,8 +174,13 @@
+ GPUTexture* XRGPUMailboxSwapChain::ProduceTexture() {
+   const XRSharedImageData& content_image_data = layer()->SharedImage();
+
+-  // TODO(crbug.com/359418629): Allow for other mailboxes as well?
+-  CHECK(content_image_data.shared_image);
++  // A texture array acquires its destination only after script has run.
++  // Never fall back to another layer or to a previous frame's mailbox.
++  if (!content_image_data.shared_image) {
++    TRACE_EVENT_INSTANT("xr", "XRGPUMailboxSwapChain::MissingImage",
++                        "layer", layer()->layer_id().GetUnsafeValue());
++    return nullptr;
++  }
+
+   scoped_refptr<WebGPUMailboxTexture> mailbox_texture =
+       WebGPUMailboxTexture::FromExistingSharedImage(
+diff --git a/third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc b/third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc
+--- a/third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc
++++ b/third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc
+@@ -69,7 +69,11 @@
+   wgpu::CommandEncoder command_encoder =
+       device()->GetHandle().CreateCommandEncoder(&command_encoder_desc);
+
+-  if (source_texture->format() == wrapped_texture->format()) {
++  if (!wrapped_texture) {
++    // No destination means no layer update. Still discard the source below
++    // and end the wrapped chain as for any other queried frame.
++    ResetTextureQueried();
++  } else if (source_texture->format() == wrapped_texture->format()) {
+     DirectCopy(command_encoder, source_texture, wrapped_texture);
+   } else {
+     RenderCopy(command_encoder, source_texture, wrapped_texture);
+diff --git a/third_party/blink/renderer/modules/BUILD.gn b/third_party/blink/renderer/modules/BUILD.gn
+--- a/third_party/blink/renderer/modules/BUILD.gn
++++ b/third_party/blink/renderer/modules/BUILD.gn
+@@ -719,6 +719,7 @@
+     "worklet/animation_and_paint_worklet_thread_test.cc",
+     "worklet/worklet_thread_test_common.cc",
+     "worklet/worklet_thread_test_common.h",
++    "xr/xr_layer_shared_image_manager_test.cc",
+     "xr/xr_rigid_transform_test.cc",
+     "xr/xr_test_utils.cc",
+     "xr/xr_velocity_test.cc",
+diff --git a/third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager_test.cc b/third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager_test.cc
+new file mode 100644
+--- /dev/null
++++ b/third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager_test.cc
+@@ -0,0 +1,40 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager.h"
++
++#include <utility>
++
++#include "testing/gtest/include/gtest/gtest.h"
++
++namespace blink {
++namespace {
++
++TEST(XRLayerSharedImageManagerTest, RequiresCurrentImageForMatchingLayer) {
++  constexpr auto kOld = device::LayerId::FromUnsafeValue(1);
++  constexpr auto kCurrent = device::LayerId::FromUnsafeValue(2);
++  XRLayerSharedImageManager manager;
++  Vector<XRSharedImageData> images;
++  images.emplace_back(XRSharedImageSource::kCompositionLayer, kOld,
++                      gpu::ClientSharedImage::CreateForTesting(),
++                      gpu::SyncToken());
++  images.emplace_back(XRSharedImageSource::kCompositionLayer, kCurrent,
++                      nullptr, gpu::SyncToken());
++  manager.SetSharedImages(nullptr, std::move(images));
++  EXPECT_TRUE(manager.HasLayerSharedImage(kOld));
++  EXPECT_FALSE(manager.HasLayerSharedImage(kCurrent));
++
++  Vector<XRSharedImageData> next;
++  next.emplace_back(XRSharedImageSource::kCompositionLayer, kCurrent,
++                    gpu::ClientSharedImage::CreateForTesting(),
++                    gpu::SyncToken());
++  manager.SetSharedImages(nullptr, std::move(next));
++  EXPECT_FALSE(manager.HasLayerSharedImage(kOld));
++  EXPECT_TRUE(manager.HasLayerSharedImage(kCurrent));
++  manager.Reset();
++  EXPECT_FALSE(manager.HasLayerSharedImage(kCurrent));
++}
++
++}  // namespace
++}  // namespace blink

@@ -1,0 +1,26 @@
+{
+  "third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager.cc": [
+    "aa3c401dce6bd58771c673d21bda2c3154de9b66530ea84d74754baf7a877083",
+    "bd49830e21b31d84f227de9d8aea6754ad5dcc5667b5c7b6ba202ac9d1a07e66"
+  ],
+  "third_party/blink/renderer/modules/xr/xr_session.cc": [
+    "6a9f70e1cc6bac93d87833cab949670f007e4f6662af525a023d6f13d998a553",
+    "b82c556c41277b90d0a68f4392bbf4c2fdcdc40f735a525469c3c6a89b840bc7"
+  ],
+  "third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc": [
+    "62f97f6f26181aa86a7be3989b30cf3af40371abf0de12070d82fcbbb3789039",
+    "60369add7b3fee14d21a926d988d17728fcd66325edaeb78886e5441758f776d"
+  ],
+  "third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc": [
+    "c818b9fb838ee8d5e79193fd5838c1d9e7f804598fd56122eb1b01b8d93fcb7f",
+    "66a26c5a2f6e35d9542a755ad9777510316fc4274770e1e1882e90dbb53b0f3c"
+  ],
+  "third_party/blink/renderer/modules/BUILD.gn": [
+    "c959c8d9fbe3be3710020e56fda7dfb551e046388828b44c4ad2873e40a1cd69",
+    "82ddc75ee34674fc9900156d070854944950bc3de8af078e1b8303529ded1b97"
+  ],
+  "third_party/blink/renderer/modules/xr/xr_layer_shared_image_manager_test.cc": [
+    null,
+    "016805007fd777e1a93863c369001ea62d16e39e7910505a3cbb0cb34449ffdb"
+  ]
+}
