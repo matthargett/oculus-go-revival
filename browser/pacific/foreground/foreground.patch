@@ -1,0 +1,206 @@
+--- a/third_party/blink/renderer/platform/scheduler/public/page_scheduler.h
++++ b/third_party/blink/renderer/platform/scheduler/public/page_scheduler.h
+@@ -6,6 +6,8 @@
+ #define THIRD_PARTY_BLINK_RENDERER_PLATFORM_SCHEDULER_PUBLIC_PAGE_SCHEDULER_H_
+
+ #include <memory>
++
++#include "base/functional/callback_helpers.h"
+
+ #include "third_party/blink/public/common/tokens/tokens.h"
+ #include "third_party/blink/public/platform/scheduler/web_scoped_virtual_time_pauser.h"
+@@ -50,6 +52,14 @@
+   virtual bool IsPageVisible() const = 0;
+   // The scheduler transitions app to and from FROZEN state in background.
+   virtual void SetPageFrozen(bool) = 0;
++
++  // Keep an immersive session's page processing frames when an XR host
++  // covers the ordinary tab. This only suspends automatic background
++  // freezing. Explicit lifecycle freezes and page visibility still apply.
++  [[nodiscard]] virtual base::ScopedClosureRunner AcquireVisibleWebXRSession() {
++    return {};
++  }
++
+   // Handles operations required for storing the page in the back-forward cache.
+   virtual void SetPageBackForwardCached(bool) = 0;
+   // Whether the main frame of this page is in BackForwardCache or not.
+--- a/third_party/blink/renderer/platform/scheduler/main_thread/page_scheduler_impl.h
++++ b/third_party/blink/renderer/platform/scheduler/main_thread/page_scheduler_impl.h
+@@ -69,6 +69,7 @@
+   void SetPageVisible(bool page_visible) override;
+   bool IsPageVisible() const override;
+   void SetPageFrozen(bool) override;
++  base::ScopedClosureRunner AcquireVisibleWebXRSession() override;
+   void SetPageBackForwardCached(bool) override;
+   bool IsInBackForwardCache() const override {
+     return is_stored_in_back_forward_cache_;
+@@ -171,6 +172,8 @@
+   // can be increased to 30 seconds without significantly affecting performance.
+   static constexpr base::TimeDelta kRecentAudioDelay = base::Seconds(30);
+
++  void ReleaseVisibleWebXRSession();
++
+   // Support not issuing a notification to frames when we disable freezing as
+   // a part of foregrounding the page.
+   void SetPageFrozenImpl(bool frozen,
+@@ -248,6 +251,8 @@
+   base::TimeTicks page_visibility_changed_time_;
+   AudioState audio_state_;
+   base::TimeTicks audio_state_changed_time_;
++  base::TimeTicks last_visible_webxr_end_;
++  unsigned visible_webxr_sessions_ = 0;
+   bool is_fullscreen_video_;
+   bool is_frozen_;
+   bool opted_out_from_aggressive_throttling_;
+--- a/third_party/blink/renderer/platform/scheduler/main_thread/page_scheduler_impl.cc
++++ b/third_party/blink/renderer/platform/scheduler/main_thread/page_scheduler_impl.cc
+@@ -220,6 +220,25 @@
+   policy_updater.UpdatePagePolicy(this);
+ }
+
++base::ScopedClosureRunner PageSchedulerImpl::AcquireVisibleWebXRSession() {
++  ++visible_webxr_sessions_;
++  update_frozen_state_timer_.Stop();
++  return base::ScopedClosureRunner(base::BindOnce(
++      &PageSchedulerImpl::ReleaseVisibleWebXRSession, GetWeakPtr()));
++}
++
++void PageSchedulerImpl::ReleaseVisibleWebXRSession() {
++  CHECK_GT(visible_webxr_sessions_, 0u);
++  if (--visible_webxr_sessions_ || IsFrozen()) {
++    return;
++  }
++  // Start the normal grace period when the last visible session leaves.
++  // A long presentation must not freeze its own shutdown callback.
++  last_visible_webxr_end_ = main_thread_scheduler_->NowTicks();
++  PolicyUpdater policy_updater;
++  UpdateFrozenState(policy_updater);
++}
++
+ void PageSchedulerImpl::SetPageFrozen(bool frozen) {
+   // Only transitions from HIDDEN to FROZEN are allowed for pages (see
+   // https://github.com/WICG/page-lifecycle).
+@@ -890,6 +909,10 @@
+ void PageSchedulerImpl::UpdateFrozenState(
+     PolicyUpdater& policy_updater,
+     base::MemoryReductionTaskContext called_from) {
++  if (visible_webxr_sessions_) {
++    return;
++  }
++
+   // Only ordinary pages can be frozen.
+   if (!IsOrdinary()) {
+     CHECK(!IsFrozen());
+@@ -918,7 +941,8 @@
+         freeze_time = now;
+       } else {
+         freeze_time =
+-            std::max(page_visibility_changed_time_, audio_state_changed_time_) +
++            std::max({page_visibility_changed_time_, audio_state_changed_time_,
++                      last_visible_webxr_end_}) +
+             delay_for_background_tab_freezing_;
+       }
+     }
+--- a/third_party/blink/renderer/modules/xr/xr_session.h
++++ b/third_party/blink/renderer/modules/xr/xr_session.h
+@@ -10,6 +10,7 @@
+
+ #include "base/containers/enum_set.h"
+ #include "base/containers/span.h"
++#include "base/functional/callback_helpers.h"
+ #include "device/vr/public/mojom/layer_id.h"
+ #include "device/vr/public/mojom/vr_service.mojom-blink.h"
+ #include "device/vr/public/mojom/xr_session.mojom-blink.h"
+@@ -560,6 +561,7 @@
+   const bool environment_integration_;
+   V8XREnvironmentBlendMode::Enum blend_mode_;
+   V8XRInteractionMode::Enum interaction_mode_;
++  base::ScopedClosureRunner visible_webxr_session_;
+   XRVisibilityState device_visibility_state_ = XRVisibilityState::VISIBLE;
+   XRVisibilityState visibility_state_ = XRVisibilityState::VISIBLE;
+   String visibility_state_string_;
+--- a/third_party/blink/renderer/modules/xr/xr_session.cc
++++ b/third_party/blink/renderer/modules/xr/xr_session.cc
+@@ -73,6 +73,8 @@
+ #include "third_party/blink/renderer/platform/bindings/v8_throw_exception.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
++#include "third_party/blink/renderer/platform/scheduler/public/frame_scheduler.h"
++#include "third_party/blink/renderer/platform/scheduler/public/page_scheduler.h"
+ #include "ui/gfx/geometry/point3_f.h"
+ #include "ui/gfx/geometry/transform.h"
+
+@@ -1686,6 +1688,8 @@
+
+   // Detach this session from the XR system.
+   ended_ = true;
++  // Also reached from XRFrameProvider::Dispose on context destruction.
++  visible_webxr_session_.RunAndReset();
+   pending_frame_ = false;
+
+   prev_transport_delegate_ = nullptr;
+@@ -1868,6 +1872,20 @@
+ #endif
+   if (!can_use_visible_blurred && state == XRVisibilityState::VISIBLE_BLURRED) {
+     state = XRVisibilityState::HIDDEN;
++  }
++
++  // The initial state is already VISIBLE. Take the token even if this
++  // first update needs no visibilitychange event. Never retain it while
++  // hidden or blurred, even when the document itself still has focus.
++  if (!immersive() || state != XRVisibilityState::VISIBLE) {
++    visible_webxr_session_.RunAndReset();
++  } else if (!visible_webxr_session_) {
++    auto* window = To<LocalDOMWindow>(GetExecutionContext());
++    if (auto* frame = window ? window->GetFrame() : nullptr) {
++      if (auto* page = frame->GetFrameScheduler()->GetPageScheduler()) {
++        visible_webxr_session_ = page->AcquireVisibleWebXRSession();
++      }
++    }
+   }
+
+   if (visibility_state_ != state) {
+--- a/third_party/blink/renderer/platform/scheduler/main_thread/page_scheduler_impl_unittest.cc
++++ b/third_party/blink/renderer/platform/scheduler/main_thread/page_scheduler_impl_unittest.cc
+@@ -1683,6 +1683,41 @@
+   EXPECT_FALSE(page_scheduler_->IsFrozen());
+ }
+
++TEST_F(PageSchedulerImplTestWithMockTime, VisibleWebXRSessionPreventsFreeze) {
++  page_scheduler_->SetPageVisible(false);
++  const auto delay = delay_for_background_tab_freezing();
++  task_environment_.FastForwardBy(delay - kEpsilon);
++  auto first = page_scheduler_->AcquireVisibleWebXRSession();
++  auto second = page_scheduler_->AcquireVisibleWebXRSession();
++  task_environment_.FastForwardBy(delay + kEpsilon);
++  EXPECT_FALSE(page_scheduler_->IsFrozen());
++  EXPECT_FALSE(page_scheduler_->IsPageVisible());
++  EXPECT_FALSE(page_scheduler_->IsAudioPlaying());
++  first.RunAndReset();
++  task_environment_.FastForwardBy(delay);
++  EXPECT_FALSE(page_scheduler_->IsFrozen());
++  second.RunAndReset();
++  task_environment_.FastForwardBy(delay - kEpsilon);
++  EXPECT_FALSE(page_scheduler_->IsFrozen());
++  task_environment_.FastForwardBy(kEpsilon);
++  EXPECT_TRUE(page_scheduler_->IsFrozen());
++}
++
++TEST_F(PageSchedulerImplTestWithMockTime, VisibleWebXRRespectsExplicitFreeze) {
++  auto token = page_scheduler_->AcquireVisibleWebXRSession();
++  page_scheduler_->SetPageVisible(false);
++  page_scheduler_->SetPageFrozen(true);
++  token.RunAndReset();
++  EXPECT_TRUE(page_scheduler_->IsFrozen());
++}
++
++TEST_F(PageSchedulerImplTestWithMockTime, VisibleWebXRTokenCanOutlivePage) {
++  auto token = page_scheduler_->AcquireVisibleWebXRSession();
++  frame_scheduler_.reset();
++  page_scheduler_.reset();
++  token.RunAndReset();
++}
++
+ TEST_F(PageSchedulerImplTestWithMockTime, PageFrozenOnlyWhileNotVisible) {
+   page_scheduler_->SetPageVisible(true);
+   EXPECT_FALSE(page_scheduler_->IsFrozen());
