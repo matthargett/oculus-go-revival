@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 import unittest
 
-from audit import audit, history, SLOP
+from audit import audit, feedback, history, SLOP
 from test_timing import event, row
 
 
@@ -46,6 +46,13 @@ class AuditTest(unittest.TestCase):
             list(audit(log, panel, trim_ms=0))
         result, = audit(log, panel, trim_ms=0, end_ns=b.pose)
         self.assertEqual(result['paired'], 1)
+
+    def test_swapchain_metadata_is_separate(self):
+        log = 'PacificM C 8 9 960 1080 2 1 1 1 35907 4 3\nPacificM C 9 8 0 13888889 0 0'
+        clocks, _ = feedback(log)
+        self.assertEqual(list(clocks), [9])
+        with self.assertRaises(ValueError):
+            feedback(log + ' 7')
 
     def test_feedback_is_cross_checked(self):
         a, b = [event(n, 3, 4) for n in (1, 2)]
