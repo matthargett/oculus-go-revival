@@ -36,6 +36,12 @@ final class SampleServer {
     final Events events;
     File everest;
     boolean substitute;
+    boolean originalMedia,referenceMedia;
+    int mediaThreads=3;
+    String fullDigest;
+    long slothsLimitMs;
+    private final Semaphore decodeSlot=new Semaphore(1);
+    private native int stream(OutputStream out, boolean sloths, long cutoffMs, int threads, boolean reference) throws IOException;
     volatile boolean stopped;
     SampleServer(Events events) { this.events = events; }
 
@@ -56,6 +62,22 @@ final class SampleServer {
             verify(everest, EVEREST_SHA256);
             events.log("everest:4.3k");
         }
+        if (originalMedia) {
+            File sloths=new File("/data/local/tmp/apks/sloths.mp4");
+            if(sloths.isFile()){
+                if(sloths.length()==33554432L){
+                    verify(sloths,"451f4e5b0fe156d00a945b289e319c76763ae5fd094b001b3611c5090df1dbb3");
+                    slothsLimitMs=13000;
+                }else if(sloths.length()==67108864L){
+                    verify(sloths,"9f6764354ac68743c78aa8f65491a3b906ae9ecf24618a852ef0515b2054e988");
+                    slothsLimitMs=17000;
+                }else if(sloths.length()==2617185648L && fullDigest!=null && fullDigest.matches("[0-9a-f]{64}")){
+                    verify(sloths,fullDigest);
+                    slothsLimitMs=356320;
+                }else throw new IOException("Unverified Sloths clip");
+            }
+            events.log("original-media:enabled slothsMs="+slothsLimitMs);
+        }
         if (substitute) events.log("eqrt-video:SUBSTITUTE:Bunny-960x1080-top-bottom");
         try (ZipFile zip = new ZipFile(source); ServerSocket listener = new ServerSocket()) {
             listener.setReuseAddress(true);
@@ -75,7 +97,7 @@ final class SampleServer {
                         pool.execute(() -> {
                             try (Socket socket=client) {
                                 socket.setSoTimeout(1000);
-                                handle(socket.getInputStream(), socket.getOutputStream(), zip);
+                                handle(socket.getInputStream(), socket.getOutputStream(), zip, socket);
                             } catch (IOException ignored) { /* Browser speculative connect or navigation. */ }
                         });
                     } catch (RejectedExecutionException busy) { client.close(); }
@@ -137,6 +159,40 @@ final class SampleServer {
     }
 
     void handle(InputStream from, OutputStream out, ZipFile zip) throws IOException {
+        handle(from,out,zip,null);
+    }
+
+    private void decoded(Socket socket, OutputStream out, boolean sloths) throws IOException {
+        if(!decodeSlot.tryAcquire()){
+            out.write("HTTP/1.1 503 Busy\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            return;
+        }
+        final long limitMs=sloths?slothsLimitMs:30050;
+        final long start=System.nanoTime();
+        final Timer timer=new Timer("DecodeDeadline",true);
+        try {
+            timer.schedule(new TimerTask(){
+                public void run(){
+                    if(stopped || System.nanoTime()-start>(limitMs+30000)*1000000L){
+                        try{socket.close();}catch(IOException ignored){}
+                        cancel();
+                    }
+                }
+            },1000,1000);
+            String headers="HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\n"
+                +"Content-Type: application/octet-stream\r\nCross-Origin-Resource-Policy: same-origin\r\n"
+                +"X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\r\n";
+            out.write(headers.getBytes(StandardCharsets.US_ASCII));
+            int frames=stream(out,sloths,limitMs,mediaThreads,referenceMedia);
+            events.log("original-media:frames="+frames+" sloths="+sloths);
+        }finally{
+            timer.cancel();
+            decodeSlot.release();
+            events.log("original-media:ended ms="+(System.nanoTime()-start)/1000000);
+        }
+    }
+
+    private void handle(InputStream from, OutputStream out, ZipFile zip, Socket socket) throws IOException {
         BufferedInputStream in = new BufferedInputStream(from);
         StringBuilder text = new StringBuilder();
         long deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
@@ -152,9 +208,13 @@ final class SampleServer {
         if (lines.length<2 || !lines[0].startsWith(route) || !lines[0].endsWith(" HTTP/1.1")) {
             reject(out); return;
         }
-        boolean ours=false;
+        boolean ours=false,sameOrigin=false,badSite=false;
         String range=null;
         for (String line: lines) {
+            if (line.regionMatches(true,0,"Sec-Fetch-Site:",0,15)) {
+                if(sameOrigin||!line.substring(15).trim().equals("same-origin"))badSite=true;
+                sameOrigin=true;
+            }
             if (line.regionMatches(true,0,"Host:",0,5)) {
                 if (ours || !HOST.equals(line.substring(5).trim())) { reject(out); return; }
                 ours=true;
@@ -163,6 +223,13 @@ final class SampleServer {
         }
         if (!ours) { reject(out); return; }
         String item=lines[0].substring(route.length(),lines[0].length()-9).split("[?]",2)[0];
+        if (item.startsWith("decoded/")) {
+            boolean sloths=item.equals("decoded/sloths.frames");
+            if(!originalMedia || socket==null || !sameOrigin || badSite || range!=null || everest==null ||
+               (sloths?slothsLimitMs==0:!item.equals("decoded/everest.frames"))) {reject(out);return;}
+            decoded(socket,out,sloths);
+            return;
+        }
         if (item.matches("record/[a-zA-Z0-9_.,:-]{1,640}")) {
             events.log("probe:"+item.substring(7));
             header(out,"text/plain",0,0,0,false);

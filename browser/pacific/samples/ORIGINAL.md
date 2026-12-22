@@ -1,0 +1,92 @@
+# Inspecting original AVC/AAC streams in the Android 14 guest
+
+The original 4300×4300 Everest fails configuration in the guest AVC decoder.
+Venus also rejects this geometry. This optional **software** route decodes
+the original AVC and AAC tracks in a separate app. It uses no pre-transcode,
+codec flags in Chrome or external network during playback. A browser adapter
+must explicitly consume these packets and present them. This alone changes
+neither HTML video support nor the official sample routes.
+
+## Build and stage
+
+Follow the normal [sample setup](README.md) through `stage.py --everest`.
+Use a private, unpacked [FFmpeg 7.1.1](https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz)
+tree (tar.xz SHA-256 `733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1`),
+the NDK LLVM bin directory as TOOL and absolute directories below.
+The link is static. Keep the APK and films local. Consult FFmpeg's
+COPYING.LGPLv2.1 and source/relinking requirements before any distribution.
+
+```sh
+export FFSRC=/absolute/path/ffmpeg-7.1.1 FFBUILD="$PWD/build/av-arm64"
+bash build-ffmpeg.sh
+PACIFIC_ORIGINAL_MEDIA=1 bash build.sh
+```
+
+The ordinary app excludes FFmpeg. Stage the optional build, samples.zip,
+everest.mp4 and optionally sloths.mp4 in the same read-only guest path
+as in the sample README. To reproduce the short SBS check locally, use
+the first 32 MiB of the pinned sample's Sloths URL, without remuxing.
+
+```sh
+curl -fsSL --proto '=https' --proto-redir '=https' -r 0-33554431 --max-filesize 33554432 \
+  https://d25a56pc18k0co.cloudfront.net/sloths_binaural_3840_180_3D-injected.mp4 -o build/sloths.mp4
+```
+
+Both the 32 and 64 MiB prefixes have pinned hashes in SampleServer.java.
+The clip stops at 13 or 17 s respectively, safely before the truncated
+sample. A complete user-supplied Sloths file (2,617,185,648 bytes) requires
+a disk-backed guest path and `--es slothsSha256 <known-lowercase-digest>`.
+Do not load it into guest tmpfs. The full file has not been tested.
+From the guest shell after installing the optional APK, run
+
+```sh
+cmd activity start --user 0 -n org.gorevival.websamples/.Main \
+  --ez everest true --ez originalMedia true --ez serveOnly true
+dumpsys activity org.gorevival.websamples/.Main
+```
+
+Use only the private root URL for that 300-second session. An established
+stream has its own watchdog. Default video decoding uses three frame threads.
+For a separate experiment add `--ez referenceMedia true --ei mediaThreads 4`
+to skip H.264 non-reference frames. This trades cadence for decode time,
+preserves timestamps and leaves reference deblocking enabled. Monitor guest
+memory and thermals. There is no guarantee of real-time decode.
+
+## Wire format
+
+A same-origin fetch to `decoded/everest.frames` or `decoded/sloths.frames`
+under the private root gets one close-delimited binary stream. Accept one
+decode at a time. Reject ranges, missing tokens, cross-site requests, unknown
+clips and unapproved inputs. Each packet starts with a little-endian
+uint32 kind, uint32 payload length and int64 presentation time in µs.
+
+* 1 carries 48 kHz stereo signed 16-bit little-endian interleaved PCM.
+* 2 carries packed I420, Y then U then V with no row padding. Everest is
+  1440×1440 top/bottom, Sloths 1536×768 side by side. Select the first eye
+  for mono. A box filter preserves eye boundaries and checks every first
+  video plane against scalar output. The sender selects up to 24 pictures
+  per second of source time. Use packet timestamps for playback.
+* 3 carries UTF-8 diagnostics. Abort on errors or truncated packets.
+  On cancellation close the fetch body so the worker releases its decoder.
+
+## Host checks
+
+Use another FFBUILD directory for `bash build-ffmpeg.sh host`, set JAVA_HOME
+and run in the samples directory on macOS with both original clips staged.
+Swap darwin for linux and omit -liconv on Linux.
+
+```sh
+clang++ -std=c++17 -O3 -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" \
+  -idirafter "$FFSRC" -idirafter "$FFBUILD" original-stream.cpp \
+  "$FFBUILD/libavformat/libavformat.a" "$FFBUILD/libavcodec/aom_film_grain.o" \
+  "$FFBUILD/libavcodec/libavcodec.a" "$FFBUILD/libavutil/libavutil.a" -liconv -o build/libstream.so
+javac --release 8 -d build SampleServer.java SampleServerTest.java StreamTest.java
+java -cp build org.gorevival.websamples.SampleServerTest build/samples.zip build/everest.mp4
+(cd build && java -Xcheck:jni -cp . org.gorevival.websamples.StreamTest "$PWD/libstream.so")
+```
+
+The 1.2-second fixture checks independently advancing PTS, distinct nonempty
+left/right luma, byte lengths and non-silent PCM in both modes. On these
+pinned clips full decode sent 29 pictures and 57 PCM packets per clip.
+Reference-only sent 18 Everest and 29 Sloths pictures with the same number
+of audio packets. These counts measure accepted source data, not XR display.
