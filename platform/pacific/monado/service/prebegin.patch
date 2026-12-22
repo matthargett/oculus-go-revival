@@ -1,0 +1,36 @@
+--- a/src/xrt/compositor/main/comp_renderer.c
++++ b/src/xrt/compositor/main/comp_renderer.c
+@@ -53,0 +54 @@
++#include "main/pacific_prebegin.h"
+@@ -135,0 +137 @@
++	struct pacific_prebegin early;
+@@ -190 +192 @@
+-static void
++static bool
+@@ -197 +199 @@
+-	vk->vkQueueWaitIdle(vk->main_queue->queue);
++	VkResult result = vk->vkQueueWaitIdle(vk->main_queue->queue);
+@@ -198,0 +201 @@
++	return result == VK_SUCCESS;
+@@ -1018 +1021,4 @@
+-	render_gfx_begin(render);
++	if (!pacific_prebegin_take(&r->early, render->r, r->timing.id, false) &&
++	    !render_gfx_begin(render)) {
++		return VK_ERROR_INITIALIZATION_FAILED;
++	}
+@@ -1088 +1094,4 @@
+-	render_compute_begin(render);
++	if (!pacific_prebegin_take(&r->early, render->r, r->timing.id, true) &&
++	    !render_compute_begin(render)) {
++		return VK_ERROR_INITIALIZATION_FAILED;
++	}
+@@ -1275 +1284 @@
+-	renderer_wait_queue_idle(r);
++	bool retired = renderer_wait_queue_idle(r);
+@@ -1317,0 +1327,6 @@
++	// The previous submission is retired and its timestamps have been
++	// read. Prepare only the pose-independent prefix of the next warp.
++	if (retired && xret == XRT_SUCCESS) {
++		pacific_prebegin_prepare(&r->early, &r->timing, &c->pacific, &render_g, &render_c, use_compute);
++	}
++
