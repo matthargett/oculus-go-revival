@@ -30,11 +30,13 @@ if((packed||probeMV)&&(input.length!==1||corrected||process.env.VARIANT||project
 if(probeMV&&(packed||input[0]!=='probe.html'))throw Error('Use probe.html alone to inspect multiview');
 const lod=packed==='lod-scene'||packed==='lod-benchmark';
 const lodScale=process.env.PACIFIC_SCALE,lodEncoder=process.env.PACIFIC_ENCODER;
+const mesh=process.env.PACIFIC_MESH,queue=process.env.PACIFIC_QUEUE;
+if((mesh||queue)&&!lod)throw Error('Select lod-scene or lod-benchmark for mesh and queue controls');
 let catalog,assets,lodRun;
 const proofByScript={};
 if(lod){
   const {setup}=await import('./lod.mjs');
-  lodRun=setup(plan[0],packed,spec('vr-barebones.html').selector,lodScale,lodEncoder);
+  lodRun=setup(plan[0],packed,spec('vr-barebones.html').selector,lodScale,lodEncoder,mesh,queue);
   ({catalog,assets}=lodRun);
   observer+='\n'+lodRun.observer;
 }else if(packed){
@@ -335,7 +337,8 @@ async function run(config){
     if(fork)sample.fork=proof;
     else sample.correction=proof;
     sample.modules=Object.keys(proofByScript);
-    sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder);
+    if(lod&&sample.packed)sample.packed.timing=await evaluate('self.__xrTiming?.()');
+    sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue);
     out('control-only',page,JSON.stringify(sample));
     if(!sample.checks.ok)process.exitCode=1;
   }else if(sourceControl){

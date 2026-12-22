@@ -47,3 +47,6 @@ official score. Neither measures scanout or physical input latency.
 * The scale is per axis. Valid factors are 1, 0.75 (default), 0.5,
   0.375 and 0.25. Very low factors help locate a performance floor.
   Verify the actual dimensions in `packed.target`.
+
+[Measure callback and submission latency at native size](QUEUE.md) with
+controlled mesh and queue-depth settings.

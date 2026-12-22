@@ -10,6 +10,35 @@
     const native=proto?.[name];
     if(typeof native==='function')proto[name]=function(...args){return fn(this,native,args);};
   };
+  // Timing uses the exact 5 s warmup and first 10 s workload recorded by
+  // observe.js. No readback or queue wait occurs unless the page requests it.
+  let submitted=0,resolved=0,peak=0,last=0,measure=false;
+  const callbackTimes=[],recording=[],reuse=[],interval=[],queue=[];
+  function summary(values){
+    const n=values.length;
+    if(!n)return {n};
+    const sorted=[...values].sort((a,b)=>a-b);
+    const at=p=>+sorted[Math.ceil(n*p)-1].toFixed(3);
+    return {n,mean:+(values.reduce((a,b)=>a+b,0)/n).toFixed(3),
+      p50:at(0.5),p95:at(0.95),p99:at(0.99),max:at(1)};
+  }
+  self.__xrTiming=()=>({
+    submitted,resolved,peak,queueMs:summary(queue),callbackMs:summary(callbackTimes),
+    recordMs:summary(recording),otherMs:summary(reuse),intervalMs:summary(interval),
+  });
+  observe(self.GPUQueue?.prototype,'onSubmittedWorkDone',(ctx,native,args)=>{
+    const done=native.apply(ctx,args);
+    if(now){
+      const start=performance.now(),include=measure;
+      ++submitted;
+      peak=Math.max(peak,submitted-resolved);
+      done.then(()=>{
+        ++resolved;
+        if(include)queue.push(performance.now()-start);
+      },issue);
+    }
+    return done;
+  });
   const readback=READ_BACK_TOKEN;
   const recorded=new WeakMap(), templates=new WeakMap();
   const empty=()=>({passes:0,dispatches:0,groups:0,draws:0,elements:0,submits:0,bundles:0,records:0,writes:0});
@@ -71,11 +100,19 @@
       const callback=args[0];
       args[0]=function(...params){
         now=empty();mask=0;
+        const load=self.__xrprobe.sessions.find(s=>s.mode==='immersive-vr')?.firstLoad;
+        measure=load?.start!==undefined&&load.fps===undefined;
         const start=performance.now();
+        if(measure&&last)interval.push(start-last);
+        last=start;
         const result=callback.apply(this,params);
         const ms=performance.now()-start, frame=now;
         now=null;
         if(frame.draws>0){
+          if(measure){
+            callbackTimes.push(ms);
+            (frame.records?recording:reuse).push(ms);
+          }
           p.frames++;p.draws+=frame.draws;
           if(mask===3)p.both++;
           p.firstDispatch??=frame.dispatches;
