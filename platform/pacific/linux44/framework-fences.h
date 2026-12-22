@@ -12,6 +12,9 @@ static int pulse_write(int dir, const char *file, const char *val) {
     close(fd);
     return r == (ssize_t)strlen(val) ? 0 : -1;
 }
+#if TEST_PACIFIC_SF_LEADER
+#include "sf-pulse.h"
+#endif
 static void pulse(void) {
     pid_t child = fork();
     if (child < 0)
@@ -43,6 +46,9 @@ static void pulse(void) {
                         "thermal/thermal_post_core_online",
                         "thermal/thermal_pre_frequency_mit",
                         "sched/sched_cpu_hotplug",
+#if TEST_PACIFIC_FENCE_CPU || TEST_PACIFIC_SF_LEADER
+                        "power/cpu_frequency",
+#endif
                         "power/cpu_frequency_limits",
                         NULL};
     const char *gpu[] = {"kgsl/adreno_cmdbatch_queued",
@@ -60,8 +66,15 @@ static void pulse(void) {
         _exit(3);
     // Enable power events for the boot. High-rate GPU events are opt-in.
     int active = -1, bytes = 0;
+#if TEST_PACIFIC_SF_LEADER
+    struct sf_pulse_state sf = {0};
+#endif
     for (int i = 0; i < 3900; i++) {
         int want = access("/data/local/tmp/apptest/trace-gpu", F_OK) == 0;
+#if TEST_PACIFIC_SF_LEADER
+        if (sf_pulse_toggle(dir, out, &sf, want))
+            goto done;
+#endif
         if (active != want) {
             for (const char **el = active < 0 ? ev : gpu; *el; el++) {
                 char path[128];
@@ -81,7 +94,19 @@ static void pulse(void) {
             ssize_t n = read(fd, buf, sizeof buf);
             if (n <= 0)
                 break;
-            if (write(out, buf, n) != n || (bytes += n) > 24 * 1024 * 1024)
+            const char *data = buf;
+#if TEST_PACIFIC_SF_LEADER
+            char compact[8192];
+            if (sf.pid) {
+                n = sf_pulse_filter(&sf, buf, (size_t)n, compact, sizeof compact);
+                if (n < 0) {
+                    dprintf(out, "sf=malformed\n");
+                    goto done;
+                }
+                data = compact;
+            }
+#endif
+            if (write(out, data, n) != n || (bytes += n) > 24 * 1024 * 1024)
                 goto done;
         }
         usleep(100000);

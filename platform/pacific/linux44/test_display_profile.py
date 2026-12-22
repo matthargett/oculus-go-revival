@@ -62,6 +62,12 @@ class Profile(unittest.TestCase):
                     self.assertNotIn('PrismWarp', result.stderr)
                     self.assertNotIn('org.gorevival', result.stderr)
 
+    def test_pulse_options(self):
+        for flag in ('profile_sf_leader','profile_fence_cpu'):
+            self.assertIsNone(guest(None, profile_fences=True, **{flag: True}))
+            with self.assertRaises(ValueError):
+                guest(None, **{flag: True})
+
     def test_pins(self):
         self.assertEqual(DISPLAY_PROFILES, {
             902216: 'e892b57f24c284a24c2f5fc414176a97711b0b013e63566d495817610cd57793',
