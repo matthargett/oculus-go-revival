@@ -72,3 +72,36 @@ measure motion-to-photon latency. App FPS covers a simple clear and
 marker pass. Use the service presentation audit on the timing window
 to measure delivered source changes and compositor cadence separately.
 This test does not run Chromium, WebGPU shaders or browser IPC.
+
+## Optional matched-clock sequence
+
+To investigate frequency scaling, use the [short 315 MHz worker](../../platform/pacific/linux44/BATTERY-LIMITS.md)
+in a fresh guest with `--direct-ahb-trial` and the same APK. Generate
+the four bounded script variants on the host.
+
+```sh
+for trial in vk-check vk-time gl-time vk-repeat; do
+    sed "s/^trial=off$/trial=$trial/" run.sh >"$OUT/direct-$trial"
+done
+```
+
+After vote72 and service startup, run all four in that order without
+other workloads. The first starts the guarded interval. The last emits
+its stop marker on exit. Collect each script's log and SurfaceFlinger
+timeline, the first step's screencap, and the worker's kernel messages
+from before start until restoration. Verify Vulkan pixels using the
+normal checker and inspect each timing log with
+`verify.log_report(text, mode, 0)`. Compare only the logged score windows
+and check each against the frequency samples. Record both app FPS and
+matched presents. Different CPU and GPU thermal histories may still
+affect the comparison.
+
+For a shorter single-window trial, leave any preceding verification
+step unmarked (`trial=off`). Instead of the four marked steps, use
+`sed 's/^trial=off$/trial=vk-only/' run.sh` for the timed Vulkan step
+alone. This defers the start marker until the first Monado surface poll
+during warmup and writes stop on exit. Check that the frequency settled
+before scoring. The same activation window and hard deadline apply.
+Run any comparison scripts with `trial=off` after checking restoration.
+A guard rejection records the failing reading in the kernel log.
+Avoid changing power limits to extend a rejected run.
