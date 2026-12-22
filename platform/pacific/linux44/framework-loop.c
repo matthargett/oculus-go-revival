@@ -211,6 +211,9 @@ static void apex(void) {
     logmsg("mounted %d read-only APEX payloads\n",n);
     check(n==FW_APEXES);
 }
+#if TEST_ACTIVITIES && TEST_PACIFIC_CPU && TEST_SOFTWARE_AUDIO
+#include "warp-access.h"
+#endif
 static void bind_root(const char *path) {
     char to[90];
     snprintf(to,sizeof(to),ROOT "%s",path);
@@ -289,6 +292,9 @@ static void run_app_checks(void) {
 #endif
 #endif
 #if ALLOCATOR
+#if TEST_ACTIVITIES && TEST_PACIFIC_CPU && TEST_SOFTWARE_AUDIO
+    warp_mount();
+#endif
     check(!mount(NULL,ROOT "/sys",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
 #endif
     bind_root("/data");
@@ -426,6 +432,9 @@ int main(int argc,char **argv) {
     logmsg("venus shell node rc=%d\n",vrc);
 #endif
 #if TEST_ACTIVITIES && TEST_PACIFIC_CPU
+#if TEST_SOFTWARE_AUDIO
+    warp_delegate();
+#endif
     interactive();
 #if TEST_KGSL_MIN
     pacific_gpu_trial();
