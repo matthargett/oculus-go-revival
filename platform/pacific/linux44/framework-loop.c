@@ -292,6 +292,11 @@ static void run_app_checks(void) {
     check(!mount(NULL,ROOT "/sys",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL));
 #endif
     bind_root("/data");
+#if TEST_MONADO
+    check(!mkdir(ROOT "/data/pacific-openxr",0755));
+    check(!mount("/framework-ld/pacific-openxr",ROOT "/data/pacific-openxr",NULL,MS_BIND,0));
+    check(!mount(NULL,ROOT "/data/pacific-openxr",NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV|MS_NOSUID,NULL));
+#endif
     check(!mount("/framework-ld",ROOT "/linkerconfig",NULL,MS_BIND,0));
     check(!mkdir("/data/system",0755) || errno==EEXIST);
     check(!mkdir("/data/system/environ",0700));
