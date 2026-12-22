@@ -162,7 +162,12 @@ const stripRenderer=[
    `        topology: renderPrimitive._strip ? 'triangle-strip' : 'triangle-list',
         stripIndexFormat: renderPrimitive._strip ? 'uint16' : undefined,`],
 ];
+const bgraPage={
+  after:'949802e44cf6912d1642448b74e20fa17547198345b1b8c2cb0ffb3fffa88bb9',
+  edits:[['let colorFormat = binding.getPreferredColorFormat();',"let colorFormat = 'bgra8unorm';"]]
+};
 const transforms={
+  'bgra-combined':[bgraPage,combined],
   strip:[stripPage,{after:'0a6605f397dc57f6885d19c0ca36f5a8871b8b5f0a7532ab6bc60ad28d3c5f50',edits:stripRenderer}],
   'strip-combined':[stripPage,{after:'a7161f9eee3162cddb4b9518b69683703f954705bf7eede2d2f4cfe1508724cd',edits:[...combined.edits,...stripRenderer]}],
   'split-strip':[stripPage,{after:'ba8f5639ccf0f725de1b452cf7e62e12a47b4ce086eb5cae54239e5d149b128d',edits:[...combined.edits,...stripRenderer,...split]}],

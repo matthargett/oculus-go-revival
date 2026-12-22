@@ -77,6 +77,15 @@ if(process.env.SAMPLE_RESPONSES){
     configureGPU(run,mode);
     return run.assets.map(key=>correction(key,root,read(key),run.catalog).body.toString());
   }
+  test('BGRA changes only the requested XR color format',()=>{
+    const [base,gpu]=apply('combined');
+    for(const mode of ['bgra-combined','profile-bgra-combined']){
+      const [html,renderer]=apply(mode);
+      assert.equal(html,base.replace('let colorFormat = binding.getPreferredColorFormat();',
+                                    "let colorFormat = 'bgra8unorm';"));
+      assert.equal(renderer,gpu);
+    }
+  });
   test('digest-pinned controls leave shaders and view matrices intact',()=>{
     const [basePage,baseRenderer]=apply('profile');
     for(const mode of ['split','split-combined','split-clustered','tile','profile-tile','profile-resolve','reuse','compact','combined','clustered',
