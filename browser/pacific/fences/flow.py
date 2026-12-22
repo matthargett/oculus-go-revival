@@ -18,14 +18,12 @@ RETIRE = re.compile(r'ctx_prio=(\d+) .*?start=(\d+) retire=(\d+) rb_id=(\d+)')
 Interval = namedtuple('Interval', 'ctx prio ring start stop submitted retired')
 
 
-def cycles(events):
-    frames, raf = [], []
+def cycle_points(events):
+    frames, accepted = [], []
     ids = {(e['pid'], e['tid']) for e in events if e['name'] == 'xrWaitFrame'}
     if len(ids) != 1:
         raise ValueError('Need one OpenXR frame thread')
     for e in sorted(events, key=lambda e: e['ts']):
-        if e['name'] == 'requestAnimationFrame' and 'dur' in e:
-            raf.append(e)
         if (e['pid'], e['tid']) not in ids:
             continue
         stage = STAGES.get(e['name'])
@@ -40,7 +38,6 @@ def cycles(events):
             f['duplicate'] = True
         f[stage] = e
 
-    segments = defaultdict(list)
     for f, nxt in zip(frames, frames[1:]):
         keys = ('wait', 'input', 'pose', 'send', 'tokenb', 'tokene', 'end')
         if 'duplicate' in f or any(k not in f for k in keys):
@@ -51,6 +48,15 @@ def cycles(events):
         points.extend((f['end']['ts'] + f['end']['dur'], nxt['wait']['ts']))
         if points != sorted(points):
             continue
+        accepted.append(points)
+    return len(frames)-1, accepted
+
+
+def cycles(events):
+    candidates, accepted = cycle_points(events)
+    raf = [e for e in events if e['name'] == 'requestAnimationFrame' and 'dur' in e]
+    segments = defaultdict(list)
+    for points in accepted:
         segments['cycle'].append(points[-1] - points[0])
         for name, a, b in zip(WALL, points, points[1:]):
             segments[name].append(b-a)
@@ -62,7 +68,7 @@ def cycles(events):
             segments['raf_token'].append(points[4]-cb['ts']-cb['dur'])
     if not segments:
         raise ValueError('No complete XR cycles')
-    return {'candidate_cycles': len(frames)-1, 'ms': {
+    return {'candidate_cycles': candidates, 'ms': {
         k: dict(n=len(v), mean=round(mean(v)/1000, 3),
                 p50_p95_max=quantiles(x/1000 for x in v)) for k, v in segments.items()}}
 

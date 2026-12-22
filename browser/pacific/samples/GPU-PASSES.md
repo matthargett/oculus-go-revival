@@ -200,3 +200,58 @@ Restore it when the test ends. Do not ship this flag across unrelated
 tabs. Require a complete minute plus runtime and display evidence, and
 compare the lifecycle records to an untreated session before assigning
 causality.
+
+## Account for the whole frame interval
+
+Use the original-mesh bundle control above, with the two-slot cap. The
+`profile-queue` pass instruments the same renderer as `combined`. It stores
+six timestamps per scored submission, resolves every 16 frames plus the
+tail in the real command buffer and reads back asynchronously. It does
+not enqueue another frame, add a GPU submit or explicitly wait inside
+the callback. The extra writes and readback still affect throughput.
+Run the uninstrumented control in a separate session. For the inline
+resolve differential use `profile-combined-resolve`, which repeats the
+right eye without resolve using the same combined layout. That replay
+is additional GPU work, so compare the two paired pass durations only.
+
+```sh
+PACIFIC_GPU_PASS=profile-queue node cdp.mjs webgpu/input-selection-benchmark.html > queue.log
+python3 profile_queue.py queue.log
+node --test gpu-queue.test.mjs
+python3 -m unittest test_profile_queue
+```
+
+Each trace row gives the callback ordinal, six JS times (request,
+callback entry, queue submit, submit return, promise creation and
+completion notification), then six GPU times (begin/end for ripple,
+left and right). All use ms. The first GPU timestamp sets its own zero.
+Resolve is inline in each eye. Require every scored frame including
+the tail, with no dropped ordinals, reversed timestamps or overlap.
+
+Compare two decompositions of adjacent submissions independently.
+
+* JS submission interval includes submit through promise creation,
+  the gap until the next XR callback request, request to callback entry
+  and callback to submit. Starting with the second submission, measure
+  how much of the request gap is spent waiting for the previous
+  completion promise to release a slot.
+* GPU start interval includes ripple, left and right eye draws with
+  resolve, the gaps between passes and the gap to the next ripple.
+  The intervals can include preemption and miss clock-gated idle time.
+
+The script checks whether submission precedes first GPU execution and
+the last GPU write precedes JS notification. By default allow 0.2 ms of
+JS timing error per endpoint and 200 ppm relative drift. A null result
+means there is no consistent clock mapping under those assumptions.
+The pausable model also allows a nonnegative stall of the GPU clock.
+The reported bounds are conditional estimates. They cannot establish
+exact queue residence, individual driver costs or photon latency.
+
+On Go run 283, 273 consecutive submissions yielded 272 intervals.
+JS submit to submit averaged 36.586 ms, split into 1.035, 14.610,
+18.588 and 2.353 ms respectively. The previous promise delayed 246 of
+271 eligible requests, averaging 14.511 ms over all 271. GPU start to
+start averaged 33.614 ms, split into 0.642, 10.576, 10.568, 0.004
+and 11.824 ms. A continuous clock failed the consistency check.
+Use [paired kernel traces](../fences/DAWN-SUBMIT.md) to resolve the
+difference instead of charging the entire gap to the app.
