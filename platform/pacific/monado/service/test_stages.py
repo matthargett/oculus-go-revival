@@ -40,6 +40,16 @@ class TestStages(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report(log+frame(2), history(1, 2))
 
+    def test_missing_ordinary_display_only(self):
+        d = report(frame(1)+cycle(2)+frame(3),history(1,2,3),allow_missing_shown=True)
+        self.assertEqual(d['missing_shown_stages'],[2])
+        self.assertEqual((d['covered'],d['displayed']['count']), (3,2))
+        for log in (frame(1)+cycle(2, dropped=True)+frame(3),
+                    cycle(1)+frame(2,True)+frame(3),
+                    frame(1)+frame(2,True)+cycle(3)):
+            with self.assertRaises(ValueError):
+                report(log,history(1,3),allow_missing_shown=True)
+
     def test_missing_pair_is_unknown(self):
         d = report(frame(1)+frame(3)+frame(4), history(1,3,4))
         self.assertEqual((d['missing_scans'], d['measured'], d['covered']), (0,3,2))

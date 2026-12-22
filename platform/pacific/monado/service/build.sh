@@ -90,6 +90,10 @@ if [[ ${PACIFIC_STAGES:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/stages.patch")
     cp "$here/pacific_stages.h" "$src/src/xrt/compositor/main/"
 fi
+if [[ ${PACIFIC_WARP_CPUS:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/warp-cpus.patch")
+    cp "$here/pacific_warp_cpus.h" "$src/src/xrt/compositor/multi/"
+fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
 python3 -B "$repo/openxr/prism14/lens.py" "$PACIFIC_MESH" "$driver/lens.h"
