@@ -50,13 +50,16 @@ const capture=process.env.PACIFIC_CAPTURE;
 const room=process.env.PACIFIC_ROOM;
 const aa=process.env.PACIFIC_AA;
 const balanced=process.env.PACIFIC_GEOMETRY;
+const queueTiming=process.env.PACIFIC_QUEUE_TIMING;
+if(queueTiming!==undefined&&(queueTiming!=='1'||packed!=='lod-benchmark'||gpuPass!=='combined'||capture||sustained))
+  throw Error('Use PACIFIC_QUEUE_TIMING=1 on a 10 s combined benchmark without capture');
 const meter=process.env.PACIFIC_OBSERVER;
-if(meter!==undefined&&(meter!=='compact'||packed!=='lod-benchmark'||gpuPass!=='combined'||capture))
+if(meter!==undefined&&(meter!=='compact'||packed!=='lod-benchmark'||!['combined','profile-queue'].includes(gpuPass)||capture))
   throw Error('Use PACIFIC_OBSERVER=compact on a combined benchmark without capture');
 const lowAlloc=meter?await import('./compact-observer.mjs'):null;
 if(balanced!==undefined&&(balanced!=='balanced'||!grid||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
   throw Error('PACIFIC_GEOMETRY=balanced requires combined plus a grid');
-if(aa!==undefined&&(aa==='1'&&gpuPass!=='combined'||!['1','4'].includes(aa)||!tune||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
+if(aa!==undefined&&(aa==='1'&&!['combined','profile-queue'].includes(gpuPass)||!['1','4'].includes(aa)||!tune||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
   throw Error('PACIFIC_AA=1 or 4 requires a grid and combined pass');
 if(room!==undefined&&(!['analytic','lean'].includes(room)||room==='lean'&&!tune||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
   throw Error('Use PACIFIC_ROOM=analytic or lean with combined or profile-combined');
@@ -95,6 +98,7 @@ if(lod){
   }
   observer+='\n'+lodRun.observer;
   if(lowAlloc)observer=lowAlloc.scope(observer);
+  if(queueTiming)observer=(await import('./queue-timing.mjs')).install(observer);
 }else if(packed){
   const {setup}=await import('./packed.mjs');
   ({catalog,assets}=setup(plan[0],packed,spec('vr-barebones.html').selector));
@@ -535,6 +539,13 @@ async function run(config){
       sample.room={mode:room,frames:await evaluate('self.__roomFrames||0')};
       sample.checks.room=sample.room.frames>=15&&sample.room.frames>=sample.packed.frames*0.8;
       sample.checks.ok=sample.checks.ok&&sample.checks.room;
+    }
+    if(queueTiming){
+      sample.variant+='-queue-timing';
+      const q=sample.queueTiming=await evaluate('self.__xrQueueTiming?.()');
+      const first=sample.sessions?.find(s=>s.mode==='immersive-vr')?.firstLoad;
+      sample.checks.queueTiming=!!q&&!q.invalid&&q.samples===q.attempts&&q.samples===first?.frames;
+      sample.checks.ok=sample.checks.ok&&sample.checks.queueTiming;
     }
     if(lowAlloc){
       sample.variant+='-compact-observer';

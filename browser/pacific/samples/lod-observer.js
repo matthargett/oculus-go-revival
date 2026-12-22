@@ -6,6 +6,8 @@
   performance.setResourceTimingBufferSize(1024);
   const p=self.__xrprobe.packed={draws:0,frames:0,reads:[],errors:[]};
   const compact=typeof pacificCompactObserver!=='undefined'&&pacificCompactObserver;
+  const clock=typeof pacificQueueTiming==='undefined'?null:pacificQueueTiming;
+  if(clock)self.__xrQueueTiming=clock.report;
   const wrappers=compact?new WeakMap():null;
   const issue=e=>{ if(p.errors.length<5)p.errors.push(String(e).slice(0,220)); };
   const observe=(proto,name,fn)=>{
@@ -34,11 +36,16 @@
     const done=native.apply(ctx,args);
     if(now){
       const start=performance.now(),include=measure;
+      const ticket=include&&clock?clock.promise(start,done):null;
       ++submitted;
       peak=Math.max(peak,submitted-resolved);
       done.then(()=>{
         ++resolved;
-        if(include)queue.push(performance.now()-start);
+        if(include){
+          const end=performance.now();
+          queue.push(end-start);
+          if(clock)clock.done(ticket,end);
+        }
       },issue);
     }
     return done;
@@ -56,6 +63,12 @@
   function count(cls,fn,key){
     observe(self[cls]?.prototype,fn,(ctx,native,args)=>{
       if(now)now[key]++;
+      if(clock&&now&&measure&&fn==='submit'){
+        clock.submit(performance.now());
+        const value=native.apply(ctx,args);
+        clock.returned(performance.now());
+        return value;
+      }
       return native.apply(ctx,args);
     });
   }
@@ -107,6 +120,7 @@
   });
   observe(self.XRSession?.prototype,'requestAnimationFrame',(session,native,args)=>{
     if(session===self.__xrSession && typeof args[0]==='function'){
+      if(clock)clock.request(performance.now());
       const callback=args[0];
       const cached=wrappers?.get(session);
       if(cached?.callback===callback)args[0]=cached.wrapper;
@@ -121,6 +135,7 @@
         const load=self.__xrprobe.sessions.find(immersive)?.firstLoad;
         measure=load?.start!==undefined&&load.fps===undefined;
         const start=performance.now();
+        if(clock&&measure)clock.enter(start);
         // OPTIONAL_MINUTE_MARK
         if(measure&&last)interval.push(start-last);
         last=start;

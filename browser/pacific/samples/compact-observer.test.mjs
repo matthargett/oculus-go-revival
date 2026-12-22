@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {install} from './queue-timing.mjs';
 import {delay,scope} from './compact-observer.mjs';
 import {setup,assess} from './lod.mjs';
 import {spec} from './controls.mjs';
@@ -14,7 +15,7 @@ import {configureRoom} from './room.mjs';
 import {configureCull} from './cull.mjs';
 
 const page='webgpu/input-selection-benchmark.html';
-async function trial(compact,minute,depth,clock=false){
+async function trial(compact,minute,depth,timing=false){
   class XRSession {
     addEventListener(){}
     inputSources=[];
@@ -50,7 +51,8 @@ async function trial(compact,minute,depth,clock=false){
   configureCull(run);
   if(depth==='three')configureThird(run,'combined');
   const script=readFileSync(new URL('./observe.js',import.meta.url),'utf8')+'\n'+run.observer;
-  runInNewContext(compact?scope(script):script,sandbox);
+  const context=compact?scope(script):script;
+  runInNewContext(timing?install(context):context,sandbox);
   await new XRSystem().requestSession('immersive-vr');
   const pass=new GPURenderPassEncoder(),enc=new GPUCommandEncoder(),queue=new GPUQueue();
   const binding=new XRGPUBinding(),compute=new GPUComputePassEncoder(),device=new GPUDevice();
@@ -73,7 +75,7 @@ async function trial(compact,minute,depth,clock=false){
     s.requestAnimationFrame(draw);
   }
   s.requestAnimationFrame(draw);
-  const firstWrapper=s.next, count=clock||1+(minute?650:150);
+  const firstWrapper=s.next, count=1+(minute?650:150);
   let changed=0, prev=firstWrapper;
   for(let j=0;j<count;j++){
     at=100+j*100;
@@ -84,7 +86,13 @@ async function trial(compact,minute,depth,clock=false){
   }
   const report=sandbox.__xrprobe;
   const p=report.packed;
-  if(clock)return {changed,frames:p.frames};
+  if(timing){
+    const q=await sandbox.__xrQueueTiming();
+    assert.equal(q.invalid,0);
+    assert.equal(q.trace.length,100);
+    assert.deepEqual(Array.from(q.trace[0]),[1,5100,5200,5200,5200,5200,5200]);
+    assert.deepEqual(Array.from(q.trace.at(-1)),[100,15000,15100,15100,15100,15100,15100]);
+  }
   assert.equal(changed,compact?0:count);
   assert.equal(p.gridBundles,count*2);
   assert.equal(p.cullBundles,count*2);
@@ -132,4 +140,11 @@ test('slow polling inside active windows, fast near boundaries or errors',()=>{
   x.last=6600;
   sample.errors=['early failure'];
   assert.equal(delay(sample),300);
+});
+
+test('JS-only queue probe preserves sampled frames and queue counts',async()=>{
+  for(const compact of [true,false])for(const depth of ['two','three']){
+    const expected=await trial(compact,false,depth);
+    assert.deepEqual(await trial(compact,false,depth,true),expected);
+  }
 });
