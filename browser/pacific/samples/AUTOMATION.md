@@ -223,3 +223,22 @@ requires successful readbacks at 1280 × 1440, image detail, differences
 between eyes, actual two-view draws and advancing stereo callbacks.
 Reading a row does not verify every pixel. Treat this as an instrumented
 source control, outside both the official matrix and timing comparisons.
+
+### Smaller input benchmark archive
+
+For a RAM guest dedicated to the input selection benchmark or the
+Prism host page, omit the media pack. Keep the full archive for any
+sample matrix. Generate a separate byte-pinned ZIP on the host.
+
+```sh
+python3 -B benchmark_archive.py samples.zip benchmark.zip
+PACIFIC_SAMPLE_ARCHIVE=samples.zip python3 -B -m unittest test_benchmark_archive
+```
+
+Stage benchmark.zip as the guest's samples.zip alongside the rebuilt
+WebSamples.apk. Start the same Main activity with the additional flag
+`--ez benchmarkOnly true`. Omit the media flags including everest.
+The server requires a separate SHA-256 in this mode. It rejects mixed
+media requests. Paths and bytes of retained files stay identical.
+This saves staging space and transfer time. It does not demonstrate a
+reduction in resident memory or XR frame time.
