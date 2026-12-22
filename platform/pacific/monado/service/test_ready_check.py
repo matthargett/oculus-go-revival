@@ -60,3 +60,20 @@ class Ready(unittest.TestCase):
         self.assertEqual(report(log, self.original, window=0)["covered"], 5)
         with self.assertRaises(ValueError):
             exclude_one(log, self.repeat, 1, self.w.system)
+
+    def test_after_submit_requires_timing_and_wsi(self):
+        desired = self.w.desired - SLOP
+        stamp = lambda w: f'PacificM G {w.desired - SLOP} {w.present}\n'
+        wsi = ''.join(map(stamp, self.frames[1:4]))
+        entry = self.w._replace(submit=desired-50)
+        log = self.log.replace(row(self.w), row(entry))
+        _, evidence = exclude_one(log+wsi, self.repeat, 0, entry.system)
+        self.assertEqual(evidence["wsi_presentations"], 3)
+        self.assertTrue(evidence["post_submit"])
+        for stamps in ("", wsi.split("\n", 1)[1], wsi+stamp(entry._replace(present=1))):
+            with self.assertRaisesRegex(ValueError, "WSI"):
+                exclude_one(log+stamps, self.repeat, 0, entry.system)
+        for gpu in (0, 50, entry.acquire-entry.submit+1):
+            with self.assertRaisesRegex(ValueError, "valid acquire"):
+                exclude_one(log.replace(row(entry), row(entry._replace(gpu=gpu)))+wsi,
+                            self.repeat, 0, entry.system)
