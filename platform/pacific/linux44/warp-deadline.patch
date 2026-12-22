@@ -1,0 +1,258 @@
+--- a/drivers/devfreq/governor_msm_adreno_tz.c
++++ b/drivers/devfreq/governor_msm_adreno_tz.c
+@@ -23,6 +23,7 @@
+ #include <asm/cacheflush.h>
+ #include <soc/qcom/scm.h>
+ #include "governor.h"
++#include "pacific_warp.h"
+
+ static DEFINE_SPINLOCK(tz_lock);
+ static DEFINE_SPINLOCK(sample_lock);
+@@ -132,8 +133,83 @@
+ 	spin_unlock(&suspend_lock);
+
+ 	return snprintf(buf, PAGE_SIZE, "%llu\n", time_diff);
++}
++
++/*
++ * As with partner_gpu_profile, this driver supports one Adreno GPU.
++ * The devfreq mutex protects all state, including readers in sysfs.
++ * No timer, new KGSL ABI, persistent min_freq or direct clock writes.
++ */
++static struct warp_predictor warp;
++
++static ssize_t warp_deadline_show(struct device *dev,
++				 struct device_attribute *attr, char *buf)
++{
++	struct devfreq *df = to_devfreq(dev);
++	ssize_t len;
++	u64 now;
++
++	mutex_lock(&df->lock);
++	now = ktime_get_ns();
++	warp_live(&warp, now);
++	len = scnprintf(buf, PAGE_SIZE,
++		"hints=%u rejected=%u expired=%u raised=%u kicks=%u errors=%u "
++		"clears=%u hz=%u budget_ns=%u cycles=%llu left_ns=%llu\n",
++		warp.hints, warp.rejected, warp.expired, warp.raised, warp.kicks,
++		warp.errors, warp.clears, warp.hz, warp.budget_ns,
++		div_u64(warp.work, 1000000000), warp.until ? warp.until - now : 0);
++	mutex_unlock(&df->lock);
++	return len;
++}
++
++static ssize_t warp_deadline_store(struct device *dev,
++				  struct device_attribute *attr,
++				  const char *buf, size_t count)
++{
++	struct devfreq *df = to_devfreq(dev);
++	u64 hint[3];
++	int err = warp_parse(buf, count, hint);
++
++	mutex_lock(&df->lock);
++	if (!err)
++		err = warp_hint(&warp, ktime_get_ns(), hint,
++				df->profile->freq_table, df->profile->max_state);
++	if (err) {
++		warp.rejected++;
++	} else if (hint[0]) {
++		/* RETIRE can be one full warp too late for a rising request.
++		 * Use the normal devfreq path, including all frequency caps.
++		 */
++		if (warp.hz > df->previous_freq) {
++			warp.kicks++;
++			err = update_devfreq(df);
++			if (err) {
++				warp.errors++;
++				warp_drop(&warp);
++			}
++		}
++		if (!err)
++			warp.sampled_hz = df->previous_freq;
++	}
++	mutex_unlock(&df->lock);
++	return err ? err : (ssize_t)count;
+ }
+
++static void warp_target(unsigned long *freq)
++{
++	u32 hz;
++
++	if (!warp.until)
++		return;
++	hz = warp_live(&warp, ktime_get_ns());
++	if (hz > *freq) {
++		*freq = hz;
++		warp.raised++;
++	}
++}
++
++static DEVICE_ATTR(warp_deadline, 0644, warp_deadline_show, warp_deadline_store);
++
+ static DEVICE_ATTR(gpu_load, 0444, gpu_load_show, NULL);
+
+ static DEVICE_ATTR(suspend_time, 0444,
+@@ -142,6 +218,7 @@
+
+ static const struct device_attribute *adreno_tz_attr_list[] = {
+ 		&dev_attr_gpu_load,
++		&dev_attr_warp_deadline,
+ 		&dev_attr_suspend_time,
+ 		NULL
+ };
+@@ -377,6 +454,7 @@
+ 	if ((stats.total_time == 0) ||
+ 		(priv->bin.total_time < FLOOR) ||
+ 		(unsigned int) priv->bin.busy_time < MIN_BUSY) {
++		warp_target(freq);
+ 		return 0;
+ 	}
+
+@@ -416,6 +494,7 @@
+ 	}
+
+ 	*freq = devfreq->profile->freq_table[level];
++	warp_target(freq);
+ 	return 0;
+ }
+
+@@ -465,6 +544,7 @@
+ 	 */
+ 	devfreq->data = gpu_profile->private_data;
+ 	partner_gpu_profile = gpu_profile;
++	memset(&warp, 0, sizeof(warp));
+
+ 	priv = devfreq->data;
+ 	priv->nb.notifier_call = tz_notify;
+@@ -523,10 +603,14 @@
+ {
+ 	struct devfreq_msm_adreno_tz_data *priv = devfreq->data;
+ 	unsigned int scm_data[2] = {0, 0};
++	/* KGSL queues this callback to devfreq_suspend_ws outside df->lock. */
++	mutex_lock(&devfreq->lock);
++	warp_drop(&warp);
+ 	__secure_tz_reset_entry2(scm_data, sizeof(scm_data), priv->is_64);
+
+ 	priv->bin.total_time = 0;
+ 	priv->bin.busy_time = 0;
++	mutex_unlock(&devfreq->lock);
+ 	return 0;
+ }
+
+--- /dev/null
++++ b/drivers/devfreq/pacific_warp.h
+@@ -0,0 +1,114 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* Pacific, one Adreno GPU. All predictor times are CLOCK_MONOTONIC ns. */
++#ifndef PACIFIC_WARP_H
++#define PACIFIC_WARP_H
++
++struct warp_predictor {
++	u64 until, feedback_at, work;
++	u32 hz, sampled_hz, budget_ns;
++	u32 hints, rejected, expired, raised, kicks, errors, clears;
++};
++
++/* Exactly three unsigned decimal words. Reject overflow and trailing junk. */
++static int warp_parse(const char *buf, size_t size, u64 *v)
++{
++	size_t pos = 0;
++	unsigned int i;
++
++	if (!size || size > 64)
++		return -EINVAL;
++	for (i = 0; i < 3; i++) {
++		size_t start = pos;
++		u64 n = 0;
++
++		while (pos < size && buf[pos] >= '0' && buf[pos] <= '9') {
++			unsigned int d = buf[pos++] - '0';
++
++			if (n > 1844674407370955161ULL ||
++			    (n == 1844674407370955161ULL && d > 5))
++				return -ERANGE;
++			n = n * 10 + d;
++		}
++		if (pos == start || (i < 2 && (pos == size || buf[pos++] != ' ')))
++			return -EINVAL;
++		v[i] = n;
++	}
++	if (pos < size && buf[pos] == '\n')
++		pos++;
++	return pos == size ? 0 : -EINVAL;
++}
++
++static void warp_drop(struct warp_predictor *p)
++{
++	p->hz = 0;
++	p->sampled_hz = 0;
++	p->feedback_at = 0;
++	p->work = 0;
++	p->budget_ns = 0;
++	p->until = 0;
++}
++
++static u32 warp_live(struct warp_predictor *p, u64 now)
++{
++	if (p->until && now >= p->until) {
++		p->expired++;
++		p->until = 0;
++		p->hz = 0;
++	}
++	return p->hz;
++}
++
++/*
++ * The clock at the preceding submission is a proxy for the clock during
++ * GPU execution. Filter measured work (Hz * ns), not elapsed time. Keep
++ * one missed scan's history, forget it after four periods without data.
++ * An empty first sample trains the clock, it does not request a boost.
++ */
++static int warp_hint(struct warp_predictor *p, u64 now, const u64 *v,
++		     const unsigned int *opp, unsigned int count)
++{
++	u64 deadline = v[0], gpu_ns = v[1], period = v[2];
++	u32 prior, reserve, slack, chosen = 0, top = 0;
++	unsigned int i;
++
++	if (!deadline && !gpu_ns && !period) {
++		warp_drop(p);
++		p->clears++;
++		return 0;
++	}
++	if (period < 8000000 || period > 25000000 || gpu_ns > 100000000 ||
++	    deadline <= now || deadline - now > period)
++		return -ERANGE;
++	prior = warp_live(p, now);
++	if (p->feedback_at && now - p->feedback_at > 4 * period)
++		warp_drop(p);
++
++	if (gpu_ns && p->sampled_hz) {
++		u64 work = gpu_ns * p->sampled_hz;
++
++		p->work = p->work ? (3 * p->work + work) >> 2 : work;
++		p->feedback_at = now;
++	}
++	p->hints++;
++	slack = deadline - now;
++	/* Reserve about 0.5 ms at 72 Hz. Bound catch-up on very late hints. */
++	reserve = (u32)period / 28;
++	p->budget_ns = slack > reserve ? slack - reserve : 0;
++	if (p->budget_ns < period / 4)
++		p->budget_ns = period / 4;
++	for (i = 0; p->work && i < count; i++) {
++		u32 hz = opp[i], budget = p->budget_ns;
++
++		/* Allow 0.25 ms of wake jitter before requesting a higher OPP. */
++		if (hz == prior)
++			budget += 250000;
++		if (hz > top)
++			top = hz;
++		if ((u64)hz * budget >= p->work && (!chosen || hz < chosen))
++			chosen = hz;
++	}
++	p->hz = chosen ? chosen : top;
++	p->until = now + period + period / 4;
++	return 0;
++}
++#endif
