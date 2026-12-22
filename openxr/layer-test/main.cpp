@@ -36,7 +36,7 @@ struct App {
     static constexpr unsigned slices=1;
 #endif
     static bool cube(int index) {
-#ifdef LAYERS_CURVED
+#ifdef LAYERS_SKY
         return index==0;
 #else
         (void)index;
@@ -71,7 +71,9 @@ struct App {
         android.applicationActivity=activity->clazz;
         const char *ext[] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
 #ifdef LAYERS_CURVED
+#ifdef LAYERS_SKY
             XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME,
+#endif
             XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME,
             XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME,
 #endif
@@ -96,7 +98,10 @@ struct App {
         XR(xrGetSystemProperties(instance,id,&props));
         char value[PROP_VALUE_MAX]{};
         __system_property_get("debug.go.layers",value);
-        layerCount=value[0] ? strtoul(value,nullptr,10) : (slices==2?17:16);
+        // The rejection test is valid only for runtimes with a 16-layer limit.
+        const bool probeLimit=slices==2 && props.graphicsProperties.maxLayerCount==16;
+        layerCount=value[0] ? strtoul(value,nullptr,10) : (probeLimit?17:16);
+        if (layerCount==17 && props.graphicsProperties.maxLayerCount>=17) layerCount=16;
         if (!layerCount || layerCount>17) layerCount=16;
         LOG("reported=%u requested=%u",props.graphicsProperties.maxLayerCount,layerCount);
         if (!init(instance,id)) return false;
@@ -256,7 +261,9 @@ struct App {
         XrCompositionLayerProjectionView out[2][2]{};
         XrCompositionLayerQuad quads[14]{};
 #ifdef LAYERS_CURVED
+#ifdef LAYERS_SKY
         XrCompositionLayerCubeKHR sky{XR_TYPE_COMPOSITION_LAYER_CUBE_KHR};
+#endif
         XrCompositionLayerCylinderKHR cylinder{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR};
         XrCompositionLayerEquirect2KHR sphere{XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR};
 #endif
@@ -309,6 +316,7 @@ struct App {
                     layers[i<6?i+1:i+2]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
                 }
 #ifdef LAYERS_CURVED
+#ifdef LAYERS_SKY
                 // Keep the verifier's palette, tile centers and asymmetric
                 // cap probes. Only the cube's -Z face has the correct color.
                 sky.space=local;
@@ -316,6 +324,7 @@ struct App {
                 sky.orientation.w=1;
                 sky.swapchain=images[0];
                 layers[0]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&sky);
+#endif
                 cylinder.space=local;
                 cylinder.layerFlags=quads[8].layerFlags;
                 cylinder.subImage=quads[8].subImage;
