@@ -33,6 +33,19 @@ class TestFormatLists(TestCase):
                           '--format-lists')
         self.assertTrue(opts.format_lists)
         self.assertFalse(opts.no_provoking_vertex)
+        self.assertFalse(opts.bresenham_test)
+
+    def test_bresenham_selection(self):
+        with self.assertRaisesRegex(ValueError, '--bresenham-test needs --format-lists'):
+            self.parse('--bresenham-test')
+        flags = ['--framework', 'services', '--kgsl', 'gpu', '--allocator', 'allocator',
+                 '--suspend-service', 'suspend', '--zygote', '--composer', '--health',
+                 '--software-audio', '--ram-vold', 'vold', '--activities', '--sdm-extension',
+                 '--format-lists', '--bresenham-test']
+        self.assertTrue(self.parse(*flags).bresenham_test)
+        self.assertTrue(self.parse(*flags, '--mapper-cube-probe').mapper_cube_probe)
+        with self.assertRaisesRegex(ValueError, '--bresenham-test needs --format-lists'):
+            self.parse(*flags, '--no-provoking-vertex')
 
     def test_provoking_opt_out(self):
         with self.assertRaisesRegex(ValueError, '--no-provoking-vertex requires --format-lists'):

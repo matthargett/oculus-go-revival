@@ -9,6 +9,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 PROFILES = {
+    '2e922b2417901aafe72b0c89208d1c2c7787cb0508b6e449391c1043b2425d68':
+        'a6adac249766d041f06fb036dede5b8da51ed27c3a99af0c10f6fabcd64119e7',
     'fec7838d665cd478aad02fbcd2da2f8232d44e0d522e141a85c4e4f015551a56':
         'eaec520a77c220a7533f37c2b988f57d735d16e0f22c6ea9a7f2b8ad99c7d9df',
     'b30484bd300d1b3080a7da67911c95c6cde04afcee2ad23d8d95e6bd4741d278':

@@ -10,6 +10,9 @@
 #include <cstring>
 #ifdef PACIFIC_PROVOKING_VERTEX
 #include "provoking-state.h"
+#ifdef PACIFIC_BRESENHAM_TEST
+#include "line-state.h"
+#endif
 #endif
 
 // The NDK omits libhardware. Mirror the LP64 prefixes in hardware/{hardware,hwvulkan}.h.
@@ -72,6 +75,16 @@ VkResult VKAPI_CALL extensions(VkPhysicalDevice gpu,const char *layer,uint32_t *
             e.specVersion=VK_EXT_PROVOKING_VERTEX_SPEC_VERSION;
         }
         ++*count;
+#ifdef PACIFIC_BRESENHAM_TEST
+        if(out) {
+            if(*count>=room) return VK_INCOMPLETE;
+            auto &e=out[*count];
+            e={};
+            strcpy(e.extensionName,lineExt);
+            e.specVersion=VK_EXT_LINE_RASTERIZATION_SPEC_VERSION;
+        }
+        ++*count;
+#endif
     }
 #endif
     return VK_SUCCESS;
@@ -87,17 +100,31 @@ VkResult VKAPI_CALL make(VkPhysicalDevice gpu,const VkDeviceCreateInfo *ci,
     bool requested=false;
     for(uint32_t i=0;i<ci->enabledExtensionCount;++i)
         if(!strcmp(ci->ppEnabledExtensionNames[i],provoking)) requested=true;
+#ifdef PACIFIC_BRESENHAM_TEST
+    for(uint32_t i=0;i<ci->enabledExtensionCount;++i)
+        if(!strcmp(ci->ppEnabledExtensionNames[i],lineExt)) requested=true;
+#endif
     if(requested) {
         if(!ready(gpu))return VK_ERROR_EXTENSION_NOT_PRESENT;
         auto *pv=findIn<VkPhysicalDeviceProvokingVertexFeaturesEXT>(
             ci->pNext,VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT);
         if(pv && pv->transformFeedbackPreservesProvokingVertex)return VK_ERROR_FEATURE_NOT_PRESENT;
+#ifdef PACIFIC_BRESENHAM_TEST
+        auto *line=findIn<VkPhysicalDeviceLineRasterizationFeaturesEXT>(
+            ci->pNext,VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT);
+        if(line && (line->rectangularLines || line->smoothLines || line->stippledRectangularLines ||
+                   line->stippledBresenhamLines || line->stippledSmoothLines))
+            return VK_ERROR_FEATURE_NOT_PRESENT;
+#endif
         auto copy=*ci;
         copy.enabledExtensionCount=0;
         auto names=static_cast<const char **>(calloc(ci->enabledExtensionCount,sizeof(char *)));
         if(!names)return VK_ERROR_OUT_OF_HOST_MEMORY;
         for(uint32_t i=0;i<ci->enabledExtensionCount;++i) {
             auto *name=ci->ppEnabledExtensionNames[i];
+#ifdef PACIFIC_BRESENHAM_TEST
+            if(!strcmp(name,lineExt))continue;
+#endif
             if(strcmp(name,list)&&strcmp(name,provoking))names[copy.enabledExtensionCount++]=name;
         }
         copy.ppEnabledExtensionNames=names;
@@ -125,6 +152,10 @@ VkResult VKAPI_CALL make(VkPhysicalDevice gpu,const VkDeviceCreateInfo *ci,
 
 PFN_vkVoidFunction VKAPI_CALL proc(VkInstance instance,const char *name) {
     auto fn=real->proc(instance,name);
+#ifdef PACIFIC_BRESENHAM_TEST
+    if(instance && pinnedBase.load() && gdpa.load() && !strcmp(name,"vkCmdSetLineStippleEXT"))
+        return reinterpret_cast<PFN_vkVoidFunction>(stipple);
+#endif
     if (!fn || !instance) return fn;
 #ifdef PACIFIC_PROVOKING_VERTEX
     fn=customProc(instance,name,fn);
