@@ -1,0 +1,16 @@
+{
+  "revision": "b8b3d567f935b5119cf60ac377e3b9cfcc8bc657",
+  "files": {
+    "device/vr/BUILD.gn": "b991f8ff67643281073e3f7b6ffed79c39246230bbb0d99836169b3c85aeba08",
+    "device/vr/openxr/android/openxr_graphics_binding_open_gles.cc": "e12442a77a632b67cd99e75c55c2c86cb14138286996fdc8f34e1d3a8cf2fad8",
+    "device/vr/openxr/android/openxr_graphics_binding_open_gles.h": "b746458d013427e08df127939941297a38c9d13c5cdfa4e72dd96b744bf9a93e",
+    "device/vr/openxr/android/openxr_monado_ahb.h": null,
+    "device/vr/openxr/openxr_composition_layer.h": "05e7a44463e5d9748772f94afec50503f931a88ebb45b5a35a7787d4b9293c21",
+    "device/vr/openxr/openxr_graphics_binding.cc": "02aeac2db053b180fbfc94098a535ebdbaf29d4aa747d8fc4588c44181c7a013",
+    "device/vr/openxr/openxr_graphics_binding.h": "32f098532225459381cea7144cb7c78574db6e006421c0294eb0c1308c538ba7",
+    "device/vr/openxr/openxr_render_loop.cc": "da4516b9086f4139c7b51ee7804a223fedf8d265d203acee0176ca22697974c0",
+    "device/vr/openxr/openxr_render_loop.h": "b8bd2b811f5429118052717bca25c7036ceb6e63801d58d40c70ab5dd89214cf",
+    "device/vr/openxr/openxr_swapchain_info.cc": "d8505064c0607eb66593656db93c047ee4f73b83988bf773b6460663c2c27866",
+    "device/vr/openxr/openxr_swapchain_info.h": "e964a42f821c9c5450ca859ec62715c15045fa211195b4b4b2f4100f92518ea2"
+  }
+}

@@ -1,0 +1,712 @@
+diff --git a/device/vr/BUILD.gn b/device/vr/BUILD.gn
+--- a/device/vr/BUILD.gn
++++ b/device/vr/BUILD.gn
+@@ -284,6 +284,7 @@
+           "openxr/android/openxr_depth_sensor_android.h",
+           "openxr/android/openxr_graphics_binding_open_gles.cc",
+           "openxr/android/openxr_graphics_binding_open_gles.h",
++          "openxr/android/openxr_monado_ahb.h",
+           "openxr/android/openxr_hit_test_manager_android.cc",
+           "openxr/android/openxr_hit_test_manager_android.h",
+           "openxr/android/openxr_light_estimator_android.cc",
+diff --git a/device/vr/openxr/android/openxr_graphics_binding_open_gles.cc b/device/vr/openxr/android/openxr_graphics_binding_open_gles.cc
+--- a/device/vr/openxr/android/openxr_graphics_binding_open_gles.cc
++++ b/device/vr/openxr/android/openxr_graphics_binding_open_gles.cc
+@@ -10,9 +10,13 @@
+ #include <vector>
+
+ #include "base/check_op.h"
++#include "base/command_line.h"
++#include "base/logging.h"
++#include "base/trace_event/trace_event.h"
+ #include "components/viz/common/resources/shared_image_format.h"
+ #include "device/vr/android/xr_image_transport_base.h"
+ #include "device/vr/openxr/openxr_api_wrapper.h"
++#include "device/vr/openxr/openxr_extension_helper.h"
+ #include "device/vr/openxr/openxr_platform.h"
+ #include "device/vr/openxr/openxr_util.h"
+ #include "gpu/command_buffer/client/client_shared_image.h"
+@@ -57,6 +61,7 @@
+
+   GLuint back_buffer_fbo = 0;
+   bool using_shared_images = false;
++  bool disable_direct = false;
+ };
+
+ OpenGLESLayerData& GetOpenGLESLayerData(OpenXrCompositionLayer& layer) {
+@@ -69,6 +74,35 @@
+   return *data;
+ }
+
++// Imported AHB backings are considered cleared. Never expose pixels from a
++// previous owner, including any browser UI, on the first mailbox export.
++bool InitializeRuntimeImage(GLuint texture) {
++  GLuint fbo = 0;
++  glGenFramebuffersEXT(1, &fbo);
++  if (!fbo) {
++    return false;
++  }
++  bool complete = false;
++  {
++    gl::ScopedFramebufferBinder bind(fbo);
++    glFramebufferTexture2DEXT(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++                              GL_TEXTURE_2D, texture, 0);
++    complete = glCheckFramebufferStatusEXT(GL_FRAMEBUFFER) ==
++               GL_FRAMEBUFFER_COMPLETE;
++    if (complete) {
++      gl::ScopedCapability scissor(GL_SCISSOR_TEST, GL_FALSE);
++      gl::ScopedColorMask mask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++      GLfloat previous[4];
++      glGetFloatv(GL_COLOR_CLEAR_VALUE, previous);
++      glClearColor(0, 0, 0, 0);
++      glClear(GL_COLOR_BUFFER_BIT);
++      glClearColor(previous[0], previous[1], previous[2], previous[3]);
++    }
++  }
++  glDeleteFramebuffersEXT(1, &fbo);
++  return complete && glGetError() == GL_NO_ERROR;
++}
++
+ }  // namespace
+
+ OpenXrGraphicsBindingOpenGLES::OverlayBufferSlot::OverlayBufferSlot() = default;
+@@ -83,7 +117,10 @@
+
+ OpenXrGraphicsBindingOpenGLES::OpenXrGraphicsBindingOpenGLES(
+     const OpenXrExtensionEnumeration* extension_enum)
+-    : OpenXrGraphicsBinding(extension_enum) {}
++    : OpenXrGraphicsBinding(extension_enum),
++      runtime_buffers_requested_(
++          base::CommandLine::ForCurrentProcess()->HasSwitch(monado_ahb::kSwitch) &&
++          extension_enum->ExtensionSupported(monado_ahb::kExtension)) {}
+
+ OpenXrGraphicsBindingOpenGLES::~OpenXrGraphicsBindingOpenGLES() {
+   for (OverlayBufferSlot& slot : overlay_buffers_) {
+@@ -186,6 +223,16 @@
+   if (XR_FAILED(get_graphics_requirements_fn(instance, system,
+                                              &graphics_requirements))) {
+     return false;
++  }
++
++  if (runtime_buffers_requested_) {
++    PFN_xrVoidFunction address = nullptr;
++    if (XR_SUCCEEDED(
++            xrGetInstanceProcAddr(instance, monado_ahb::kEntry, &address))) {
++      get_runtime_buffer_ = reinterpret_cast<monado_ahb::GetBuffer>(address);
++    }
++    LOG(INFO) << "WebXR Monado atlas function available: "
++              << !!get_runtime_buffer_;
+   }
+
+   initialized_ = true;
+@@ -272,6 +319,10 @@
+       swap_chain_info.shared_buffer_size == transfer_size) {
+     return;
+   }
++
++  // ResizeSharedBuffer can also run when UpdateLayerBounds changes the
++  // size before exporting the active texture. Restore private storage.
++  swap_chain_info.uses_runtime_buffer = false;
+
+   // Unbind previous image (if any).
+   if (swap_chain_info.shared_image) {
+@@ -444,6 +495,23 @@
+   OpenXrSwapchainInfo* swap_chain_info = layer.GetActiveSwapchainImage();
+   if (!swap_chain_info) {
+     return false;
++  }
++
++  if (swap_chain_info->uses_runtime_buffer) {
++    // Recheck mutable state after the renderer returns its completion fence.
++    // Never sample our own destination or blend trusted UI into an alias
++    // exported to the renderer. Reject a late change and use the ordinary
++    // mailbox on the next acquisition.
++    if (!producer_waited_ || !CanUseRuntimeBuffer(layer)) {
++      GetOpenGLESLayerData(layer).disable_direct = true;
++      LOG(WARNING) << "WebXR Monado atlas submission rejected";
++      return false;
++    }
++    producer_waited_ = false;
++    TRACE_EVENT_INSTANT("xr", "WebXR.MonadoAtlasDirect");
++    // ServerWait has already inserted the producer dependency in this
++    // GL stream. The runtime submits its native EGL fence at layer commit.
++    return true;
+   }
+
+   const gfx::Size swapchain_image_size = layer.GetSwapchainImageSize();
+@@ -596,7 +664,11 @@
+                                                 gfx::GpuFence& gpu_fence) {
+   std::unique_ptr<gl::GLFence> local_fence =
+       gl::GLFence::CreateFromGpuFence(gpu_fence);
++  if (!local_fence) {
++    return false;
++  }
+   local_fence->ServerWait();
++  producer_waited_ = true;
+
+   return true;
+ }
+@@ -612,11 +684,133 @@
+   return should_flip;
+ }
+
++bool OpenXrGraphicsBindingOpenGLES::CanUseRuntimeBuffer(
++    OpenXrCompositionLayer& layer) const {
++  // This optimization only removes an identity GLES texture draw. WebGPU
++  // Y inversion remains projection metadata in GetProjectionViews().
++  // Never expose the base swapchain. It can carry a browser overlay
++  // before the app projection layer becomes active.
++  const bool single = layers_sequence_.size() == 1 &&
++                      layer.GetLayerId() == layers_sequence_.front();
++  const auto& data = GetOpenGLESLayerData(layer);
++  return get_runtime_buffer_ && producer_fence_supported_ &&
++         gl::GLFence::IsGpuFenceSupported() && IsWebGPUSession() &&
++         webxr_visible_ && !overlay_visible_ && single &&
++         data.using_shared_images && !data.disable_direct &&
++         layer.has_active_swapchain_image() &&
++         layer.type() == OpenXrCompositionLayer::Type::kProjection &&
++         layer.read_only_data().layout == mojom::XRLayerLayout::kStereoLeftRight &&
++         !layer.read_only_data().is_static &&
++         !layer.read_only_data().needs_raster_access &&
++         !layer.SharedImageUsesTextureArray() && !layer.SwapchainUsesTextureArray() &&
++         !layer.mutable_data().force_mono_presentation &&
++         layer.mutable_data().opacity == 1.f &&
++         !layer.GetTransferSize().IsEmpty() &&
++         layer.GetTransferSize() == layer.GetSwapchainImageSize();
++}
++
++bool OpenXrGraphicsBindingOpenGLES::ImportRuntimeBuffer(
++    OpenXrCompositionLayer& layer,
++    OpenXrSwapchainInfo& info,
++    gpu::SharedImageInterface* sii) {
++  CHECK_EQ(layer.GetActiveSwapchainImage(), &info);
++  const auto size = layer.GetTransferSize();
++  const uint32_t index = layer.waited_image_index();
++  AHardwareBuffer* raw = nullptr;
++  const XrResult result =
++      get_runtime_buffer_(layer.color_swapchain(), index, &raw);
++  if (result != XR_SUCCESS || !raw) {
++    return false;
++  }
++  // The extension hands us +1. The local owner also releases that reference
++  // on cache hits, rejected descriptors and failed imports.
++  auto buffer = base::android::ScopedHardwareBufferHandle::Adopt(raw);
++  if (!monado_ahb::Compatible(buffer.Describe(), size.width(), size.height())) {
++    return false;
++  }
++  if (info.uses_runtime_buffer &&
++      (info.scoped_ahb_handle.get() != raw || !info.shared_image ||
++       info.shared_buffer_size != size)) {
++    return false;
++  }
++  if (!info.uses_runtime_buffer && !InitializeRuntimeImage(info.openxr_texture)) {
++    return false;
++  }
++
++  // Transfer any GLES-side wait from xrWaitSwapchainImage, including the
++  // one-time initialization above, to the mailbox writer on a different
++  // device/queue. No host wait and no reuse of a previous frame's fence.
++  auto acquire = gl::GLFence::CreateForGpuFence();
++  if (!acquire) {
++    return false;
++  }
++  glFlush();
++  auto fence = acquire->GetGpuFence();
++  if (!fence) {
++    return false;
++  }
++
++  if (!info.uses_runtime_buffer) {
++    gfx::GpuMemoryBufferHandle handle;
++    handle.type = gfx::ANDROID_HARDWARE_BUFFER;
++    handle.android_hardware_buffer = buffer.Clone();
++    auto image = sii->CreateSharedImage(
++        {viz::SinglePlaneFormat::kRGBA_8888, size,
++         gfx::ColorSpace(gfx::ColorSpace::PrimaryID::BT709,
++                         gfx::ColorSpace::TransferID::LINEAR),
++         gpu::SHARED_IMAGE_USAGE_GLES2_READ | gpu::SHARED_IMAGE_USAGE_WEBGPU_READ |
++             gpu::SHARED_IMAGE_USAGE_WEBGPU_WRITE,
++         "OpenXrMonadoAtlas", 1},
++        std::move(handle));
++    if (!image || image->GetTextureTarget() != GL_TEXTURE_2D) {
++      return false;
++    }
++    // Replace the private transfer allocation only after import succeeds.
++    if (info.shared_image) {
++      info.shared_image->UpdateDestructionSyncToken(info.sync_token);
++    }
++    if (info.shared_buffer_texture.id) {
++      glDeleteTextures(1, &info.shared_buffer_texture.id);
++      info.shared_buffer_texture.id = 0;
++    }
++    info.local_eglimage.reset();
++    info.scoped_ahb_handle = std::move(buffer);
++    info.shared_buffer_size = size;
++    info.shared_image = std::move(image);
++    info.uses_runtime_buffer = true;
++    runtime_buffer_exposed_ = true;
++    LOG(INFO) << "WebXR Monado atlas imported slot " << index;
++  }
++
++  auto token = info.shared_image->BackingWasExternallyUpdated(std::move(fence));
++  if (token.HasData()) {
++    sii->VerifySyncToken(token);
++  } else {
++    // Automatic token management tracks the update inside ClientSharedImage.
++    // Maintain a valid explicit lifetime token for swapchain destruction.
++    token = sii->GenVerifiedSyncToken();
++  }
++  info.sync_token = token;
++  producer_waited_ = false;
++  return token.HasData();
++}
++
+ void OpenXrGraphicsBindingOpenGLES::OnSwapchainImageReady(
+     OpenXrCompositionLayer& layer,
+     gpu::SharedImageInterface* sii) {
+   OpenXrSwapchainInfo* swap_chain_info = layer.GetActiveSwapchainImage();
+   CHECK(swap_chain_info);
++  if (CanUseRuntimeBuffer(layer)) {
++    if (ImportRuntimeBuffer(layer, *swap_chain_info, sii)) {
++      return;
++    }
++    GetOpenGLESLayerData(layer).disable_direct = true;
++    LOG(WARNING) << "WebXR Monado atlas import failed, using GLES";
++  }
++  if (swap_chain_info->uses_runtime_buffer) {
++    swap_chain_info->uses_runtime_buffer = false;
++    swap_chain_info->shared_buffer_size = {};
++  }
+   ResizeSharedBuffer(layer, *swap_chain_info, sii);
+ }
+
+diff --git a/device/vr/openxr/android/openxr_graphics_binding_open_gles.h b/device/vr/openxr/android/openxr_graphics_binding_open_gles.h
+--- a/device/vr/openxr/android/openxr_graphics_binding_open_gles.h
++++ b/device/vr/openxr/android/openxr_graphics_binding_open_gles.h
+@@ -13,6 +13,7 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "device/vr/android/local_texture.h"
+ #include "device/vr/android/xr_renderer.h"
++#include "device/vr/openxr/android/openxr_monado_ahb.h"
+ #include "device/vr/openxr/openxr_graphics_binding.h"
+ #include "device/vr/openxr/openxr_platform.h"
+ #include "device/vr/vr_export.h"
+@@ -87,6 +88,15 @@
+   std::unique_ptr<XrRenderer> renderer_;
+
+  private:
++  bool CanUseRuntimeBuffer(OpenXrCompositionLayer& layer) const;
++  bool ImportRuntimeBuffer(OpenXrCompositionLayer& layer,
++                           OpenXrSwapchainInfo& info,
++                           gpu::SharedImageInterface* sii);
++
++  bool runtime_buffers_requested_ = false;
++  bool producer_waited_ = false;
++  monado_ahb::GetBuffer get_runtime_buffer_ = nullptr;
++
+   struct OverlayBufferSlot {
+     OverlayBufferSlot();
+     ~OverlayBufferSlot();
+diff --git a/device/vr/openxr/android/openxr_monado_ahb.h b/device/vr/openxr/android/openxr_monado_ahb.h
+new file mode 100644
+--- /dev/null
++++ b/device/vr/openxr/android/openxr_monado_ahb.h
+@@ -0,0 +1,37 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef DEVICE_VR_OPENXR_ANDROID_OPENXR_MONADO_AHB_H_
++#define DEVICE_VR_OPENXR_ANDROID_OPENXR_MONADO_AHB_H_
++
++#include <android/hardware_buffer.h>
++#include <stdint.h>
++
++#include "third_party/openxr/src/include/openxr/openxr.h"
++
++namespace device::monado_ahb {
++
++// Private, opt-in experiment between two matched builds. This extension
++// name and ABI have not been registered with Khronos.
++inline constexpr char kExtension[] = "XR_MNDX_android_hardware_buffer";
++inline constexpr char kSwitch[] = "enable-webxr-monado-ahb";
++inline constexpr char kEntry[] = "xrGetSwapchainAHardwareBufferMNDX";
++// Returns a new AHB reference for the waited image only.
++using GetBuffer = XrResult(XRAPI_PTR*)(XrSwapchain, uint32_t, AHardwareBuffer**);
++
++inline bool Compatible(const AHardwareBuffer_Desc& desc,
++                       uint32_t width,
++                       uint32_t height) {
++  constexpr uint64_t kRequired = AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
++                                 AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
++  return width && height && desc.width == width && desc.height == height &&
++         desc.layers == 1 &&
++         desc.format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM &&
++         (desc.usage & kRequired) == kRequired &&
++         !(desc.usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT);
++}
++
++}  // namespace device::monado_ahb
++
++#endif  // DEVICE_VR_OPENXR_ANDROID_OPENXR_MONADO_AHB_H_
+diff --git a/device/vr/openxr/openxr_composition_layer.h b/device/vr/openxr/openxr_composition_layer.h
+--- a/device/vr/openxr/openxr_composition_layer.h
++++ b/device/vr/openxr/openxr_composition_layer.h
+@@ -145,6 +145,12 @@
+   bool has_active_swapchain_image() const {
+     return swapchain_image_state_ == SwapchainImageState::kWaited;
+   }
++#if BUILDFLAG(IS_ANDROID)
++  uint32_t waited_image_index() const {
++    DCHECK(has_active_swapchain_image());
++    return active_swapchain_index_;
++  }
++#endif
+   SwapchainImageState swapchain_image_state() const {
+     return swapchain_image_state_;
+   }
+diff --git a/device/vr/openxr/openxr_graphics_binding.cc b/device/vr/openxr/openxr_graphics_binding.cc
+--- a/device/vr/openxr/openxr_graphics_binding.cc
++++ b/device/vr/openxr/openxr_graphics_binding.cc
+@@ -14,11 +14,23 @@
+ #include "third_party/openxr/src/include/openxr/openxr.h"
+ #include "ui/gl/gl_bindings.h"
+
++#if BUILDFLAG(IS_ANDROID)
++#include "base/command_line.h"
++#include "device/vr/openxr/android/openxr_monado_ahb.h"
++#endif
++
+ namespace device {
+
+ // static
+ std::vector<std::string> OpenXrGraphicsBinding::GetOptionalExtensions() {
+-  return {XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME};
++  std::vector<std::string> extensions = {
++      XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME};
++#if BUILDFLAG(IS_ANDROID)
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch(monado_ahb::kSwitch)) {
++    extensions.emplace_back(monado_ahb::kExtension);
++  }
++#endif
++  return extensions;
+ }
+
+ OpenXrGraphicsBinding::OpenXrGraphicsBinding(
+diff --git a/device/vr/openxr/openxr_graphics_binding.h b/device/vr/openxr/openxr_graphics_binding.h
+--- a/device/vr/openxr/openxr_graphics_binding.h
++++ b/device/vr/openxr/openxr_graphics_binding.h
+@@ -162,6 +162,30 @@
+   // OpenXR. Does not affect the API used for compositing.
+   bool IsWebGPUSession() const { return webgpu_session_; }
+
++#if BUILDFLAG(IS_ANDROID)
++  // Clearing the slot or switching to a private transfer image does not
++  // revoke an already exported mailbox. Retire the entire presentation
++  // before a trusted overlay could write any of those swapchain images.
++  bool MustRetireRuntimeBuffers(bool overlay, bool webxr) const {
++    return runtime_buffer_exposed_ && (overlay || !webxr);
++  }
++
++  bool HasExposedRuntimeBuffer() const { return runtime_buffer_exposed_; }
++
++  OpenXrCompositionLayer* ActiveRuntimeLayer() {
++    if (!runtime_buffer_exposed_ || layers_sequence_.size() != 1) {
++      return nullptr;
++    }
++    auto* layer = GetCompositionLayer(layers_sequence_.front());
++    auto* slot = layer ? layer->GetActiveSwapchainImage() : nullptr;
++    return slot && slot->uses_runtime_buffer ? layer : nullptr;
++  }
++
++  void SetProducerFenceSupport(bool supported) {
++    producer_fence_supported_ = supported;
++  }
++#endif
++
+   // If the layer should be flipped, return a pointer to the
+   // XrCompositionLayerImageLayoutFB. Otherwise, return null. The return value
+   // should be set to the "next" field of the XrCompositionLayer* struct.
+@@ -330,6 +354,10 @@
+   // This sequence defines which layers should be composed.
+   std::vector<LayerId> layers_sequence_;
+   bool has_custom_projection_layer_ = false;
++#if BUILDFLAG(IS_ANDROID)
++  bool producer_fence_supported_ = false;
++  bool runtime_buffer_exposed_ = false;
++#endif
+   bool webgpu_session_ = false;
+   bool fb_composition_layer_ext_enabled_ = false;
+   bool webxr_visible_ = true;
+diff --git a/device/vr/openxr/openxr_render_loop.cc b/device/vr/openxr/openxr_render_loop.cc
+--- a/device/vr/openxr/openxr_render_loop.cc
++++ b/device/vr/openxr/openxr_render_loop.cc
+@@ -348,6 +348,15 @@
+     // GetNextFrameData() should never return null:
+     DCHECK(pending_frame_->frame_data_);
+     pending_frame_->render_info_ = GetRenderInfo(*pending_frame_->frame_data_);
++#if BUILDFLAG(IS_ANDROID)
++    if (auto* layer = graphics_binding_->ActiveRuntimeLayer()) {
++      // Mojo frame indices wrap. A delayed fence must also carry a local
++      // generation, and we must still be waiting for this exact slot.
++      pending_frame_->runtime_epoch_ = ++next_runtime_epoch_;
++      pending_frame_->runtime_layer_ = layer->GetLayerId();
++      pending_frame_->runtime_slot_ = layer->waited_image_index();
++    }
++#endif
+   }
+
+   if (!webxr_visible_ && pending_overlay_pose_callback_ &&
+@@ -596,6 +605,15 @@
+     gpu::SharedImageExportResult camera_export_multi_result) {
+   DVLOG(3) << __func__ << " frame_index=" << frame_index;
+   TRACE_EVENT_INSTANT("xr", "OpenXrRenderLoop::SubmitFrameMissing");
++#if BUILDFLAG(IS_ANDROID)
++  if (graphics_binding_ && graphics_binding_->HasExposedRuntimeBuffer() &&
++      (!pending_frame_ || !pending_frame_->render_info_ ||
++       !pending_frame_->waiting_for_webxr_ || !pending_frame_->sent_to_webxr_ ||
++       pending_frame_->runtime_queued_ ||
++       pending_frame_->render_info_->frame_id != frame_index)) {
++    return;
++  }
++#endif
+   if (pending_frame_) {
+     // WebXR for this frame is hidden.
+     pending_frame_->waiting_for_webxr_ = false;
+@@ -714,6 +732,14 @@
+            << " webxr_visible=" << webxr_visible;
+   TRACE_EVENT_INSTANT("xr", "OpenXrRenderLoop::SetOverlayAndWebXRVisibility",
+                       "overlay", overlay_visible, "webxr", webxr_visible);
++#if BUILDFLAG(IS_ANDROID)
++  if (is_presenting_ && graphics_binding_->MustRetireRuntimeBuffers(
++                             overlay_visible, webxr_visible)) {
++    LOG(WARNING) << "Ending direct WebXR presentation before visibility change";
++    ExitPresent(ExitXrPresentReason::kSubmitFrameFailed);
++    return;
++  }
++#endif
+   // Update state.
+   webxr_visible_ = webxr_visible;
+   overlay_visible_ = overlay_visible;
+@@ -1047,6 +1073,44 @@
+                      gpu::SharedImageExportResult::CreateEmptyResult());
+ }
+
++#if BUILDFLAG(IS_ANDROID)
++bool OpenXrRenderLoop::CheckRuntimeSubmission(
++    int16_t frame_index,
++    const std::vector<LayerId>& updated_layers,
++    uint64_t callback_epoch, bool completing) {
++  // A delayed callback from a retired presentation must not arm the
++  // producer wait for the replacement session, even after ID wraparound.
++  if (!callback_epoch && !graphics_binding_->HasExposedRuntimeBuffer()) {
++    return true;
++  }
++  if (!pending_frame_ || !pending_frame_->render_info_ ||
++      pending_frame_->render_info_->frame_id != frame_index ||
++      !pending_frame_->sent_to_webxr_ || !pending_frame_->waiting_for_webxr_ ||
++      (completing && pending_frame_->runtime_epoch_ != callback_epoch) ||
++      (pending_frame_->runtime_epoch_ && pending_frame_->runtime_queued_ != completing)) {
++    if (submit_client_ && !completing) {
++      submit_client_->OnSubmitFrameTransferred(false, {});
++      submit_client_->OnSubmitFrameRendered();
++    }
++    return false;
++  }
++  if (!pending_frame_->runtime_epoch_) {
++    return true;
++  }
++  auto* layer = graphics_binding_->ActiveRuntimeLayer();
++  if (!layer || layer->GetLayerId() != pending_frame_->runtime_layer_ ||
++      layer->waited_image_index() != pending_frame_->runtime_slot_ ||
++      updated_layers.size() != 1 || updated_layers.front() != layer->GetLayerId()) {
++    // The current producer changed the destination. Do not end the export
++    // on another image or fall through to an unwaited presentation.
++    ExitPresent(ExitXrPresentReason::kSubmitFrameFailed);
++    return false;
++  }
++  pending_frame_->runtime_queued_ = true;
++  return true;
++}
++#endif
++
+ void OpenXrRenderLoop::SubmitFrameDrawnIntoTexture(
+     int16_t frame_index,
+     std::vector<device::mojom::XRLayerUpdatePtr> layer_updates,
+@@ -1076,6 +1140,20 @@
+     layer_ids.push_back(layer->layer_id);
+   }
+
++  uint64_t runtime_epoch = 0;
++#if BUILDFLAG(IS_ANDROID)
++  if (!CheckRuntimeSubmission(frame_index, layer_ids, 0, false)) {
++    TRACE_EVENT_END("xr", perfetto::Track(frame_index));
++    return;
++  }
++  if (pending_frame_) {
++    runtime_epoch = pending_frame_->runtime_epoch_;
++  }
++  if (runtime_epoch && !supports_gpu_fence_) {
++    ExitPresent(ExitXrPresentReason::kSubmitFrameFailed);
++    return;
++  }
++#endif
+   std::vector<gpu::SyncToken> combined_sync_tokens;
+   std::vector<scoped_refptr<gpu::ClientSharedImage>> shared_images =
+       graphics_binding_->EndSharedImagesExport(std::move(layer_updates),
+@@ -1089,7 +1167,8 @@
+         std::move(shared_images), std::move(combined_sync_tokens),
+         fence_helper_.get(), context_provider_->ContextSupport(),
+         base::BindOnce(&OpenXrRenderLoop::OnWebXrTokenSignaled,
+-                       weak_ptr_factory_.GetWeakPtr(), frame_index, layer_ids));
++                       weak_ptr_factory_.GetWeakPtr(), frame_index,
++                       runtime_epoch, layer_ids));
+     return;
+   }
+
+@@ -1132,6 +1211,7 @@
+
+ void OpenXrRenderLoop::OnWebXrTokenSignaled(
+     int16_t frame_index,
++    uint64_t runtime_epoch,
+     std::vector<LayerId> updated_layers,
+     std::unique_ptr<gfx::GpuFence> gpu_fence) {
+   TRACE_EVENT_END("xr", /*"OpenXrRenderLoop::WaitSyncToken"*/
+@@ -1143,15 +1223,23 @@
+     return;
+   }
+
++#if BUILDFLAG(IS_ANDROID)
++  if (!CheckRuntimeSubmission(frame_index, updated_layers, runtime_epoch, true)) {
++    return;
++  }
++#endif
+   {
+     TRACE_EVENT0("xr", "OpenXrRenderLoop::WaitOnFence");
+-    if (!graphics_binding_->WaitOnBaseLayerFence(*gpu_fence)) {
++    if (!gpu_fence || !graphics_binding_->WaitOnBaseLayerFence(*gpu_fence)) {
++      // A producer may still own the image. Never submit it without a wait.
++      ExitPresent(ExitXrPresentReason::kSubmitFrameFailed);
+       return;
+     }
+   }
+
+-  MarkFrameSubmitted(frame_index);
+-  MaybeCompositeAndSubmit(updated_layers);
++  if (MarkFrameSubmitted(frame_index) || !runtime_epoch) {
++    MaybeCompositeAndSubmit(updated_layers);
++  }
+ }
+
+ void OpenXrRenderLoop::UpdateStageParameters() {
+@@ -1288,6 +1376,13 @@
+ }
+
+ void OpenXrRenderLoop::DestroyCompositionLayer(const LayerId& layer_id) {
++#if BUILDFLAG(IS_ANDROID)
++  if (pending_frame_ && pending_frame_->runtime_epoch_ &&
++      pending_frame_->runtime_layer_ == layer_id) {
++    ExitPresent(ExitXrPresentReason::kSubmitFrameFailed);
++    return;
++  }
++#endif
+   graphics_binding_->DestroyCompositionLayer(
+       layer_id,
+       context_provider_ ? context_provider_->SharedImageInterface() : nullptr);
+@@ -1324,6 +1419,13 @@
+     return;
+   }
+
++#if BUILDFLAG(IS_ANDROID)
++  if (pending_frame_ && pending_frame_->runtime_epoch_ &&
++      (layer_ids.size() != 1 || layer_ids.front() != pending_frame_->runtime_layer_)) {
++    ExitPresent(ExitXrPresentReason::kSubmitFrameFailed);
++    return;
++  }
++#endif
+   graphics_binding_->SetEnabledCompositionLayers(
+       layer_ids, openxr_->session(),
+       openxr_->GetRecommendedSwapchainSampleCount(),
+@@ -1430,6 +1532,12 @@
+   // be released on the context thread they were bound to.
+   fence_helper_.reset();
+   lost_context_provider.reset();
++#if BUILDFLAG(IS_ANDROID)
++  if (graphics_binding_ && graphics_binding_->HasExposedRuntimeBuffer()) {
++    ExitPresent(ExitXrPresentReason::kSharedImagesUnavailable);
++    return;
++  }
++#endif
+
+   if (graphics_binding_ && graphics_binding_->RequiresSharedImages()) {
+     // The in-flight frame's shared images died with the context, so neither
+@@ -1510,6 +1618,11 @@
+       extensions &&
+       std::string_view(extensions).find("GL_CHROMIUM_gpu_fence") !=
+           std::string_view::npos;
++#if BUILDFLAG(IS_ANDROID)
++  if (graphics_binding_) {
++    graphics_binding_->SetProducerFenceSupport(supports_gpu_fence_);
++  }
++#endif
+   DVLOG(1) << __func__
+            << " GL_CHROMIUM_gpu_fence supported=" << supports_gpu_fence_;
+
+diff --git a/device/vr/openxr/openxr_render_loop.h b/device/vr/openxr/openxr_render_loop.h
+--- a/device/vr/openxr/openxr_render_loop.h
++++ b/device/vr/openxr/openxr_render_loop.h
+@@ -198,6 +198,12 @@
+     // allowing a deferred `pending_overlay_pose_callback_` to be answered
+     // without delaying WebXR frame start.
+     bool sent_to_webxr_ = false;
++    uint64_t runtime_epoch_ = 0;
++#if BUILDFLAG(IS_ANDROID)
++    LayerId runtime_layer_ = kInvalidLayerId;
++    uint32_t runtime_slot_ = 0;
++    bool runtime_queued_ = false;
++#endif
+
+     mojom::XRFrameDataPtr frame_data_;
+     mojom::XRRenderInfoPtr render_info_;
+@@ -290,7 +296,14 @@
+       scoped_refptr<viz::ContextProvider> context_provider);
+   void OnContextProviderRestarted(bool success);
+
++#if BUILDFLAG(IS_ANDROID)
++  bool CheckRuntimeSubmission(int16_t frame_index,
++                              const std::vector<LayerId>& updated_layers,
++                              uint64_t callback_epoch, bool completing);
++  uint64_t next_runtime_epoch_ = 0;
++#endif
+   void OnWebXrTokenSignaled(int16_t frame_index,
++                            uint64_t runtime_epoch,
+                             std::vector<LayerId> updated_layers,
+                             std::unique_ptr<gfx::GpuFence> gpu_fence);
+ #if BUILDFLAG(IS_LINUX)
+diff --git a/device/vr/openxr/openxr_swapchain_info.cc b/device/vr/openxr/openxr_swapchain_info.cc
+--- a/device/vr/openxr/openxr_swapchain_info.cc
++++ b/device/vr/openxr/openxr_swapchain_info.cc
+@@ -43,6 +43,10 @@
+   // Resetting the SharedBufferSize ensures that we will re-create the Shared
+   // Buffer if it is needed.
+   shared_buffer_size = {0, 0};
++  if (uses_runtime_buffer) {
++    scoped_ahb_handle.reset();
++    uses_runtime_buffer = false;
++  }
+ #endif
+ }
+
+diff --git a/device/vr/openxr/openxr_swapchain_info.h b/device/vr/openxr/openxr_swapchain_info.h
+--- a/device/vr/openxr/openxr_swapchain_info.h
++++ b/device/vr/openxr/openxr_swapchain_info.h
+@@ -63,6 +63,9 @@
+   // depending on *how* you want to use it; so we can't use it at the moment.
+   uint32_t openxr_texture;
+
++  // When true the mailbox and openxr_texture refer to the same allocation.
++  // In this mode shared_buffer_texture must never be sampled.
++  bool uses_runtime_buffer = false;
+   LocalTexture shared_buffer_texture;
+
+   // The size of the texture used for the shared buffer; which may be different
