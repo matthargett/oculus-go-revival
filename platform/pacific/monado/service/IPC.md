@@ -5,7 +5,7 @@ control. This adds two IPC commands. Install the matching client and
 service together. Keep `PACIFIC_CLIENT_TIMING=1` on both sides of an
 instrumented comparison.
 
-The guest lacks setprop. Write a decimal value from 0 to 15 to the temporary mode file
+The guest lacks setprop. Write a decimal value from 0 to 31 to the temporary mode file
 before starting each new session, for example
 `echo 3 > /data/local/tmp/apptest/ipc-mode`, then
 `chmod 644 /data/local/tmp/apptest/ipc-mode`. The client and service
@@ -19,12 +19,13 @@ addition. Mode 0 uses the control paths.
 | 2 | If wake time has already arrived at prediction, mark the frame available before returning the reply. |
 | 4 | Ask for nice −4 on the service IPC worker at first prediction. |
 | 8 | Ask for nice −8 on Chrome’s OpenXR frame thread only. |
+| 16 | With bit 8, try −10 instead of −8 for the same thread. |
 
 Mode 3 measures batching. Mode 8 isolates Chrome scheduling. Mode 11
-does both. The Chromium experiment only changes the calling thread
+does both. Mode 27 tests −10 instead. The Chromium experiment only changes the calling thread
 when its Linux thread name is `OpenXrRenderLoo` and its initial nice
-is above −8. It requests the original priority on same-thread session
-end or destruction if nice still reads −8. This assumes Chrome tears
+is above the requested value. It requests the original priority on same-thread session
+end or destruction if nice still matches the request. This assumes Chrome tears
 down on that thread. Verify both N records. A different teardown
 thread cannot restore it. The request makes no realtime, affinity
 or clock changes.

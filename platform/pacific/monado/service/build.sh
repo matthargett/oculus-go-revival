@@ -59,12 +59,16 @@ if [[ ${PACIFIC_CLIENT_TIMING:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/client.patch")
     cp "$here/pacific_client.h" "$src/src/xrt/state_trackers/oxr/"
 fi
+if [[ ${PACIFIC_EVENT_BATCH:-0} == 1 ]]; then PACIFIC_IPC=1; fi
 if [[ ${PACIFIC_IPC:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/ipc.patch")
     cp "$here/pacific_ipc.h" "$src/src/xrt/ipc/shared/"
 fi
 if [[ ${PACIFIC_PROJECTION:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/projection.patch")
+fi
+if [[ ${PACIFIC_EVENT_BATCH:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/events.patch")
 fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"

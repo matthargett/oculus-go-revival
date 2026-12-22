@@ -1,5 +1,5 @@
 diff --git a/src/xrt/ipc/client/ipc_client_compositor.c b/src/xrt/ipc/client/ipc_client_compositor.c
-index 6ac103d..f448c34 100644
+index 6ac103d..5235297 100644
 --- a/src/xrt/ipc/client/ipc_client_compositor.c
 +++ b/src/xrt/ipc/client/ipc_client_compositor.c
 @@ -28,0 +29 @@
@@ -33,7 +33,7 @@ index 6ac103d..f448c34 100644
 +	icc->pacific_mask = pacific_ipc_mask();
 @@ -546,0 +567 @@ ipc_compositor_end_session(struct xrt_compositor *xc)
 +	pacific_chrome_priority(&icc->chrome, false);
-@@ -566,6 +587,12 @@ ipc_compositor_wait_frame(struct xrt_compositor *xc,
+@@ -566,6 +587,13 @@ ipc_compositor_wait_frame(struct xrt_compositor *xc,
 -	xret = ipc_call_compositor_predict_frame( //
 -	    icc->ipc_c,                           // Connection
 -	    &frame_id,                            // Frame id
@@ -43,6 +43,7 @@ index 6ac103d..f448c34 100644
 +	uint32_t marked = 0;
 +	int mask = icc->pacific_mask;
 +	if (mask & 8) {
++		icc->chrome.requested = (mask & 16) ? -10 : -8;
 +		pacific_chrome_priority(&icc->chrome, true);
 +	}
 +	if (mask & PACIFIC_WAKE) {
@@ -52,7 +53,7 @@ index 6ac103d..f448c34 100644
 +		xret = ipc_call_compositor_predict_frame(icc->ipc_c, &frame_id, &wake_up_time_ns,
 +		                                         &predicted_display_time, &predicted_display_period);
 +	}
-@@ -574,6 +601,10 @@ ipc_compositor_wait_frame(struct xrt_compositor *xc,
+@@ -574,6 +602,10 @@ ipc_compositor_wait_frame(struct xrt_compositor *xc,
 -	// Wait until the given wake up time.
 -	u_wait_until(&icc->sleeper, wake_up_time_ns);
 -
@@ -69,7 +70,7 @@ index 6ac103d..f448c34 100644
 +		__android_log_print(ANDROID_LOG_INFO, "PacificM", "K %d %d %d %u %u %u", getpid(), gettid(),
 +		                    mask, pacific_predictions, pacific_ready, pacific_marked);
 +	}
-@@ -904,0 +936 @@ ipc_compositor_destroy(struct xrt_compositor *xc)
+@@ -904,0 +937 @@ ipc_compositor_destroy(struct xrt_compositor *xc)
 +	pacific_chrome_priority(&icc->chrome, false);
 diff --git a/src/xrt/ipc/server/ipc_server_handler.c b/src/xrt/ipc/server/ipc_server_handler.c
 index 118fbef..e6734f6 100644
