@@ -1,0 +1,64 @@
+diff --git a/src/xrt/auxiliary/render/render_interface.h b/src/xrt/auxiliary/render/render_interface.h
+index c4818c3..a8cd2b3 100644
+--- a/src/xrt/auxiliary/render/render_interface.h
++++ b/src/xrt/auxiliary/render/render_interface.h
+@@ -80,0 +81,23 @@ extern "C" {
++/*!
++ * Maximum length of layer.comp's combined sampler array. Both the descriptor
++ * layout and the layer budget need to respect this same bound.
++ */
++static inline uint32_t
++render_layer_sampler_limit(const struct vk_bundle *vk)
++{
++	// Account for one storage image and one uniform buffer in the same stage.
++	const uint32_t resources = vk->limits.max_per_stage_resources;
++	uint32_t count = resources > 2 ? resources - 2 : 0;
++	const uint32_t bounds[] = {
++	    RENDER_MAX_IMAGES_SIZE,
++	    vk->limits.max_per_stage_descriptor_samplers,
++	    vk->limits.max_per_stage_descriptor_sampled_images,
++	    vk->limits.max_descriptor_set_samplers,
++	    vk->limits.max_descriptor_set_sampled_images,
++	};
++	for (uint32_t i = 0; i < sizeof(bounds) / sizeof(bounds[0]); ++i) {
++		count = count < bounds[i] ? count : bounds[i];
++	}
++	return count;
++}
++
+diff --git a/src/xrt/auxiliary/render/render_resources.c b/src/xrt/auxiliary/render/render_resources.c
+index 3622cd6..06bb0ae 100644
+--- a/src/xrt/auxiliary/render/render_resources.c
++++ b/src/xrt/auxiliary/render/render_resources.c
+@@ -370,2 +370 @@ render_resources_init(struct render_resources *r,
+-	r->compute.layer.image_array_size =
+-	    MIN(vk->limits.max_per_stage_descriptor_sampled_images, RENDER_MAX_IMAGES_SIZE);
++	r->compute.layer.image_array_size = render_layer_sampler_limit(vk);
+diff --git a/src/xrt/auxiliary/render/render_util.c b/src/xrt/auxiliary/render/render_util.c
+index 7d65eda..e926d70 100644
+--- a/src/xrt/auxiliary/render/render_util.c
++++ b/src/xrt/auxiliary/render/render_util.c
+@@ -117,7 +117,2 @@ render_max_layers_capable(const struct vk_bundle *vk, bool use_compute, uint32_t
+-	const uint32_t max_sizes[] = {
+-	    vk->limits.max_per_stage_descriptor_samplers,
+-	    vk->limits.max_per_stage_descriptor_sampled_images,
+-	};
+-	for (uint32_t i = 0; i < ARRAY_SIZE(max_sizes); ++i) {
+-		desired_image_sampler_count = MIN(desired_image_sampler_count, max_sizes[i]);
+-	}
++	const uint32_t limit = render_layer_sampler_limit(vk);
++	desired_image_sampler_count = MIN(desired_image_sampler_count, limit);
+diff --git a/src/xrt/auxiliary/vk/vk_bundle_init.c b/src/xrt/auxiliary/vk/vk_bundle_init.c
+index b6a9dc4..5074a7a 100644
+--- a/src/xrt/auxiliary/vk/vk_bundle_init.c
++++ b/src/xrt/auxiliary/vk/vk_bundle_init.c
+@@ -169,0 +170 @@ fill_in_device_features(struct vk_bundle *vk, const uint32_t queue_family_index)
++	vk->limits.max_per_stage_resources = pdp.limits.maxPerStageResources;
+diff --git a/src/xrt/auxiliary/vk/vk_helpers.h b/src/xrt/auxiliary/vk/vk_helpers.h
+index d75d96b..5a5db37 100644
+--- a/src/xrt/auxiliary/vk/vk_helpers.h
++++ b/src/xrt/auxiliary/vk/vk_helpers.h
+@@ -241,0 +242,3 @@ struct vk_bundle
++		//! Maximum descriptors of all resource types accessible to a single stage.
++		uint32_t max_per_stage_resources;
++
