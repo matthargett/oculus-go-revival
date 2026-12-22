@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 import unittest
 
-from leader import intervals, records, window
+from leader import intervals, records, window, report
+from test_stages import frame
+from test_deadline import history
 
 
 SAMPLE = '''sf=99
@@ -30,6 +32,14 @@ class TestLeader(unittest.TestCase):
         self.assertEqual(r['wake_offsets_ns'], [1000000])
         self.assertEqual(r['max_wait_ns'],3000000)
         self.assertIsNone(window(spans, indices, 1, 99999999))
+
+    def test_baseline(self):
+        sample = SAMPLE + ('SL 0.130000 0 I - 110 90\nSL 0.147000 0 O R 110 90\n'
+                           'SL 0.171000 0 I - 110 90\nSL 0.190000 0 O S 110 90\n')
+        data = report(frame(1)+frame(2,True)+frame(3),history(1,3),sample)
+        self.assertEqual(data['counts']['ordinary']['count'], 2)
+        group = data['counts']['ready_by_previous']
+        self.assertEqual((group['count'],group['runnable_over_5ms']), (1,1))
 
     def test_incomplete(self):
         for s in ('sf=1\n','[LOST 1 EVENTS]','sf=malformed'):

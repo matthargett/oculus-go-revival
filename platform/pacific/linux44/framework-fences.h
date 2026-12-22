@@ -12,6 +12,9 @@ static int pulse_write(int dir, const char *file, const char *val) {
     close(fd);
     return r == (ssize_t)strlen(val) ? 0 : -1;
 }
+#if TEST_PACIFIC_SF_KGSL && !TEST_PACIFIC_SF_LEADER
+#error KGSL batch capture requires the leader trace
+#endif
 #if TEST_PACIFIC_SF_LEADER
 #include "sf-pulse.h"
 #endif
@@ -54,12 +57,14 @@ static void pulse(void) {
     const char *gpu[] = {"kgsl/adreno_cmdbatch_queued",
                          "kgsl/adreno_cmdbatch_submitted",
                          "kgsl/adreno_cmdbatch_retired",
+#if !TEST_PACIFIC_SF_KGSL
                          "kgsl/syncpoint_fence",
                          "kgsl/syncpoint_fence_expire",
                          "fence/fence_wait_start",
                          "fence/fence_wait_end",
                          "fence/fence_signaled",
                          "sync/sync_wait",
+#endif
                          NULL};
     int fd = openat(dir, "trace_pipe", O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0)
@@ -70,7 +75,11 @@ static void pulse(void) {
     struct sf_pulse_state sf = {0};
 #endif
     for (int i = 0; i < 3900; i++) {
+#if TEST_PACIFIC_SF_KGSL
+        int want = access("/data/local/tmp/apptest/warp-deadline-enabled", F_OK) == 0;
+#else
         int want = access("/data/local/tmp/apptest/trace-gpu", F_OK) == 0;
+#endif
 #if TEST_PACIFIC_SF_LEADER
         if (sf_pulse_toggle(dir, out, &sf, want))
             goto done;
@@ -97,7 +106,11 @@ static void pulse(void) {
             const char *data = buf;
 #if TEST_PACIFIC_SF_LEADER
             char compact[8192];
+#if TEST_PACIFIC_SF_KGSL
+            {
+#else
             if (sf.pid) {
+#endif
                 n = sf_pulse_filter(&sf, buf, (size_t)n, compact, sizeof compact);
                 if (n < 0) {
                     dprintf(out, "sf=malformed\n");
@@ -106,7 +119,12 @@ static void pulse(void) {
                 data = compact;
             }
 #endif
-            if (write(out, data, n) != n || (bytes += n) > 24 * 1024 * 1024)
+            if (n > 24 * 1024 * 1024 - 4096 - bytes) {
+                dprintf(out, "trace=full\n");
+                goto done;
+            }
+            bytes += n;
+            if (n && write(out, data, (size_t)n) != n)
                 goto done;
         }
         usleep(100000);

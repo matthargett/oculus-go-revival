@@ -8,16 +8,17 @@ import json
 from pathlib import Path
 import re
 
-from deadline import ms
+from audit import feedback
+from deadline import ms, target
 from missed import report as misses
-from timing import SCAN
-from stages import frequencies
+from timing import SCAN, read_log
+from stages import frequencies, classify
 
 Entry = namedtuple('Entry', 'timestamp cpu action state priority peer')
 
 
 def records(text):
-    if re.search(r'LOST \d+ EVENTS|sf=malformed|sf=unavailable', text):
+    if re.search(r'LOST \d+ EVENTS|trace=(?:lost|full)|sf=malformed|sf=unavailable', text):
         raise ValueError('incomplete scheduling trace')
     pids = re.findall(r'(?m)^sf=(\d+)$', text)
     if len(pids) != 1:
@@ -107,16 +108,44 @@ def report(log, sf, text):
             row['to_latch'] = window(spans, index, edge, end, clocks)
             if row['latch_first_ns'] > 0:
                 row['latch_to_first'] = window(spans, index, end, end+row['latch_first_ns'], clocks)
-    stats = {}
-    for k in base['buckets']:
-        data = [e['slot'] for e in base['events'] if e['bucket'] == k and e['slot']]
-        stats[k] = dict(count=len(data),
-                        state_ms={s:ms(d['states_ns'].get(s,0) for d in data)
-                                  for s in ('running','wake_wait','preempted','blocked','sleep','unknown')})
+    def stats(data):
+        def waits(d):
+            states=d['states_ns']
+            return states.get('preempted',0) + states.get('wake_wait',0)
+
+        return dict(count=len(data),
+                    state_ms={s:ms(d['states_ns'].get(s,0) for d in data)
+                              for s in ('running','wake_wait','preempted','blocked','sleep','unknown')},
+                    runnable_ms=ms(map(waits,data)), runnable_over_5ms=sum(waits(d)>5000000 for d in data),
+                    full_sleep=sum(d['states_ns'].get('sleep')==SCAN for d in data),
+                    below_400mhz=sum(any(k!='unknown' and int(k)<400000 for k in d['requested_khz_ns'])
+                                    for d in data) if clocks else None)
+
+    counts = {k:stats([e['slot'] for e in base['events'] if e['bucket']==k and e['slot']])
+              for k in base['buckets']}
+    counts['ready_by_previous'] = stats([e['slot'] for e in base['events']
+                                         if e['bucket']=='ready' and e['slot']
+                                         and e['acquire_margin_vs_previous_ns']>=0])
+    # Same one-period window after the predicted target on ordinary displays.
+    windows = re.findall(r'\bDirectAHB window=(\d+),(\d+)', log)
+    a,b = map(int,windows[0]) if windows else (0,2**63-1)
+    groups,_,_=read_log(log)
+    rows={w.system:w for w in groups[0][2] if w.ok and w.warp and w.layers and w.source>0 and a<=w.pose<=b}
+    shown,_,_=classify(rows,sf)
+    timing,_=feedback(log)
+    ordinary=[]
+    for i in shown.keys() - {e['system'] for e in base['events']}:
+        w=rows[i]
+        edge=target(timing.get(w.desired),w.submit)
+        if edge:
+            slot=window(spans,index,edge,edge+SCAN,clocks)
+            if slot:
+                ordinary.append(slot)
+    counts['ordinary']=stats(ordinary)
     return dict(pid=pid, samples=len(events), start_ns=events[0].timestamp,
                 end_ns=events[-1].timestamp, unknown_spans=sum(s[2]=='unknown' for s in spans),
                 covered=sum(e['slot'] is not None for e in base['events']),
-                counts=stats, events=base['events'])
+                counts=counts, events=base['events'])
 
 
 if __name__ == '__main__':
