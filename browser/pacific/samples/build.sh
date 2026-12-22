@@ -11,9 +11,12 @@ trap 'rm -rf "$temp"' EXIT
 mkdir "$temp/classes" "$temp/assets"
 cp ../index.html "$temp/assets/probe.html"
 cp -R build/deps "$temp/assets/"
+if [[ "${PACIFIC_VP9:-0}" == 1 ]]; then
+  cp build/media/{small-avc.mp4,small-vp9.mp4,everest-vp9.webm} "$temp/assets/deps/"
+fi
 javac --release 8 -cp "$jar" -d "$temp/classes" Main.java SampleServer.java
 "$tools/d8" --min-api 29 --lib "$jar" --output "$temp" "$temp"/classes/org/gorevival/websamples/*.class
-"$tools/aapt2" link -o "$temp/base.apk" -I "$jar" --manifest AndroidManifest.xml -A "$temp/assets"
+"$tools/aapt2" link -0 mp4 -0 webm -o "$temp/base.apk" -I "$jar" --manifest AndroidManifest.xml -A "$temp/assets"
 zip -q -j "$temp/base.apk" "$temp/classes.dex"
 "$tools/zipalign" -f 4 "$temp/base.apk" "$temp/aligned.apk"
 key=build/debug.keystore
