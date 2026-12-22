@@ -33,6 +33,7 @@ if [[ ${PACIFIC_CUBE:-0} == 1 || ${PACIFIC_VK_CUBE:-0} == 1 ]]; then
     fi
     cube=ON
 fi
+if [[ ${PACIFIC_RECOVERY:-0} == 1 ]]; then PACIFIC_HANDOFF=1; fi
 if [[ ${PACIFIC_HANDOFF:-0} == 1 ]]; then PACIFIC_BOUNDED=1; fi
 if [[ ${PACIFIC_BOUNDED:-0} == 1 ]]; then PACIFIC_PHASE=1; fi
 pacing=${PACIFIC_PACING:-0}
@@ -69,6 +70,9 @@ if [[ ${PACIFIC_PROJECTION:-0} == 1 ]]; then
 fi
 if [[ ${PACIFIC_EVENT_BATCH:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/events.patch")
+fi
+if [[ ${PACIFIC_RECOVERY:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/recovery.patch")
 fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
