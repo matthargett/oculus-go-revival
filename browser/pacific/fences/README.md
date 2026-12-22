@@ -7,6 +7,10 @@ thermal and battery mitigation events for the boot. Its private output
 is capped at about 24 MiB or 3900 iterations. It makes no change to
 thermal limits or the performance event policy.
 
+The optional [WebXR wakeup trial](../../../platform/pacific/linux44/wake-idle/README.md)
+uses this same worker to compare scheduler hints. Enabling fence capture alone
+leaves all thread settings unchanged.
+
 Follow the [loopback sample setup](../samples/AUTOMATION.md). Arm GPU
 events in the recovery shell before activating the benchmark.
 

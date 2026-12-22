@@ -117,6 +117,8 @@ def display_profile(args):
         require(getattr(args, "profile_sf_leader", False), "KGSL batch capture requires --profile-sf-leader")
     if getattr(args, "profile_sf_leader", False) or getattr(args, "profile_fence_cpu", False):
         require(getattr(args, "profile_fences", False), "pulse diagnostics require --profile-fences")
+    require(not getattr(args, "webxr_wake_idle", False) or getattr(args, "profile_fences", False),
+            "--webxr-wake-idle requires --profile-fences")
     if getattr(args, "profile_fences", False):
         require(path is None, "fence tracing owns tracefs and conflicts with --profile-display")
         require(args.activities and args.composer and args.zygote and args.kgsl and
@@ -411,6 +413,7 @@ class Lineage:
                                 f"-DTEST_PACIFIC_SF_KGSL={int(getattr(self.args, 'profile_leader_kgsl', False))}",
                                 f"-DTEST_PACIFIC_SF_LEADER={int(getattr(self.args, 'profile_sf_leader', False))}",
                                 f"-DTEST_PACIFIC_FENCE_CPU={int(getattr(self.args, 'profile_fence_cpu', False))}",
+                                f"-DTEST_WEBXR_WAKE_IDLE={int(getattr(self.args, 'webxr_wake_idle', False))}",
                                 f"-DTEST_PACIFIC_CPU={int(self.args.interactive_cpu)}",
                                 f"-DTEST_KGSL_MIN={int(self.args.kgsl_min_trial or self.args.direct_ahb_trial)}",
                                 f"-DTEST_KGSL_AHB={int(self.args.direct_ahb_trial)}",
@@ -611,6 +614,8 @@ if __name__ == "__main__":
     cli.add_argument("--profile-fence-cpu", action="store_true", help="add CPU policy transitions to the fence trace")
     cli.add_argument("--profile-leader-kgsl", action="store_true", help="join compact KGSL queue events to the SF leader trace")
     cli.add_argument("--profile-sf-leader", action="store_true", help="track SF leader scheduling and CPU transitions during timewarp deadline testing")
+    cli.add_argument("--webxr-wake-idle", action="store_true",
+                     help="enable the marker-controlled WebXR HMP trial in the RAM pulse worker")
     cli.add_argument("--kgsl-min-trial", action="store_true",
                      help="try the 510 MHz KGSL minimum for uptime 158 to 292 seconds")
     cli.add_argument("--direct-ahb-trial", action="store_true",

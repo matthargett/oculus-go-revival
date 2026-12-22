@@ -18,6 +18,9 @@ static int pulse_write(int dir, const char *file, const char *val) {
 #if TEST_PACIFIC_SF_LEADER
 #include "sf-pulse.h"
 #endif
+#if TEST_WEBXR_WAKE_IDLE
+#include "wake-idle/wake-idle.h"
+#endif
 static void pulse(void) {
     pid_t child = fork();
     if (child < 0)
@@ -75,6 +78,9 @@ static void pulse(void) {
     struct sf_pulse_state sf = {0};
 #endif
     for (int i = 0; i < 3900; i++) {
+#if TEST_WEBXR_WAKE_IDLE
+        wi_control(out, 0);
+#endif
 #if TEST_PACIFIC_SF_KGSL
         int want = access("/data/local/tmp/apptest/warp-deadline-enabled", F_OK) == 0;
 #else
@@ -130,6 +136,9 @@ static void pulse(void) {
         usleep(100000);
     }
 done:
+#if TEST_WEBXR_WAKE_IDLE
+    wi_control(out, 1);
+#endif
     pulse_write(dir, "tracing_on", "0");
     pulse_write(dir, "events/enable", "0");
     _exit(0);
