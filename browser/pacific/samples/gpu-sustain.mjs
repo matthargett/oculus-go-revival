@@ -37,6 +37,57 @@ export function minute(){
   };
 }
 
+// Called inside the page. Never request or resubmit a frame here. A hidden
+// document can still have a visible immersive session.
+export function progress(probe){
+  const state={requested:0,entered:0,returned:0,changes:0};
+  let watching;
+  const lifecycle=[];
+  for(const event of ['visibilitychange','freeze','resume']){
+    self.document?.addEventListener(event,()=>{
+      if(lifecycle.length<16)lifecycle.push({
+        event,ms:performance.now(),document:self.document.visibilityState,
+        session:self.__xrSession?.visibilityState,entered:state.entered,...probe()
+      });
+    });
+  }
+  return {
+    request(session){
+      if(session!==self.__xrSession)return;
+      if(watching!==session){
+        watching=session;
+        session.addEventListener('visibilitychange',()=>{
+          if(watching!==session)return;
+          state.changes++;
+          state.changeMs=performance.now();
+          state.changedTo=session.visibilityState;
+        });
+      }
+      state.requested++;
+      state.requestMs=performance.now();
+    },
+    enter(){state.entered++;state.enterMs=performance.now();},
+    leave(){state.returned++;state.returnMs=performance.now();},
+    sample(){
+      const timing=probe();
+      return {...state,lifecycle:lifecycle.slice(),nowMs:performance.now(),submitted:timing.submitted,resolved:timing.resolved,
+        document:self.document?.visibilityState,session:self.__xrSession?.visibilityState};
+    }
+  };
+}
+
+// Take one snapshot per stall. A CPU pause in the host poller does not
+// qualify if callbacks kept arriving in the page.
+export function watch(){
+  let observed;
+  return (report)=>{
+    if(!report||report.entered===0||report.entered===observed||
+        !Number.isFinite(report.nowMs-report.enterMs)||report.nowMs-report.enterMs<1500)return;
+    observed=report.entered;
+    return {...report,ageMs:report.nowMs-report.enterMs};
+  };
+}
+
 export function configureMinute(run,pass){
   const page=run.catalog[run.assets[0]];
   if(run.variant!=='diagnostic-lod-benchmark-1-bundle-original-two'||
@@ -45,6 +96,12 @@ export function configureMinute(run,pass){
   page.after=hashes[page.after];
   page.edits.push(duration);
   run.observer=run.observer
-    .replace('// OPTIONAL_MINUTE_SETUP','const sustained=('+minute.toString()+')(); self.__xrSustain=sustained.report;')
-    .replace('// OPTIONAL_MINUTE_MARK','sustained.mark(params[0],start,load?.warmup);');
+    .replace('// OPTIONAL_MINUTE_SETUP', `
+      const sustained=(${minute.toString()})();
+      const flight=(${progress.toString()})(()=>({submitted,resolved}));
+      self.__xrSustain=sustained.report;
+      self.__xrFlight=flight.sample;`)
+    .replace('// OPTIONAL_MINUTE_REQUEST','flight.request(session);')
+    .replace('// OPTIONAL_MINUTE_MARK','flight.enter(); sustained.mark(params[0],start,load?.warmup);')
+    .replace('// OPTIONAL_MINUTE_RETURN','flight.leave();');
 }

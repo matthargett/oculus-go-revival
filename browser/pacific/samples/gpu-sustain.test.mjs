@@ -69,6 +69,8 @@ test('observe the identical initial benchmark sample and count every scored inte
     s.cb(t,{});
   }
   const r=sandbox.__xrSustain(),initial=sandbox.__xrprobe.sessions[0].firstLoad;
+  const f=sandbox.__xrFlight();
+  assert.deepEqual([f.requested,f.entered,f.returned],[2401,2401,2401]);
   assert.equal(r.windows[0].frames,initial.frames);
   assert.equal(r.windows[0].ms,initial.ms);
   assert.equal(r.total.frames,r.windows.reduce((n,w)=>n+w.frames,0));
@@ -89,3 +91,37 @@ if(process.env.SAMPLE_RESPONSES){
     }
   });
 }
+
+test('distinguish page visibility, XR visibility and queue progress during a stall',async()=>{
+  const {progress,watch}=await import('./gpu-sustain.mjs');
+  let t=15;
+  const session={visibilityState:'visible',addEventListener(type,fn){
+    assert.equal(type,'visibilitychange');this.change=fn;
+  }};
+  const events={};
+  const document={visibilityState:'hidden',addEventListener(type,cb){events[type]=cb;}};
+  const context={performance:{now:()=>t},self:{document,__xrSession:session}};
+  const flight=runInNewContext('('+progress.toString()+')',context)(()=>({submitted:2,resolved:1}));
+  const stalled=watch();
+  flight.request({});
+  flight.request(session);
+  assert.equal(stalled(flight.sample()),undefined);
+  flight.enter();flight.leave();
+  flight.request(session);
+  events.freeze();
+  t+=1499;assert.equal(stalled(flight.sample()),undefined);
+  t++;const gap=stalled(flight.sample());
+  assert.deepEqual([gap.requested,gap.entered,gap.returned,gap.submitted,gap.resolved],[2,1,1,2,1]);
+  assert.deepEqual([gap.document,gap.session,gap.changes],['hidden','visible',0]);
+  assert.equal(gap.lifecycle[0].event,'freeze');
+  assert.equal(gap.lifecycle[0].session,'visible');
+  assert.equal(gap.lifecycle[0].entered,1);
+  events.resume();
+  assert.equal(gap.lifecycle.length,1);
+  assert.equal(flight.sample().lifecycle[1].event,'resume');
+  t+=4000;assert.equal(stalled(flight.sample()),undefined);
+  session.visibilityState='hidden';session.change();
+  flight.enter();t+=2000;
+  const second=stalled(flight.sample());
+  assert.deepEqual([second.entered,second.returned,second.changes,second.changedTo],[2,1,1,'hidden']);
+});
