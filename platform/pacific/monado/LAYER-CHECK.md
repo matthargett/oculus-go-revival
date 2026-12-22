@@ -48,3 +48,28 @@ code. Across 3,686,400 pixels per pair, GLES and Vulkan differed at
 
 The eye columns count changes greater than two RGB codes. All such
 changes fell within the expected outline and cap bands.
+
+## Cube sky in boot 249
+
+The curved clients replace the background projection with a cube.
+Use the separate cube comparison for that quartet.
+
+```sh
+python3 check_layers.py --compare --cube "$PACIFIC_MESH" \
+    layers.raw layers-vk.raw layers-curved.raw layers-vk-curved.raw
+```
+
+The projection samples a black border. The cube clamps within the
+selected face. Linear filtering brightens a thin rim of the otherwise
+identical sky. The checker projects each changing RGB channel through
+its own calibrated mesh. It requires a change toward the sky color
+within half a 256-square source texel plus one compositor sample of
+the boundary. Both eyes must show the transition in all three channels.
+Interior shape and cross-API checks still apply.
+
+Compared with the run 244 arcs captures, all changes over two codes
+were brighter. The largest increase was 17 codes. Across both APIs,
+the larger absolute tangent coordinate for each affected channel
+ranged from 0.99598 to 1.00074. The cylinder and equirect2 counts
+matched the table above. The new cube pair passed all 1,008 probes,
+with a peak cross-API difference of two codes across the whole panel.

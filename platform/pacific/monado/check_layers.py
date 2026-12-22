@@ -97,10 +97,28 @@ def compare(gles, vulkan):
     return dict(pixels=2*W*H, changed=count, max_rgb_delta=peak)
 
 
-def curved(flat, arcs, meshes):
+def sky_edge(radius, before, after, channel):
+    # Monado uses a black border for a projection but clamps inside the
+    # selected cube face. Their 256-square uniform backgrounds can differ
+    # within half a projection texel and one compositor sample of the edge.
+    # A transition away from black may only brighten the sky channel.
+    sample = 2/min(W, H)
+    if not 1 - 1/256 - sample <= radius <= 1 + sample:
+        return False
+    peak = srgb(BG[channel] * .45)
+    return before < after <= peak + 3 and after-before <= peak - srgb(BG[channel] * .225) + 3
+
+
+def curved(flat, arcs, meshes, *, cube=False):
     # Only the two bright centre-row quads become a cylinder and equirect2.
     # Use the blue ray, with room for the separate RGB distortion meshes.
     counts = [[0, 0], [0, 0]]
+    edges = [[0]*3 for _ in range(2)]
+    if cube:
+        # project() reads offsets 6 and 7. At the outer boundary use each
+        # channel's own lens calibration instead of the blue approximation.
+        channels = [[[tuple(p[:6]) + tuple(p[k:k+2]) for p in eye]
+                     for k in (2, 4, 6)] for eye in meshes]
     changed = 0
     for index, delta in differences(flat, arcs):
         changed += 1
@@ -109,6 +127,17 @@ def curved(flat, arcs, meshes):
         row, col = divmod(index, 2*W)
         eye, local = divmod(col, W)
         u, v = project(meshes[eye], local+.5, row+.5)
+        if cube and max(abs(u)/(W/2), abs(v)/(H/2)) > .9:
+            for channel in range(3):
+                at = 16 + 4*index + channel
+                if abs(arcs[at] - flat[at]) <= 2:
+                    continue
+                a, b = project(channels[eye][channel], local+.5, row+.5)
+                radius = max(abs(a)/(W/2), abs(b)/(H/2))
+                if not sky_edge(radius, flat[at], arcs[at], channel):
+                    raise ValueError(f'unexpected cube edge at {col},{row} channel {channel}')
+                edges[eye][channel] += 1
+            continue
         x = 1.45*u/(W/2) + (eye-.5)*.0635
         y = -1.45*v/(H/2)
         shape = int(x > .37)
@@ -121,7 +150,12 @@ def curved(flat, arcs, meshes):
         counts[eye][shape] += 1
     if any(value < 100 for pair in counts for value in pair):
         raise ValueError(f'missing cylinder or equirect2 edge changes per eye {counts}')
-    return dict(changed=changed, over_two_by_eye_and_shape=counts)
+    result = dict(changed=changed, over_two_by_eye_and_shape=counts)
+    if cube:
+        if any(n < 100 for eye in edges for n in eye):
+            raise ValueError(f'missing sky transitions per channel {edges}')
+        result['sky_by_eye_and_channel'] = edges
+    return result
 
 
 def main():
@@ -130,7 +164,11 @@ def main():
     p.add_argument('captures', type=Path, nargs='+')
     p.add_argument('--compare', action='store_true',
                    help='expect a fixed-pose quartet in flat GLES, flat Vulkan, arcs GLES, arcs Vulkan order')
+    p.add_argument('--cube', action='store_true',
+                   help='compare the curved cube clients instead of the arcs clients')
     args = p.parse_args()
+    if args.cube and not args.compare:
+        p.error('--cube requires --compare')
     if args.compare and len(args.captures) != 4:
         p.error('--compare requires four captures')
     os.environ.setdefault('REPO', str(ROOT))
@@ -144,9 +182,9 @@ def main():
     if args.compare:
         gl, vk, gl_arcs, vk_arcs = batch
         print('flat', json.dumps(compare(gl, vk)))
-        print('arcs', json.dumps(compare(gl_arcs, vk_arcs)))
-        print('GLES', json.dumps(curved(gl, gl_arcs, meshes)))
-        print('Vulkan', json.dumps(curved(vk, vk_arcs, meshes)))
+        print('cube' if args.cube else 'arcs', json.dumps(compare(gl_arcs, vk_arcs)))
+        print('GLES', json.dumps(curved(gl, gl_arcs, meshes, cube=args.cube)))
+        print('Vulkan', json.dumps(curved(vk, vk_arcs, meshes, cube=args.cube)))
 
 
 if __name__ == '__main__':
