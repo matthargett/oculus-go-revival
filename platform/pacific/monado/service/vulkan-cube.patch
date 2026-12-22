@@ -1,0 +1,91 @@
+diff --git a/src/xrt/auxiliary/android/android_ahardwarebuffer_allocator.c b/src/xrt/auxiliary/android/android_ahardwarebuffer_allocator.c
+index d6178be..1b2b7ea 100644
+--- a/src/xrt/auxiliary/android/android_ahardwarebuffer_allocator.c
++++ b/src/xrt/auxiliary/android/android_ahardwarebuffer_allocator.c
+@@ -119 +119,3 @@ ahardwarebuffer_image_allocate(const struct xrt_swapchain_create_info *xsci, xrt
+-		desc.usage |= AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP;
++		if (xsci->create & XRT_SWAPCHAIN_CREATE_PACIFIC_DIRECT_CUBE) {
++			desc.usage |= AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP;
++		}
+@@ -173 +175,3 @@ ahardwarebuffer_images_allocate(struct xrt_image_native_allocator *xina,
+-		desc.usage |= AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP;
++		if (xsci->create & XRT_SWAPCHAIN_CREATE_PACIFIC_DIRECT_CUBE) {
++			desc.usage |= AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP;
++		}
+diff --git a/src/xrt/auxiliary/vk/vk_helpers.c b/src/xrt/auxiliary/vk/vk_helpers.c
+index 0cb7675..126e18c 100644
+--- a/src/xrt/auxiliary/vk/vk_helpers.c
++++ b/src/xrt/auxiliary/vk/vk_helpers.c
+@@ -28,0 +29 @@
++#include <android/hardware_buffer.h>
+@@ -441,0 +443,40 @@ vk_create_image_from_native(struct vk_bundle *vk,
++	if (info->face_count == 6 && (info->create & XRT_SWAPCHAIN_CREATE_PACIFIC_DIRECT_CUBE)) {
++		// Reject a mapper that accepted the request but discarded
++		// the usage bit required by the Vulkan cube import.
++		AHardwareBuffer_Desc desc = {0};
++		AHardwareBuffer_describe(image_native->handle, &desc);
++		if (desc.layers != 6 || !(desc.usage & AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP)) {
++			VK_ERROR(vk, "Lost AHB cube metadata, layers %u usage %lx", desc.layers, desc.usage);
++			return VK_ERROR_FORMAT_NOT_SUPPORTED;
++		}
++		// The normal import check does not ask about cube compatibility.
++		image_create_flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
++		VkPhysicalDeviceExternalImageFormatInfo external = {
++		    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO,
++		    .handleType = handle_type,
++		};
++		VkPhysicalDeviceImageFormatInfo2 query = {
++		    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
++		    .pNext = &external,
++		    .format = image_format,
++		    .type = VK_IMAGE_TYPE_2D,
++		    .tiling = VK_IMAGE_TILING_OPTIMAL,
++		    .usage = image_usage,
++		    .flags = image_create_flags,
++		};
++		VkExternalImageFormatProperties memory = {
++		    .sType = VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES,
++		};
++		VkImageFormatProperties2 props = {
++		    .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2,
++		    .pNext = &memory,
++		};
++		ret = vk->vkGetPhysicalDeviceImageFormatProperties2(vk->physical_device, &query, &props);
++		if (ret != VK_SUCCESS || props.imageFormatProperties.maxArrayLayers < 6 ||
++		    !(memory.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT)) {
++			VK_ERROR(vk, "Pacific cube external import unsupported (%d)", ret);
++			return VK_ERROR_FORMAT_NOT_SUPPORTED;
++		}
++		U_LOG_I("Pacific cube direct Vulkan AHB import, format %d, flags %x", image_format, image_create_flags);
++	}
++
+diff --git a/src/xrt/auxiliary/vk/vk_image_allocator.c b/src/xrt/auxiliary/vk/vk_image_allocator.c
+index 52d0d29..c3e0ecb 100644
+--- a/src/xrt/auxiliary/vk/vk_image_allocator.c
++++ b/src/xrt/auxiliary/vk/vk_image_allocator.c
+@@ -256 +256 @@ create_image(struct vk_bundle *vk, const struct xrt_swapchain_create_info *info,
+-	if (info->face_count == 6) {
++	if (info->face_count == 6 && (info->create & XRT_SWAPCHAIN_CREATE_PACIFIC_DIRECT_CUBE)) {
+diff --git a/src/xrt/compositor/client/comp_vk_client.c b/src/xrt/compositor/client/comp_vk_client.c
+index 5b7fc40..73b64ec 100644
+--- a/src/xrt/compositor/client/comp_vk_client.c
++++ b/src/xrt/compositor/client/comp_vk_client.c
+@@ -678,0 +679,9 @@ client_vk_swapchain_create(struct xrt_compositor *xc,
++	if (info->face_count == 6 &&
++	    (info->array_size != 1 || info->sample_count != 1 || info->mip_count != 1 ||
++	     info->width > 4096 || !(info->bits & XRT_SWAPCHAIN_USAGE_COLOR) ||
++	     (info->create & XRT_SWAPCHAIN_CREATE_PROTECTED_CONTENT))) {
++		return XRT_ERROR_SWAPCHAIN_FLAG_VALID_BUT_UNSUPPORTED;
++	}
++	if (info->face_count == 6) {
++		xinfo.create |= XRT_SWAPCHAIN_CREATE_PACIFIC_DIRECT_CUBE;
++	}
+diff --git a/src/xrt/include/xrt/xrt_defines.h b/src/xrt/include/xrt/xrt_defines.h
+index 609a38a..d6f8adf 100644
+--- a/src/xrt/include/xrt/xrt_defines.h
++++ b/src/xrt/include/xrt/xrt_defines.h
+@@ -798,0 +799,4 @@ enum xrt_swapchain_create_flags
++
++	//! Private to this paired Android IPC build. Only the Vulkan client
++	//! requests direct imports. A GLES cube must remain a plain array.
++	XRT_SWAPCHAIN_CREATE_PACIFIC_DIRECT_CUBE = (1u << 4u),

@@ -27,3 +27,20 @@ openxr/layer-test. Only the negative Z sky face has the expected color,
 so green in the forward view indicates a failure. The complementary
 faces clients check the other five as well. Static captures cannot
 verify dynamic rotation, seamless edges or repeated image reuse.
+
+## Vulkan direct import trial
+
+Only use `PACIFIC_VK_CUBE=1` when the mapper accepts six RGBA8 layers
+with usage `0x2000300`. Rebuild and restage both halves. The Vulkan
+client marks its cube allocation with a private creation bit. The
+allocator requests GPU_CUBE_MAP only then. Import requires the actual
+AHardwareBuffer descriptor to retain six layers and cube usage, plus
+a successful cube-compatible Vulkan external-format query. The graphics
+compositor keeps its array view and existing shader.
+
+A direct Vulkan experiment passed all 464 directional probes in both
+eyes on the Go. Direct GLES import reached the Adreno driver and crashed
+in `glEGLImageTargetTexStorageEXT(GL_TEXTURE_CUBE_MAP, ...)` before any
+GL error could be queried. This variant keeps the existing GLES copy
+and plain six-layer AHB path. Verify the six-face test on each binding
+separately. Do not rely on allocation success as an import test.
