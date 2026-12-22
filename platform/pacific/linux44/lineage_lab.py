@@ -113,6 +113,10 @@ DISPLAY_AUDITS = {
 
 def display_profile(args):
     path = getattr(args, "profile_display", None)
+    if getattr(args, "profile_fences", False):
+        require(path is None, "fence tracing owns tracefs and conflicts with --profile-display")
+        require(args.activities and args.composer and args.zygote and args.kgsl and
+                args.framework == "services", "--profile-fences requires the activities display lab")
     require(not getattr(args, "profile_sf_split", False) or getattr(args, "profile_sf_fifo", False),
             "--profile-sf-split requires --profile-sf-fifo")
     if getattr(args, "profile_sf_fifo", False):
@@ -325,6 +329,7 @@ class Lineage:
                                 *profile_flags,
                                 f"-DTEST_IMU_CALIBRATE={int(self.args.imu_calibrate)}",
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
+                                f"-DTEST_PACIFIC_FENCES={int(getattr(self.args, 'profile_fences', False))}",
                                 f"-DTEST_PACIFIC_CPU={int(self.args.interactive_cpu)}",
                                 f"-DTEST_ACTIVITIES={int(self.args.activities)}",
                                 f"-DTEST_SOFTWARE_KEYMINT={int(bool(self.args.software_keymint))}",
@@ -496,6 +501,7 @@ if __name__ == "__main__":
     cli.add_argument("--trim-loop-cache", action="store_true", help="release clean pages of the verified outer system volume before the first probe")
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
+    cli.add_argument("--profile-fences", action="store_true", help="record bounded Pacific thermal and GPU events in RAM")
     cli.add_argument("--interactive-cpu", action="store_true", help="use interactive scaling with reduced CPU ceilings")
     cli.add_argument("--compact-activities", action="store_true", help="require repack-activities.sh output")
     cli.add_argument("--activities", action="store_true", help="use the offline metadata volume and disable phone-only settings")
