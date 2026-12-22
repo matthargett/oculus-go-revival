@@ -40,10 +40,16 @@ const mesh=process.env.PACIFIC_MESH,queue=process.env.PACIFIC_QUEUE;
 if((mesh||queue)&&!lod)throw Error('Select lod-scene or lod-benchmark for mesh and queue controls');
 let catalog,assets,lodRun;
 const proofByScript={};
+const gpuPass=process.env.PACIFIC_GPU_PASS;
+if(gpuPass&&(packed!=='lod-benchmark'||mesh!=='original'||
+    queue!=='two'||lodScale!=='1'||lodEncoder!=='bundle'))
+  throw Error('Pass profiling requires the full native two-slot bundle workload');
 if(lod){
   const {setup}=await import('./lod.mjs');
   lodRun=setup(plan[0],packed,spec('vr-barebones.html').selector,lodScale,lodEncoder,mesh,queue);
   ({catalog,assets}=lodRun);
+  if(gpuPass)(await import('./gpu-workload.mjs')).configureGPU(lodRun,gpuPass);
+  if(gpuPass==='no-msaa'||gpuPass==='no-ripple')plan[0].variant=gpuPass;
   observer+='\n'+lodRun.observer;
 }else if(packed){
   const {setup}=await import('./packed.mjs');
@@ -131,8 +137,8 @@ function transitionLimit(){
 }
 async function evaluate(expression,userGesture=false,limit){
   const response=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture},
-    packed&&pg==='tests/sponza.html'&&limit===undefined?
-      Math.min(40000,Math.max(1,deadline-performance.now())):limit);
+    limit??(packed&&pg==='tests/sponza.html'?Math.min(40000,Math.max(1,deadline-performance.now())):
+        gpuPass&&settleXR?transitionLimit():undefined));
   if(response.exceptionDetails)throw Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
   return response.result.value;
 }
@@ -214,6 +220,7 @@ async function connect(){
     }
     if(m.method==='Runtime.consoleAPICalled'){
       const args=m.params.args.map(a=>a.value||a.description||'').join(' ');
+      if(gpuPass&&args.startsWith('XRWEB GPU '))out('gpu-pass',args.slice(10,1034));
       if(/Injected Layers Polyfill/.test(args))polyfill=true;
       if(/Injected Layers Polyfill|multiview2? extension is/.test(args)||/error|warning/.test(m.params.type)||
          /XRWEB (session|draw|fatal|xr:packed)/.test(args))out('console',args.slice(0,240));
@@ -417,7 +424,11 @@ async function run(config){
     else sample.correction=proof;
     sample.modules=Object.keys(proofByScript);
     if(lod&&sample.packed)sample.packed.timing=await evaluate('self.__xrTiming?.()');
-    sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue);
+    if(gpuPass){
+      sample.variant+='-'+gpuPass;
+      if(gpuPass.startsWith('profile'))sample.gpuPass=await evaluate('self.__xrGPU?.()');
+    }
+    sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue,gpuPass);
     out('control-only',page,JSON.stringify(sample));
     if(!sample.checks.ok)process.exitCode=1;
   }else if(sourceControl){

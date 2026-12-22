@@ -10,6 +10,7 @@
     const native=proto?.[name];
     if(typeof native==='function')proto[name]=function(...args){return fn(this,native,args);};
   };
+  // OPTIONAL_GPU_ORIGINALS
   // Timing uses the exact 5 s warmup and first 10 s workload recorded by
   // observe.js. No readback or queue wait occurs unless the page requests it.
   let submitted=0,resolved=0,peak=0,last=0,measure=false;
@@ -162,4 +163,5 @@
     result.then(d=>{device=d;d.addEventListener('uncapturederror',e=>issue(e.error.message))},issue);
     return result;
   });
+  // OPTIONAL_GPU_OBSERVER
 })();

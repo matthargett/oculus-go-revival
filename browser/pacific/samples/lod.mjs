@@ -217,7 +217,7 @@ export function setup(config,mode,selector,scale='0.75',encoder='bundle',mesh='l
   };
 }
 
-export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='lod',queue='normal'){
+export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='lod',queue='normal',gpuPass){
   const xr=sample.sessions?.find(s=>s.mode==='immersive-vr'),p=sample.packed;
   const checks={
     stereo:xr?.completed>=15&&xr?.stereo===xr?.completed,
@@ -233,7 +233,15 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='l
     checks.readback=p?.reads?.length>=2&&p.reads.every(r=>!r.err&&r.eyeSize[0]===1280*scale&&r.eyeSize[1]===1440*scale);
     checks.disparity=p?.reads?.some(r=>r.distinct>8&&r.detail.every(x=>x>8))||false;
   }else{
-    checks.scored=!!sample.ripple&&!!sample.msaa&&xr?.firstLoad?.fps>0&&/Benchmark result/.test(sample.text);
+    if(gpuPass==='no-ripple')checks.ripples=p?.firstDispatch===0&&p?.totals.dispatches===0&&p?.totals.groups===0;
+    checks.scored=sample.ripple===(gpuPass!=='no-ripple')&&sample.msaa===(gpuPass!=='no-msaa')&&
+        xr?.firstLoad?.fps>0&&/Benchmark result/.test(sample.text);
+    if(gpuPass?.startsWith('profile')){
+      const g=sample.gpuPass;
+      checks.timestamps=g?.enabled===true&&g.samples>0&&g.invalid===0&&
+          g.resolvePasses===p?.frames*2&&g.ms?.firstToLast?.n===g.samples&&
+          (gpuPass!=='profile-resolve'||g.ms.pairedResolveDelta?.n===g.samples);
+    }
   }
   if(queue!=='normal'){
     const t=p?.timing;
