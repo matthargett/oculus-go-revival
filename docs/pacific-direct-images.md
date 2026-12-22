@@ -1,5 +1,7 @@
 # Shared stereo images on the Android 14 Go
 
+See the [two-minute comparison of GPU deadline feedback](pacific-warp-deadlines.md) for measured display rates, clocks and thermals.
+
 The [Monado experiment](../platform/pacific/monado/service/DIRECT-AHB.md)
 exposes the actual waited GLES swapchain image. The Chromium 162 APK
 installed in the RAM guest still uses its ordinary intermediate image.
