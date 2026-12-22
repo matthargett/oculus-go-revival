@@ -168,3 +168,31 @@ these checks and primitive tests pass.
 [collector]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/gpu/config/gpu_info_collector.cc#L99-L108
 [fallback]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/gl_context_egl.cc#L359-L369
 [request]: https://github.com/google/angle/blob/b8bf89707a24473f414051bf05af884ea788d2dc/src/libANGLE/renderer/vulkan/vk_renderer.cpp#L4160-L4164
+
+## What the A5xx can do
+
+The ES version failure leaves open a driver-level implementation.
+Mesa's [A5xx register definitions](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+/d9799d64d3deaca8a9898014773746e3aef5e0d4/src/freedreno/registers/adreno/a5xx.xml#2367)
+place PROVOKING_VTX_LAST in bit 10 of PC_PRIMITIVE_CNTL at 0xe384.
+Freedreno [sets it](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+/d9799d64d3deaca8a9898014773746e3aef5e0d4/src/gallium/drivers/freedreno/a5xx/fd5_rasterizer.c#70)
+and [emits the register](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+/d9799d64d3deaca8a9898014773746e3aef5e0d4/src/gallium/drivers/freedreno/a5xx/fd5_emit.c#704)
+with stride and primitive restart. The control is part of rasterization state.
+
+Static inspection found the same type-4 packet header 0x40e38401 in
+both Qualcomm Vulkan libraries. Offsets below are ELF virtual addresses.
+Use the arm64 disassembler and follow the adjacent 32-bit payload
+through the paired store. A search for a contiguous literal misses it.
+
+| HAL build ID | Header construction | Payload load | Paired store |
+| --- | --- | --- | --- |
+| 6d49c7cf2544f53b9dba66b054c11668 | 10a230 + 10a238 | 10a278 from x30+570 | 10a27c |
+| Same build, second site | 10acf0 + 10acf4 | 10ad0c from x19+a64 | 10ad10 |
+| 5b6f1c4e8e9b906b1fa6970431f3736b | e9ef8 + e9efc | e9ef4 from x20+578 | e9f00 |
+
+Neither contains the extension name. The offsets differ even where
+the intended packet is the same. A global bit change would break
+first-vertex pipelines. A backport would have to preserve primitive
+restart, stride, binning and draw state per pipeline, the cache key,
+and Vulkan's specified provoking-vertex behavior for each topology.
+The table identifies candidates for capture, without evidence of which
+paths execute on a particular draw. No command streams were modified.
