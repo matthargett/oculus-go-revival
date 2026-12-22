@@ -17,7 +17,15 @@ class LaunchTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.exercise(Path(tmp), "normal", "1", angle=True)
 
-    def exercise(self, root, scenario, previous, angle=False):
+    def test_webgpu_probe_is_opt_in(self):
+        for angle in (False, True):
+            with self.subTest(angle=angle), tempfile.TemporaryDirectory() as tmp:
+                self.exercise(Path(tmp), "normal", "1", angle=angle, unsafe=True)
+        for scenario in ("sdk", "disk", "existing", "no_layers", "fail"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
+                self.exercise(Path(tmp), scenario, "0", unsafe=True)
+
+    def exercise(self, root, scenario, previous, angle=False, unsafe=False):
         (root / "apptest").mkdir()
         (root / "apks").mkdir()
         for name in ("WebSamples.apk", "samples.zip", "everest.mp4"):
@@ -67,7 +75,9 @@ esac
                          ("/proc/uptime", root / "uptime"), ("/proc/self/mounts", root / "mounts")):
             source = source.replace(old, str(new))
         script("check", source)
-        result = subprocess.run(["/bin/sh", "check", *(["--angle-xr"] if angle else []), "--layers", "--everest", "--substitute",
+        result = subprocess.run(["/bin/sh", "check", *(["--angle-xr"] if angle else []), *(["--layers"] if scenario != "no_layers" else []),
+                                 *(["--unsafe-webgpu-probe"] if unsafe else []),
+                                 "--everest", "--substitute",
                                  "--media-binding", "--frame-rate"],
                                 cwd=root, env={"CASE": scenario}, capture_output=True, timeout=10)
         self.assertEqual(result.returncode == 0, scenario == "normal", result.stderr)
@@ -80,6 +90,10 @@ esac
             options = (root / "flags").read_text().split()
             self.assertFalse(any(f.startswith(("--use-angle=", "--use-gl=")) for f in options))
             self.assertEqual("--use-cmd-decoder=passthrough" in options, angle)
+            self.assertEqual(options.count("--enable-unsafe-webgpu"), int(unsafe))
+            self.assertEqual(options.count("--enable-webgpu-developer-features"), 1)
+            self.assertFalse(any(f.startswith(("--disable-dawn-features", "--enable-dawn-features"))
+                                 for f in options))
             features = "--enable-features=OpenXR,WebXRWebGPUBinding,WebXRLayers"
             if angle:
                 features += ",DefaultANGLEVulkan,SkipVulkanBlocklist"
