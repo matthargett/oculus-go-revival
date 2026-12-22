@@ -20,8 +20,17 @@ mkdir -p "$src" "$d/lib/arm64-v8a" "$d/classes" "$d/gen"
 git -C "$MONADO" archive "$revision" | tar -xf - -C "$src"
 (cd "$src" && git apply --unidiff-zero "$here/combined-samplers.patch" "$here/guest.patch")
 cube=OFF
-if [[ ${PACIFIC_CUBE:-0} == 1 ]]; then
+if [[ ${PACIFIC_CUBE:-0} == 1 || ${PACIFIC_VK_CUBE:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/cube.patch")
+    if [[ ${PACIFIC_VK_CUBE:-0} == 1 ]]; then
+        # Restore upstream Vulkan release only. Adreno GLES cannot
+        # import a cube with glEGLImageTargetTexStorageEXT.
+        (cd "$src" && git apply --unidiff-zero -R \
+            --include=src/xrt/auxiliary/android/android_ahardwarebuffer_allocator.c \
+            --include=src/xrt/auxiliary/vk/vk_image_allocator.c \
+            '--include=src/xrt/compositor/client/comp_vk_client.*' "$here/cube.patch" &&
+            git apply --unidiff-zero "$here/vulkan-cube.patch")
+    fi
     cube=ON
 fi
 if [[ ${PACIFIC_BOUNDED:-0} == 1 ]]; then PACIFIC_PHASE=1; fi
