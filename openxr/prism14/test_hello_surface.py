@@ -29,6 +29,18 @@ class HelloSurface(unittest.TestCase):
     def test_stereo(self):
         self.assertEqual(check(image(18), MESHES)['disparity_px'], 22)
 
+    def test_peripheral_cubes(self):
+        raw = image(18)
+        for y in range(600, 700):
+            offset = 16 + (y*2*W + 10)*4
+            raw[offset:offset+40*4] = b'\0\0\xff\xff' * 40
+        with self.assertRaisesRegex(ValueError, 'excess blue face area'):
+            check(raw, MESHES)
+        self.assertEqual(check(raw, MESHES, center_only=True)['disparity_px'], 22)
+        for args in [(None,), (18, 8), (-18, 0, 18)]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                check(image(*args), MESHES, center_only=True)
+
     def test_invalid(self):
         for args in [(None,), (-18,), (-18, 0, 18), (18, 8), (29, 0, -29)]:
             with self.subTest(args=args), self.assertRaises(ValueError):

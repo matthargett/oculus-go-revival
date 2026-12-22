@@ -44,7 +44,7 @@ def face(points, mesh):
                 source_offset=[round(x0, 4), round(y0, 4)])
 
 
-def check(raw, meshes):
+def check(raw, meshes, *, center_only=False):
     if len(raw) != 16 + 2*W*H*4 or struct.unpack_from('<3I', raw) != (2*W, H, 1):
         raise ValueError('expected tightly packed 2560x1440 RGBA_8888 screencap with 16-byte header')
     points = [[], []]
@@ -56,6 +56,11 @@ def check(raw, meshes):
         if at % 4 == 0:
             y, col = divmod((at-16)//4, 2*W)
             eye, x = divmod(col, W)
+            # Monado also shows blue reference-space cubes near the edges.
+            # Only the ViewFront cube is predicted by the disparity model.
+            if center_only and not (W//4 <= x < 3*W//4 and H//4 <= y < 3*H//4):
+                at += 4
+                continue
             points[eye].append((x, y))
             if len(points[eye]) > 14000:
                 raise ValueError('excess blue face area')
@@ -76,8 +81,10 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('mesh', type=Path)
     cli.add_argument('capture', type=Path, nargs='+')
+    cli.add_argument('--center-only', action='store_true',
+                     help='limit the blue face search to the central half of each eye in both axes')
     args = cli.parse_args()
     os.environ.setdefault('REPO', str(Path(__file__).resolve().parents[2]))
     grid, _ = lattice(args.mesh.read_bytes())
     for path in args.capture:
-        print(path.name, json.dumps(check(path.read_bytes(), grid)))
+        print(path.name, json.dumps(check(path.read_bytes(), grid, center_only=args.center_only)))
