@@ -36,6 +36,7 @@ if [[ ${PACIFIC_CUBE:-0} == 1 || ${PACIFIC_VK_CUBE:-0} == 1 ]]; then
     fi
     cube=ON
 fi
+if [[ ${PACIFIC_PREBEGIN:-0} == 1 ]]; then PACIFIC_STAGES=1; fi
 if [[ ${PACIFIC_STAGES:-0} == 1 ]]; then PACIFIC_DEADLINE=1; fi
 if [[ ${PACIFIC_DEADLINE:-0} == 1 ]]; then PACIFIC_PHASE=1; fi
 if [[ ${PACIFIC_RECOVERY:-0} == 1 ]]; then PACIFIC_HANDOFF=1; fi
@@ -93,6 +94,10 @@ fi
 if [[ ${PACIFIC_WARP_CPUS:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/warp-cpus.patch")
     cp "$here/pacific_warp_cpus.h" "$src/src/xrt/compositor/multi/"
+fi
+if [[ ${PACIFIC_PREBEGIN:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/prebegin.patch")
+    cp "$here/pacific_prebegin.h" "$src/src/xrt/compositor/main/"
 fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
