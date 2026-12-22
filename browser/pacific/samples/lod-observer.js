@@ -109,6 +109,7 @@
         if(measure&&last)interval.push(start-last);
         last=start;
         const result=callback.apply(this,params);
+        // OPTIONAL_MINUTE_RETURN
         const ms=performance.now()-start, frame=now;
         now=null;
         if(frame.draws>0){
@@ -134,7 +135,9 @@
         return result;
       };
     }
-    return native.apply(session,args);
+    const id=native.apply(session,args);
+    // OPTIONAL_MINUTE_REQUEST
+    return id;
   });
   function inspectRow(data,w,h,row,frame,err) {
     let distinct=0,detail=[0,0],n=w*4;
