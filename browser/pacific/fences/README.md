@@ -61,3 +61,28 @@ after_dependency_ms measures the remainder, which can include scheduling
 and other dependencies. Both use the same cohorts. Their quantiles do
 not add. A timestamp from the Chrome wait call alone cannot distinguish
 these cases.
+
+## Separate browser delay and GPU preemption
+
+Run `python3 flow.py chrome.jsonl kernel.log` on the same inputs as
+`fence_report.py`. Run `python3 -m unittest test_report test_flow` here.
+The additional flow report partitions consecutive xrWaitFrame starts
+on one render thread. Each complete cycle must contain one input,
+viewer pose and frame send, a matching async token pair, then
+xrEndFrame. The eight intervals are disjoint. Compare their means
+to attribute changes in average cycle time. When a single
+requestAnimationFrame callback fits entirely between frame send and
+token registration, the report also splits that interval at the
+callback. This is temporal containment, not a renderer-specific ID.
+
+The hardware report groups completed KGSL batches by context, priority
+and ring. On the Go an interval on ring 2 can include work at a higher
+priority on ring 1. To count this overlap the higher-priority batch must
+retire during the outer batch's submit-to-retire interval and its entire
+hardware interval must be inside the outer one. An idle GPU can restart
+its tick count. Comparing hardware ticks alone can therefore match
+unrelated work from another time. Intersecting inner intervals count
+once. The residual can still include context switching and unobserved
+stalls. It does not measure exclusive shader time. The GPU report uses
+the completed token cohort from the fence analysis, which can differ
+from the number of complete frame starts in the browser report.
