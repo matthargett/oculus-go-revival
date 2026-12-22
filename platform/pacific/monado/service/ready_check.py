@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Check an impossible SF ready time against adjacent native display records."""
+"""Check a disputed SF ready time against adjacent native display records."""
 import argparse
 import json
 import re
 from pathlib import Path
-from audit import SLOP, SF, audit
+from audit import SLOP, SF, audit, feedback
 from timing import read_log
 
 
@@ -26,8 +26,18 @@ def exclude_one(log, surface, window, system):
         raise ValueError("native presentations are not increasing")
     desired = warp.desired - SLOP
     # This test is intentionally narrower than matching desired and ready.
-    if desired <= 0 or desired >= warp.submit:
-        raise ValueError("desired time could be a valid acquire")
+    if desired <= 0:
+        raise ValueError("invalid desired time")
+    if desired >= warp.submit:
+        # Here an acquire after submission is plausible in principle.
+        # Only flag a discrepancy when it would leave less time than
+        # the measured warp, the native chain has sufficient time and
+        # all three presentation timestamps have WSI corroboration.
+        if not desired < warp.submit + warp.gpu <= warp.acquire:
+            raise ValueError("desired time could be a valid acquire")
+        _, wsi = feedback(log)
+        if any(wsi.get(w.desired - SLOP) != {w.present} for w in triple):
+            raise ValueError("require all three WSI presentations")
     lines = surface.splitlines()
     layer = None
     rows = {}
@@ -60,6 +70,8 @@ def exclude_one(log, surface, window, system):
                     native_acquire_ns=warp.acquire, present_ns=warp.present,
                     before_ns=warp.present - triple[0].present,
                     after_ns=triple[2].present - warp.present)
+    if desired >= warp.submit:
+        evidence.update(post_submit=True, gpu_ns=warp.gpu, wsi_presentations=3)
     return "\n".join(lines), evidence
 
 

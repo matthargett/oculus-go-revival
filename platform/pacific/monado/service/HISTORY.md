@@ -56,3 +56,25 @@ to frame 4494. For multi-session browser logs, select one group with
 disputed session, call `ready_check.exclude_one` first, retain its
 evidence, and pass its in-memory view to `missed.report`. The strict
 single-session behavior stays unchanged.
+
+## A repeated timestamp after submission
+
+Run 296, frame 3071 has the same desired-as-ready pattern, but this
+time ready is 1.383 ms **after** submit. That is shorter than the
+3.375 ms GPU duration. The native acquire followed submission by
+4.290 ms. For this case require all of the checks above and exact
+WSI corroboration for each of the three presentations. Require the
+GPU duration to exceed the SF interval and fit the native interval.
+These tests identify a disagreement. The GPU and host clocks differ,
+so neither timestamp comparison establishes a driver cause.
+
+```sh
+python3 -B native_check.py LOG --window 1 --seconds 60 --surface TIMELINE --exclude-system 3071
+```
+
+All 4,259 native presentations agreed with WSI. The native calculation
+kept all 4,258 adjacent intervals. The comparison with SurfaceFlinger
+covered 4,256, omitting the 13.926 and 13.869 ms intervals incident
+to 3071. Both calculations found 57 missed scans. The native checks
+gave 70.973 presentations/s and 42.154 fresh images/s. This measurement
+used native size, the full geometry and a single sample per pixel.
