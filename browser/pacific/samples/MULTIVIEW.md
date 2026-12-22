@@ -192,3 +192,37 @@ controller URLs. The CDP observer wraps the browser calls and samples
 the output. No sample response body is replaced in fork mode.
 
 [fork]: https://github.com/matthargett/webxr-samples/tree/5d67343edd1058dc111d3effae58f1e9543933d8
+
+## Distinguish native WebGL multiview and packed stereo
+
+Use the verified fork ZIP and CDP setup documented in this directory. The
+capability probe is separate from the four scene tests. Start with Sponza
+so the largest allocation occurs in a fresh browser.
+
+```sh
+PACIFIC_MULTIVIEW_PROBE=1 node cdp.mjs probe.html >capabilities.json
+for page in tests/sponza.html layers-samples/proj-multiview.html \
+    layers-samples/input-selection-spacewarp.html webgpu/input-selection-benchmark.html
+do
+    PACIFIC_FORK=1 PACIFIC_PACKED=scene node cdp.mjs "$page" >"${page##*/}.json"
+done
+```
+
+The fork prefers the real WebGL extension. When available, the observer
+records draws with a two-view multiview color attachment using the actual
+XR projection texture, then reads array layers 0 and 1 separately while
+the callback still owns the texture. Check `packed.nativeDraws`,
+`packed.nativeFrames` and `checks.native` together. A generic `checks.ok`
+alone also accepts the explicitly selected packed fallback.
+The space-warp scene uses its ordinary checkbox to isolate projection
+rendering when comparing both implementations. This does not test motion
+vector support.
+
+The WebGPU scene checks packed stereo copies into actual XR layers.
+WebGL's OVR extension cannot make those copies native WebGPU multiview.
+All interactive scenes require detailed rows in both eyes and measurable
+disparity at the native eye size. These sparse readbacks neither demonstrate
+correct panel scanout nor prove sustained freshness or performance.
+
+Run `node --test native.test.mjs controls.test.mjs packed.test.mjs` for
+attachment identity, separate layer readback and observer controls.

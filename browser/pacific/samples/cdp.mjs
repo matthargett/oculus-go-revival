@@ -243,6 +243,11 @@ async function run(config){
   if(failed)throw failed;
   if(sourceControl&&!proof)throw Error('Missing correction proof');
   let state,activated='none',configured=['default','tracking'].includes(variant);
+  if(fork&&page==='layers-samples/input-selection-spacewarp.html'){
+    config.variant='no-spacewarp';
+    config.fork=true;
+    configured=false;
+  }
   const info=serialized(inspect,config,url);
   for(let i=0;i<65;i++){
     budget();
@@ -321,7 +326,7 @@ async function run(config){
     if(failed)throw failed;
     // Texture decoding may delay immersive entry beyond the normal
     // six-second observation. Start the frame budget only after entry.
-    if(fork&&page==='tests/sponza.html'&&elapsed<40000&&request?.status==='requested')continue;
+    if(packed&&page==='tests/sponza.html'&&elapsed<40000&&request?.status==='requested')continue;
     if(packed&&!config.bench&&request?.status==='started'){
       startedAt??=elapsed;
       if(elapsed-startedAt<15000&&sample.packed?.frames<30)continue;

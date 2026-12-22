@@ -86,6 +86,86 @@
       buf.unmap();
     } finally {buf.destroy();}
   }
+  // Associate the actual color image returned to the app with a two-view
+  // framebuffer. Count draws only while that framebuffer is bound. Merely
+  // listing an extension says nothing about the sample's rendering path.
+  const tracked=new WeakSet(),colors=new WeakMap(),bindings=new WeakMap();
+  const attachments=new WeakMap();
+  let nativeLayer=null;
+  p.nativeDraws=p.nativeFrames=0;
+  function bind(ctx,target,fb){
+    if(target===ctx.FRAMEBUFFER||target===ctx.DRAW_FRAMEBUFFER)bindings.set(ctx,fb);
+  }
+  const gl2=self.WebGL2RenderingContext?.prototype;
+  observe(self.XRWebGLBinding?.prototype,'getViewSubImage',(ctx,native,args)=>{
+    const sub=native.apply(ctx,args);
+    if(sub.colorTexture)colors.set(sub.colorTexture,sub.viewport);
+    return sub;
+  });
+  observe(gl2,'bindFramebuffer',(ctx,native,args)=>{
+    const result=native.apply(ctx,args);
+    bind(ctx,...args);
+    return result;
+  });
+  observe(gl2,'getExtension',(ctx,native,args)=>{
+    const ext=native.apply(ctx,args);
+    if(ext&&!tracked.has(ext)&&/^(OCULUS_multiview|OVR_multiview2)$/i.test(args[0])){
+      tracked.add(ext);
+      for(const op of ['framebufferTextureMultiviewOVR','framebufferTextureMultisampleMultiviewOVR']){
+        observe(ext,op,(object,call,params)=>{
+          const result=call.apply(object,params);
+          const [target,attachment,texture,level]=params;
+          const fb=bindings.get(ctx);
+          if(fb&&attachment===ctx.COLOR_ATTACHMENT0&&target!==ctx.READ_FRAMEBUFFER){
+            attachments.delete(fb);
+            if(level===0&&params.at(-2)===0&&params.at(-1)===2&&colors.has(texture)){
+              attachments.set(fb,{texture,viewport:colors.get(texture),ctx});
+            }
+          }
+          return result;
+        });
+      }
+    }
+    return ext;
+  });
+  for (const op of ['framebufferTexture2D','framebufferTextureLayer']){
+    observe(gl2,op,(ctx,native,args)=>{
+      if(args[0]!==ctx.READ_FRAMEBUFFER&&args[1]===ctx.COLOR_ATTACHMENT0)attachments.delete(bindings.get(ctx));
+      return native.apply(ctx,args);
+    });
+  }
+  for(const op of ['drawArrays','drawElements']){
+    observe(gl2,op,(ctx,native,args)=>{
+      const result=native.apply(ctx,args);
+      const layer=attachments.get(bindings.get(ctx));
+      if(self.__xrSession&&layer){
+        ++p.draws;++p.nativeDraws;
+        nativeLayer=layer;
+      }
+      return result;
+    });
+  }
+  function readArray({ctx:g,texture,viewport},frame){
+    const {width:w,height:h,x,y}=viewport;
+    const row=Math.floor(h*(frame===14?0.35:0.52));
+    const bytes=new Uint8Array(w*8);
+    const save=g.getParameter(g.READ_FRAMEBUFFER_BINDING);
+    const read=g.createFramebuffer();
+    try{
+      g.bindFramebuffer(g.READ_FRAMEBUFFER,read);
+      for(let eye=0;eye<2;++eye){
+        g.framebufferTextureLayer(g.READ_FRAMEBUFFER,g.COLOR_ATTACHMENT0,texture,0,eye);
+        if(g.checkFramebufferStatus(g.READ_FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)
+          throw Error('Incomplete multiview read framebuffer');
+        g.readPixels(x,y+row,w,1,g.RGBA,g.UNSIGNED_BYTE,bytes.subarray(eye*w*4,(eye+1)*w*4));
+      }
+      p.readSource='XR multiview array layers';
+      inspectRow(bytes,w,h,row,frame,g.getError());
+    }finally{
+      g.bindFramebuffer(g.READ_FRAMEBUFFER,save);
+      g.deleteFramebuffer(read);
+    }
+  }
   for (const method of ['drawElementsInstanced','drawArraysInstanced']) {
     observe(self.WebGL2RenderingContext?.prototype,method,(ctx,native,args)=>{
       if(args.at(-1)===2 && self.__xrSession){gl=ctx;++p.draws;}
@@ -103,6 +183,7 @@
       const callback=args[0];
       args[0]=function(...params){
         const before=p.draws;
+        nativeLayer=null;
         dispatches=groups=copyMask=0;
         const result=callback.apply(this,params);
         if(copyMask===3)++p.verifiedCopies;
@@ -112,7 +193,10 @@
         }
         if(p.draws>before) {
           ++p.frames;
-          if(gl && [7,14,60].includes(p.frames)){
+          if(nativeLayer){
+            ++p.nativeFrames;
+            if([7,14,20].includes(p.frames))try {readArray(nativeLayer,p.frames);} catch(e){issue(e);}
+          }else if(gl && [7,14,60].includes(p.frames)){
             try {
               const [x,y,w,h]=gl.getParameter(gl.VIEWPORT);
               const data=new Uint8Array(w*4);
