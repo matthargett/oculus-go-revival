@@ -38,6 +38,12 @@ struct Probe {
     uint32_t family=0;
     VkDevice device{};
     VkQueue queue{};
+#ifdef PACIFIC_LINE_TEST
+    VkSampleCountFlagBits samples{};
+    VkImage multi{};
+    VkImageView multiView{};
+    VkDeviceMemory multiMemory{};
+#endif
     VkImage image{};
     VkImageView view{};
     VkDeviceMemory imageMemory{},staging{};
@@ -64,6 +70,11 @@ struct Probe {
             vkDestroyShaderModule(device,fragment,nullptr);
             vkDestroyFramebuffer(device,fb,nullptr);
             vkDestroyRenderPass(device,pass,nullptr);
+#ifdef PACIFIC_LINE_TEST
+            vkDestroyImageView(device,multiView,nullptr);
+            vkDestroyImage(device,multi,nullptr);
+            vkFreeMemory(device,multiMemory,nullptr);
+#endif
             vkDestroyImageView(device,view,nullptr);
             vkDestroyImage(device,image,nullptr);
             vkFreeMemory(device,imageMemory,nullptr);
@@ -179,6 +190,18 @@ struct Probe {
         vi.image=image;vi.viewType=VK_IMAGE_VIEW_TYPE_2D;vi.format=format;
         vi.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
         TRY(vkCreateImageView(device,&vi,nullptr,&view));
+#ifdef PACIFIC_LINE_TEST
+        if(samples!=VK_SAMPLE_COUNT_1_BIT){
+            ic.samples=samples;
+            ic.usage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            TRY(vkCreateImage(device,&ic,nullptr,&multi));
+            vkGetImageMemoryRequirements(device,multi,&req);
+            if(!allocate(req,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,multiMemory))return false;
+            TRY(vkBindImageMemory(device,multi,multiMemory,0));
+            vi.image=multi;
+            TRY(vkCreateImageView(device,&vi,nullptr,&multiView));
+        }
+#endif
         VkBufferCreateInfo bc{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         bc.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT|VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
         bc.size=bytes+sizeof(indices);
@@ -200,12 +223,30 @@ struct Probe {
         VkSubpassDependency dep{0,VK_SUBPASS_EXTERNAL,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
               VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT,0};
         VkRenderPassCreateInfo rc{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+#ifdef PACIFIC_LINE_TEST
+        VkAttachmentDescription descriptions[]={a,a};
+        VkAttachmentReference resolve{1,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        if(multi){
+            sub.pResolveAttachments=&resolve;
+            descriptions[0].samples=samples;
+            descriptions[0].storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            descriptions[0].finalLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            descriptions[1].loadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        }
+        rc.attachmentCount=multi?2:1;rc.pAttachments=descriptions;
+#else
         rc.attachmentCount=1;rc.pAttachments=&a;
+#endif
         rc.subpassCount=1;rc.pSubpasses=&sub;
         rc.dependencyCount=1;rc.pDependencies=&dep;
         TRY(vkCreateRenderPass(device,&rc,nullptr,&pass));
         VkFramebufferCreateInfo fc{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+#ifdef PACIFIC_LINE_TEST
+        VkImageView views[]={multiView,view};
+        fc.renderPass=pass;fc.attachmentCount=rc.attachmentCount;fc.pAttachments=multi?views:&view;
+#else
         fc.renderPass=pass;fc.attachmentCount=1;fc.pAttachments=&view;
+#endif
         fc.width=width;fc.height=height;fc.layers=1;
         TRY(vkCreateFramebuffer(device,&fc,nullptr,&fb));
         VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -240,7 +281,11 @@ struct Probe {
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
         vp.viewportCount=vp.scissorCount=1;
         VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+#ifdef PACIFIC_LINE_TEST
+        ms.rasterizationSamples=samples;
+#else
         ms.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
+#endif
         VkPipelineColorBlendAttachmentState at{};
         at.colorWriteMask=0xf;
         VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -330,7 +375,7 @@ struct Probe {
         pending=false;
         vkFreeCommandBuffers(device,pool,1,&cmd);
 #ifdef PACIFIC_LINE_TEST
-        unsigned bad[2][3]{},total=0,lit[3]{};
+        unsigned bad[2][3]{},total=0,lit[3]{},partial[3]{};
 #else
         unsigned bad[2][3]{},total=0;
 #endif
@@ -354,12 +399,35 @@ struct Probe {
 #endif
             uint8_t expected[4]={0,0,0,255};
             if(inside)expected[index]=255;
+#ifdef PACIFIC_LINE_TEST
+            if(!mode && multi) {
+                // Vulkan standard sample locations in eighths of a pixel.
+                constexpr int locations[][2]={{6,6},{2,2},{3,1},{7,3},{1,5},{5,7}};
+                unsigned covered=0;
+                for(unsigned j=0;j<unsigned(samples);++j){
+                    const auto &pt=locations[j+(samples==VK_SAMPLE_COUNT_4_BIT?2:0)];
+                    int sx=8*(x%tile)-32+pt[0],sy=8*(y%tile)-40+pt[1];
+                    int dist=24*sy-14*sx,along=24*sx+14*sy;
+                    if(along>0 && along<8*772 && dist*dist<16*772)++covered;
+                }
+                expected[index]=(255*covered+unsigned(samples)/2)/unsigned(samples);
+            }
+            if(pixel[index]>0 && pixel[index]<255)++partial[mode];
+            bool valid=true;
+            for(unsigned c=0;c<4;++c) {
+                int tolerance=(expected[c]>0 && expected[c]<255)?1:0;
+                if(abs(int(pixel[c])-int(expected[c]))>tolerance)valid=false;
+            }
+            if(!valid){
+#else
             if(memcmp(pixel,expected,4)) {
+#endif
                 ++bad[row%2][mode];
                 if(total++==0)LOG("first mismatch %d,%d mode=%u actual=%02x%02x%02x%02x",x,y,mode,pixel[0],pixel[1],pixel[2],pixel[3]);
             }
         }
 #ifdef PACIFIC_LINE_TEST
+        LOG("samples=%u partial=%u/%u/%u",unsigned(samples),partial[0],partial[1],partial[2]);
         LOG("lit default=%u first=%u last=%u",lit[0],lit[1],lit[2]);
 #endif
         LOG("entry=%u strip=%d mismatches default/first/last direct=%u/%u/%u indexed=%u/%u/%u total=%u/%u",
@@ -387,11 +455,19 @@ struct Probe {
 
 #ifdef PACIFIC_LINE_TEST
 extern "C" JNIEXPORT jboolean JNICALL Java_org_gorevival_xr14_linesample_Probe_probe(JNIEnv *,jclass) {
+    bool ok=true;
+    const VkSampleCountFlagBits sizes[]={VK_SAMPLE_COUNT_1_BIT,VK_SAMPLE_COUNT_2_BIT,VK_SAMPLE_COUNT_4_BIT};
+    for(auto count:sizes){
+        Probe test;
+        test.samples=count;
+        if(!test.run())ok=false;
+        if(test.pending)break;
+    }
 #else
 extern "C" JNIEXPORT jboolean JNICALL Java_org_gorevival_xr14_provoking_Probe_probe(JNIEnv *,jclass) {
-#endif
     Probe test;
     bool ok=test.run();
+#endif
     LOG("result=%s",ok?"PASS":"FAIL");
     return ok;
 }
