@@ -28,9 +28,16 @@ if((packed||probeMV)&&(input.length!==1||corrected||process.env.VARIANT||project
     destroyControl||process.env.PACIFIC_MENU_CONTROL||process.env.PACIFIC_VIDEO_STATS))
   throw Error('Run multiview diagnostics separately');
 if(probeMV&&(packed||input[0]!=='probe.html'))throw Error('Use probe.html alone to inspect multiview');
-let catalog,assets;
+const lod=packed==='lod-scene'||packed==='lod-benchmark';
+const lodScale=process.env.PACIFIC_SCALE,lodEncoder=process.env.PACIFIC_ENCODER;
+let catalog,assets,lodRun;
 const proofByScript={};
-if(packed){
+if(lod){
+  const {setup}=await import('./lod.mjs');
+  lodRun=setup(plan[0],packed,spec('vr-barebones.html').selector,lodScale,lodEncoder);
+  ({catalog,assets}=lodRun);
+  observer+='\n'+lodRun.observer;
+}else if(packed){
   const {setup}=await import('./packed.mjs');
   ({catalog,assets}=setup(plan[0],packed,spec('vr-barebones.html').selector));
   observer+='\n'+fs.readFileSync(new URL('./packed-observer.js',import.meta.url),'utf8');
@@ -322,13 +329,13 @@ async function run(config){
     out('control-only',page,JSON.stringify(sample));
     if(!sample.control?.counts)throw Error('Destroy control not installed');
   }else if(packed){
-    const {assess}=await import('./packed.mjs');
-    sample.variant=fork?'archive-packed-'+packed:
+    const {assess}=await import(lod?'./lod.mjs':'./packed.mjs');
+    sample.variant=lod?lodRun.variant:fork?'archive-packed-'+packed:
       assets.length>1?'packed-instanced-'+packed:'diagnostic-'+packed;
     if(fork)sample.fork=proof;
     else sample.correction=proof;
     sample.modules=Object.keys(proofByScript);
-    sample.checks=assess(sample,assets.slice(1),packed);
+    sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder);
     out('control-only',page,JSON.stringify(sample));
     if(!sample.checks.ok)process.exitCode=1;
   }else if(sourceControl){
