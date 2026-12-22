@@ -1,0 +1,79 @@
+diff --git a/gpu/command_buffer/service/shared_image/dawn_ahardwarebuffer_image_representation.cc b/gpu/command_buffer/service/shared_image/dawn_ahardwarebuffer_image_representation.cc
+--- a/gpu/command_buffer/service/shared_image/dawn_ahardwarebuffer_image_representation.cc
++++ b/gpu/command_buffer/service/shared_image/dawn_ahardwarebuffer_image_representation.cc
+@@ -6,11 +6,47 @@
+
+ #include <dawn/native/VulkanBackend.h>
+
++#include <string_view>
++
+ #include "base/logging.h"
++#include "gpu/command_buffer/common/shared_image_usage.h"
+ #include "gpu/config/gpu_finch_features.h"
+ #include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
+
+ namespace gpu {
++namespace {
++
++bool IsMonadoAtlas(std::string_view label,
++                   SharedImageUsageSet usages,
++                   uint32_t layers,
++                   wgpu::TextureFormat format) {
++  // SharedImageStub::GetLabel appends the client pid on IPC. This is policy
++  // selection for the experimental transport, never an authorization check.
++  constexpr std::string_view kName = "OpenXrMonadoAtlas";
++  if (!label.starts_with(kName)) {
++    return false;
++  }
++  label.remove_prefix(kName.size());
++  if (!label.empty()) {
++    constexpr std::string_view kPid = "_Pid:";
++    if (!label.starts_with(kPid)) {
++      return false;
++    }
++    label.remove_prefix(kPid.size());
++    if (label.empty() ||
++        label.find_first_not_of("0123456789") != std::string_view::npos) {
++      return false;
++    }
++  }
++
++  constexpr auto kUsage = SHARED_IMAGE_USAGE_GLES2_READ |
++                          SHARED_IMAGE_USAGE_WEBGPU_READ |
++                          SHARED_IMAGE_USAGE_WEBGPU_WRITE;
++  return layers == 1 && format == wgpu::TextureFormat::RGBA8Unorm &&
++         usages == kUsage;
++}
++
++}  // namespace
+
+ DawnAHardwareBufferImageRepresentation::DawnAHardwareBufferImageRepresentation(
+     SharedImageManager* manager,
+@@ -38,6 +74,15 @@
+ wgpu::Texture DawnAHardwareBufferImageRepresentation::BeginAccess(
+     wgpu::TextureUsage usage,
+     wgpu::TextureUsage internal_usage) {
++  const bool atlas =
++      IsMonadoAtlas(debug_label(), this->usage(), array_layers(), format_);
++  // The single-layer 0x300 AHB supports color and sampled access. A storage
++  // binding is valid only on the separate page-owned texture array.
++  if (atlas && (!IsCleared() ||
++                ((usage | internal_usage) & wgpu::TextureUsage::StorageBinding))) {
++    return nullptr;
++  }
++
+   wgpu::TextureDescriptor texture_descriptor;
+   texture_descriptor.format = format_;
+   texture_descriptor.usage = static_cast<wgpu::TextureUsage>(usage);
+@@ -85,6 +130,11 @@
+   begin_layout.newLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+   if (backend_type_ == wgpu::BackendType::Vulkan) {
+     begin_access_desc.nextInChain = &begin_layout;
++    if (atlas) {
++      begin_layout.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
++      begin_layout.newLayout = VK_IMAGE_LAYOUT_GENERAL;
++      begin_layout.useForeignGeneralLayout = true;
++    }
+   }
+
+   wgpu::SharedFence shared_fence;
