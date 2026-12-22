@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import unittest
 
-from flow import WALL, cycles, nested
+from flow import WALL, cycles, nested, thread_costs
 
 
 def event(name, us, phase='X'):
@@ -17,6 +17,16 @@ def interval(ctx, submit, retire, start, stop, ring, priority):
 
 
 class TestFlow(unittest.TestCase):
+    def test_whole_cpu_events(self):
+        meta = dict(name='thread_name', pid=1, tid=2, args=dict(name='CrGpuMain'))
+        data = [meta, event('xrWaitFrame', 10), event('xrWaitFrame', 40),
+                event('xrWaitFrame', 90), dict(event('WebGPU', 5), tdur=3),
+                dict(event('WebGPU', 35), tdur=4), dict(event('WebGPU', 85), tdur=6)]
+        result, = thread_costs(data)
+        self.assertEqual(result['count'], 1)
+        self.assertEqual(result['cpu_ms'], .002)
+        self.assertEqual(result['off_cpu_ms'], .003)
+
     def test_cycle(self):
         token = 'OpenXrRenderLoop::WaitSyncToken'
         rows = [event('xrWaitFrame', 10), event('GetInputState', 20),

@@ -75,6 +75,13 @@ requestAnimationFrame callback fits entirely between frame send and
 token registration, the report also splits that interval at the
 callback. This is temporal containment, not a renderer-specific ID.
 
+The `thread_costs` table includes only whole Chrome spans that have
+thread CPU durations between the first and last xrWaitFrame starts.
+All values use the full candidate cycle count as denominator. Compare
+the same named span and thread across runs. The difference between
+elapsed and CPU time includes blocking and scheduling delays. Some
+events contain others, so avoid adding costs across event names.
+
 The hardware report groups completed KGSL batches by context, priority
 and ring. On the Go an interval on ring 2 can include work at a higher
 priority on ring 1. To count this overlap the higher-priority batch must
