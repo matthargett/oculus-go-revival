@@ -7,7 +7,7 @@
   self.__xrGPU=()=>({...state,ms:Object.fromEntries(
       Object.entries(times).map(([name,values])=>[name,summary(values)]))});
   const layers=mode==='profile-layers';
-  const replay=mode==='profile-resolve'||layers;
+  const replay=mode.endsWith('-resolve')||layers;
   const count=layers?14:replay?8:6, size=count*8;
   const targets=new WeakMap(),replays=new WeakMap();
   let querySet,result,buffer,busy=false,frame=0;

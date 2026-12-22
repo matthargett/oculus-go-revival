@@ -147,3 +147,73 @@ earlier at the app. Test overlapping command translation with prior work
 and reducing image transfers while preserving each acquire/release fence.
 Retirement here is a driver event, not display time or completion of
 all contexts. Do not add these signed offsets to the GPU budget.
+
+## Separate driver queueing from ring residence
+
+Set `PACIFIC_TRACE_ANCHOR=1` in the sample runner and trigger paired
+capture on the first `gpu-window` line. Starting on button press risks
+tracing only startup. Choose the compositor context as above.
+
+```sh
+python3 -m unittest test_dawn_queue
+python3 dawn_queue.py chrome.jsonl kernel.kgsl --warp-context 22
+```
+
+Group complete Dawn wire calls by byte count and the ordinal of each
+batch within the call. Compare wire entry to KGSL queue, driver queue
+to submitted event, paired ring snapshot to GPU start, and GPU elapsed
+time before and after subtracting nested warp. The snapshot precedes
+the hardware write-pointer update. Its distance to GPU start includes
+earlier pending work. Wire entry to a second batch includes the first
+batch's admission. These times overlap and should not be summed.
+
+The 4.4 driver pairs `local_clock()` and RBBM ticks at the ring. Its
+`time` field prints seconds plus a microsecond integer with no padding,
+so `235.8715` means 235.008715 seconds. Compare successive snapshots
+across contexts. The accumulated wall-minus-GPU residual tests whether
+a continuous 19.2 MHz counter explains elapsed wall time. The ftrace
+clock can differ from `local_clock()`. Do not use their difference as
+a scheduling delay. Skipped pairs or wraps invalidate a claim about
+the full trace. These are separate runs from the JS timestamp control.
+
+* `ring_warp`, `ring_other` and `ring_uncovered` partition each
+  snapshot-to-start interval. Take the union of GPU start/stop spans
+  across contexts, counting overlapping warp time once. Uncovered
+  ticks can include preemption or queue overhead.
+* `wire` begins at the enclosing Dawn call. `stage` begins at the
+  preceding KGSL queue event in that call, or at entry for the first
+  batch. `stage_without_submission` excludes the union of all
+  submitted-to-retired spans on the wall clock.
+* `cpu_min` and `cpu_max` bound thread CPU time using Chrome's
+  per-thread timestamps at entry, return and nested events. A thread
+  can advance by at most one microsecond per microsecond of wall time.
+  Allow 25 µs of clock pairing error at each observation by default
+  (`--anchor-us`). At each interval boundary, use all observations
+  in the call to bound the thread clock. The lower CPU bound is the
+  earliest feasible end minus latest feasible start, clipped to zero.
+  The upper bound uses the opposite endpoints, clipped to wall time.
+  Missing CPU samples give no attribution. Reject inconsistent clocks.
+
+## Which part of a frame has no submitted GPU work?
+
+```sh
+python3 -m unittest test_queue_cycles
+python3 queue_cycles.py chrome.jsonl kernel.kgsl
+```
+
+Require one complete `ExecuteRAFCallbacks` between frame data send
+and the start of the matching sync token. Count only complete
+wait-to-wait cycles inside the token window. For each disjoint
+interval, subtract the union of all KGSL submitted-to-retired spans.
+The separately reported Dawn entry to second queue interval overlaps
+this partition. Do not add the two. Gaps in submitted coverage are
+opportunities for better overlap, subject to tracing overhead.
+
+In run 285, 95 cycles averaged 42.432 ms with 6.275 ms uncovered.
+The mean uncovered portions were 1.019 ms after frame data send
+before callback entry, 0.772 ms executing the callback, 1.079 ms
+before the sync token, 3.022 ms in the token and 0.383 ms elsewhere.
+The 3.403 ms overlapping Dawn interval accounts for part of the same
+time. The largest single gap was 82.710 ms in a 165.884 ms cycle,
+including a 68.384 ms V8 minor collection. GPU clock ticks alone
+cannot reconstruct unscheduled CPU time, GC or counter pauses.

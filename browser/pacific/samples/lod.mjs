@@ -245,8 +245,11 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='l
       const g=sample.gpuPass;
       checks.timestamps=g?.enabled===true&&g.samples>0&&g.invalid===0&&
           g.resolvePasses===p?.frames*2&&g.ms?.firstToLast?.n===g.samples&&
+          (gpuPass!=='profile-queue'||!g.backwards&&!g.overlaps&&
+            g.samples===g.attempts&&g.samples===xr?.firstLoad?.frames&&
+            g.trace?.length===g.samples&&g.ms?.gpuStartInterval?.n===g.samples-1)&&
           (gpuPass!=='profile-layers'||g.ms.pairedLayerWithMarkerDelta?.n===g.samples)&&
-          (gpuPass!=='profile-resolve'||g.ms.pairedResolveDelta?.n===g.samples);
+          (!gpuPass.endsWith('-resolve')||g.ms.pairedResolveDelta?.n===g.samples);
     }
   }
   if(queue!=='normal'){

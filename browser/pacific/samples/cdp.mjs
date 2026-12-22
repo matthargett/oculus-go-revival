@@ -410,6 +410,7 @@ async function run(config){
   }
   const begin=performance.now();
   let sample,frameRate,startedAt;
+  let armTrace=process.env.PACIFIC_TRACE_ANCHOR==='1'&&packed==='lod-benchmark';
   const observeGap=sustained?(await import('./gpu-sustain.mjs')).watch():null;
   const stalls=[];
   const query=serialized(snapshot,config);
@@ -418,6 +419,12 @@ async function run(config){
     await checkSite(url);
     sample=await evaluate(sustained?
       `Object.assign((${query}),{flight:self.__xrFlight?.()})`:query);
+    if(armTrace){
+      const load=sample.sessions?.find(s=>s.mode==='immersive-vr')?.firstLoad;
+      if(load?.start!==undefined&&load.fps===undefined){
+        out('gpu-window',String(load.start));armTrace=false;
+      }
+    }
     if(observeGap){
       const gap=observeGap(sample.flight);
       if(gap&&stalls.length<8){stalls.push(gap);out('xr-gap',JSON.stringify(gap));}
