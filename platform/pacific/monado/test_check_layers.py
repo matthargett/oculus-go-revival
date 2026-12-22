@@ -38,6 +38,15 @@ class Layers(unittest.TestCase):
                 check.verify(self.sample)
             self.ref[e, x, y] = correct
 
+    def test_sky_border(self):
+        self.assertTrue(check.sky_edge(.997, 36, 42, 0))
+        self.assertTrue(check.sky_edge(1.0004, 6, 11, 2))
+        self.assertFalse(check.sky_edge(.99, 36, 42, 0))     # interior
+        self.assertFalse(check.sky_edge(1.01, 36, 42, 0))    # outside
+        self.assertFalse(check.sky_edge(.997, 42, 36, 0))    # darker
+        self.assertFalse(check.sky_edge(.997, 36, 255, 1))   # adjacent green face
+        self.assertFalse(check.sky_edge(.997, 0, 79, 2))     # full replacement
+
     def test_format_and_pair_guards(self):
         with self.assertRaises(ValueError):
             check.capture(bytes(16), None)
