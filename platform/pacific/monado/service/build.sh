@@ -33,6 +33,7 @@ if [[ ${PACIFIC_CUBE:-0} == 1 || ${PACIFIC_VK_CUBE:-0} == 1 ]]; then
     fi
     cube=ON
 fi
+if [[ ${PACIFIC_HANDOFF:-0} == 1 ]]; then PACIFIC_BOUNDED=1; fi
 if [[ ${PACIFIC_BOUNDED:-0} == 1 ]]; then PACIFIC_PHASE=1; fi
 pacing=${PACIFIC_PACING:-0}
 if [[ ${PACIFIC_PHASE:-0} == 1 ]]; then pacing=1; fi
@@ -49,6 +50,10 @@ fi
 if [[ ${PACIFIC_BOUNDED:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/budget.patch")
     cp "$here/pacific_budget.h" "$src/src/xrt/auxiliary/util/"
+fi
+if [[ ${PACIFIC_HANDOFF:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/handoff.patch")
+    cp "$here/pacific_handoff.h" "$src/src/xrt/compositor/multi/"
 fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
