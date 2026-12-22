@@ -22,6 +22,7 @@ final class SampleServer {
             + "media-src 'self' blob: data:; font-src 'self' data:; "
             + "frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
     interface Events {
+        default OutputStream mediaSink(OutputStream out,boolean sloths,long limitMs) {return out;}
         default long length(String name) throws IOException {throw new FileNotFoundException();}
         InputStream asset(String name) throws IOException;
         void log(String value);
@@ -183,8 +184,11 @@ final class SampleServer {
                 +"Content-Type: application/octet-stream\r\nCross-Origin-Resource-Policy: same-origin\r\n"
                 +"X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\r\n";
             out.write(headers.getBytes(StandardCharsets.US_ASCII));
-            int frames=stream(out,sloths,limitMs,mediaThreads,referenceMedia);
-            events.log("original-media:frames="+frames+" sloths="+sloths);
+            try(OutputStream sink=events.mediaSink(out,sloths,limitMs)){
+                int frames=stream(sink,sloths,limitMs,mediaThreads,referenceMedia);
+                if(frames>0)sink.flush();
+                events.log("original-media:frames="+frames+" sloths="+sloths);
+            }
         }finally{
             timer.cancel();
             decodeSlot.release();

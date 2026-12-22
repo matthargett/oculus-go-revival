@@ -90,3 +90,45 @@ left/right luma, byte lengths and non-silent PCM in both modes. On these
 pinned clips full decode sent 29 pictures and 57 PCM packets per clip.
 Reference-only sent 18 Everest and 29 Sloths pictures with the same number
 of audio packets. These counts measure accepted source data, not XR display.
+
+## Opt-in independent AudioTrack clock
+
+For a native stereo output experiment add `--ez nativeAudio true` to the
+guest command above. Disable playback on the browser side while consuming
+the same packets. No new Android permissions are necessary. This option
+starts an additional AAC demux cursor before the first complete picture has
+been written to the socket. The additional cursor fills a bounded, streaming
+48 kHz PCM AudioTrack independently of the AVC decoder. The protocol and
+per-stream packet ordering are unchanged. The Java sink stops and releases
+the track on stream completion or cancellation.
+
+Look for `PacificPCM` records. Head and video times refer to the playback
+head and the PTS of the last **socket write**. If audio leads by more than
+105 ms the track pauses until the lead falls to 65 ms. A video lead above
+42 ms delays the next send, with a 250 ms timeout. This prevents unbounded
+drift at the cost of audible holds on a slow decoder. Track pauses, held
+time and reported underruns are separate metrics. These data cannot verify
+the actual XR presentation timestamp or speaker output. Aborting the
+fetch on navigation is essential. Pausing an HTML element alone does not
+stop the separately owned clock.
+
+A host AAC continuity check produced 1,408 packets (1,441,792 stereo frames)
+from the original Everest file and 610 packets (624,640 stereo frames)
+through the first 13 s of Sloths. Each first sample timestamp matched
+the accumulated sample count within 1 ms. These counts include the last
+complete AAC packet that began before the cutoff.
+
+### First-picture gate
+
+In RAM run 264 the first Sloths picture was served before AudioTrack
+had initialized. The 250 ms per-picture wait expired repeatedly, allowing
+an 880 ms video lead before audio caught up. AudioFlinger logged a blocked
+429 ms write. At cancellation after 18.453 s of audio work the head was
+9.080 s, last socket video PTS 8.942 s, peak 1722, 44 intentional holds
+totaling 5.840 s and zero reported underruns.
+
+Preroll now fills AudioTrack concurrently with first video decode.
+Playback starts after the first complete picture is written. Hold the
+second picture until the playback head moves and fail after eight
+seconds if it never advances. A first_head_wait_ms record appears only
+if the second picture needed to wait.

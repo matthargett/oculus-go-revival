@@ -15,6 +15,10 @@ public final class Main extends Activity implements SampleServer.Events {
     private final StringBuilder report = new StringBuilder();
     private final SampleServer server = new SampleServer(this);
     private String sample;
+    private boolean nativeAudio;
+    public OutputStream mediaSink(OutputStream out,boolean sloths,long limitMs) {
+        return nativeAudio?new NativeAudio(out,sloths,limitMs):out;
+    }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         TextView status = new TextView(this);
@@ -28,6 +32,7 @@ public final class Main extends Activity implements SampleServer.Events {
         server.substitute=getIntent().getBooleanExtra("substitute",false);
         server.originalMedia=getIntent().getBooleanExtra("originalMedia",false);
         if(server.originalMedia){
+            nativeAudio=getIntent().getBooleanExtra("nativeAudio",false);
             server.referenceMedia=getIntent().getBooleanExtra("referenceMedia",false);
             server.mediaThreads=getIntent().getIntExtra("mediaThreads",3);
             if(server.mediaThreads<1||server.mediaThreads>4){log("invalid mediaThreads");return;}
