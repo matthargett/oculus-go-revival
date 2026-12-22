@@ -132,3 +132,47 @@ Playback starts after the first complete picture is written. Hold the
 second picture until the playback head moves and fail after eight
 seconds if it never advances. A first_head_wait_ms record appears only
 if the second picture needed to wait.
+
+## Discarding disposable AVC samples before FFmpeg thread assignment
+
+On Pacific run 263 the four Everest H.264 frame workers accrued 0.766,
+14.560, 12.758 and 0.458 CPU seconds respectively. Decoder-side
+`AVDISCARD_NONREF` checks occur after the frame worker has received
+the packet. The pinned stream's pattern repeatedly gives two workers
+the non-reference pictures.
+
+Use `--ez packetMedia true --ez referenceMedia true --ei mediaThreads 4`
+to skip entirely disposable AVC packets *before* assignment on the
+verified Everest input. Keep the decoder-side checks. Keep every packet
+with side data, mixed or unknown NALs, out-of-bounds lengths, SPS, PPS,
+SEI or reference slices. Sloths keeps its ordinary path. The default is
+unchanged. `filtered=` in PacificFrames counts packets skipped so far,
+including frame-thread lookahead.
+
+To check exact output, build the host objects as above, substituting
+`packet-test.cpp` for `original-stream.cpp` in the host C++ command,
+omitting `-shared` and writing `-o build/packet-test`. After verifying
+the pinned private film, run
+
+```sh
+(cd build && ./packet-test && ./packet-test baseline > baseline.txt &&
+ ./packet-test filtered > filtered.txt && cmp baseline.txt filtered.txt)
+```
+
+The host test verifies every retained PTS and a full visible Y/U/V
+frame checksum. The initial run matched all 453 retained frames through
+29.996633 s and screened 447 packets before submission. The differences
+in host decode-and-checksum time (23.781 s filtered and 31.932 s baseline)
+are a single pair of observations under concurrent load. They cannot
+predict device playback speed.
+
+## Smaller stereo packets
+
+The optional `--ez compactMedia true` server mode requires matching
+browser dimensions. It keeps source timestamps and all PCM packets.
+Top/bottom Everest is 1080×1080 (1,749,600 bytes of I420 per picture).
+Side-by-side Sloths is 1280×640 (1,228,800 bytes). These cost 56.25% and
+69.44% of the corresponding ordinary picture payloads. The box filter
+keeps both eye boundaries aligned on Y, U and V and checks the first
+vectorized image against scalar output. These are decoded display sizes.
+The underlying compressed input still requires full resolution decode.

@@ -33,6 +33,8 @@ public final class Main extends Activity implements SampleServer.Events {
         server.originalMedia=getIntent().getBooleanExtra("originalMedia",false);
         if(server.originalMedia){
             nativeAudio=getIntent().getBooleanExtra("nativeAudio",false);
+            server.compactMedia=getIntent().getBooleanExtra("compactMedia",false);
+            server.packetMedia=getIntent().getBooleanExtra("packetMedia",false);
             server.referenceMedia=getIntent().getBooleanExtra("referenceMedia",false);
             server.mediaThreads=getIntent().getIntExtra("mediaThreads",3);
             if(server.mediaThreads<1||server.mediaThreads>4){log("invalid mediaThreads");return;}

@@ -5,7 +5,7 @@
 #include <arm_neon.h>
 #endif
 
-// For these exact ratios, every sample footprint contains two or three
+// For these exact ratios, every sample footprint contains two to four
 // complete input pixels per axis. Both eye boundaries land on an exact
 // source edge in Y and in both chroma planes.
 namespace box {
@@ -13,7 +13,7 @@ namespace box {
 template<int divisor>
 static uint8x8_t round(uint16x8_t x) {
     // Rounded division by the compile-time denominator, exact for sums
-    // from 0 through divisor*255 and divisor in {4,6,9}.
+    // from 0 through divisor*255 and divisor in {4,6,9,12,16}.
     x=vaddq_u16(x,vdupq_n_u16(divisor/2));
     constexpr int reciprocal=(65536+divisor-1)/divisor;
     auto lo=vmull_n_u16(vget_low_u16(x),reciprocal);
@@ -51,6 +51,19 @@ static void reduce(const uint8_t *p,int stride,bool extra,uint8_t *dst){
                                  extra?round<9>(high):round<6>(high)));
     }
 }
+
+static void reduce4(const uint8_t *p,int stride,int rows,uint8_t *dst){
+    uint16x8_t low=vdupq_n_u16(0),high=low;
+    for(int i=0;i<rows;++i){
+        auto q=vld4q_u8(p+stride*i);
+        for(int k=0;k<4;++k){
+            low=vaddw_u8(low,vget_low_u8(q.val[k]));
+            high=vaddw_high_u8(high,q.val[k]);
+        }
+    }
+    vst1q_u8(dst,vcombine_u8(rows==4?round<16>(low):round<12>(low),
+                             rows==4?round<16>(high):round<12>(high)));
+}
 #endif
 template<bool vectorize>
 static void resize(const uint8_t *src,int stride,int sw,int sh,uint8_t *out,int w,int h){
@@ -58,12 +71,19 @@ static void resize(const uint8_t *src,int stride,int sw,int sh,uint8_t *out,int 
     for(int i=0;i<=w;i++)edge[i]=i*sw/w;
     for(int y=0;y<h;y++){
         int start=y*sh/h;
-        bool extra=(y+1)*sh/h-start==3;
+        int rows=(y+1)*sh/h-start;
+        bool extra=rows==3;
         const uint8_t *p=src+stride*start;
         for(int x=0;x<w;){
             int j=edge[x];
 #ifdef __aarch64__
-            if(vectorize&&x+16<=w&&j+48<=sw){
+            if(vectorize&&x+16<=w&&edge[x+16]==j+64){
+                reduce4(p+j,stride,rows,out);
+                out+=16;
+                x+=16;
+                continue;
+            }
+            if(sw<=w*3&&vectorize&&x+16<=w&&j+48<=sw){
                 if(sw*2==w*5&&!(x&1)){
                     reduce<true>(p+j,stride,extra,out);
                     out+=16;
@@ -78,6 +98,19 @@ static void resize(const uint8_t *src,int stride,int sw,int sh,uint8_t *out,int 
                 }
             }
 #endif
+            if(sw>w*3){
+                const int columns=edge[x+1]-j;
+                int sum=0;
+                for(int r=0;r<rows;r++){
+                    const auto *line=p+stride*r+j;
+                    sum+=line[0]+line[1]+line[2];
+                    if(columns==4)sum+=line[3];
+                }
+                int area=rows*columns;
+                *out++=(sum+area/2)/area;
+                ++x;
+                continue;
+            }
             int a=p[j]+p[j+1]+p[j+stride]+p[j+stride+1];
             if(extra)a+=p[j+2*stride]+p[j+2*stride+1];
             if(edge[x+1]-j==3){

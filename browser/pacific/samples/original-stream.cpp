@@ -2,6 +2,7 @@
 // Optional loopback transport for the two pinned AVC/AAC WebXR inputs.
 #include <jni.h>
 #include "box-neon.h"
+#include "packet.h"
 #ifdef __ANDROID__
 #include <android/log.h>
 #define CLIP_DIR "/data/local/tmp/apks/"
@@ -37,7 +38,7 @@ struct Track {
     AVCodecContext *codec=nullptr;
     AVPacket *packet=av_packet_alloc();
     AVFrame *frame=av_frame_alloc();
-    int id=-1;
+    int id=-1,skipLength=0,dropped=0;
     int64_t pts=done;
     ~Track(){
         av_frame_free(&frame);
@@ -45,7 +46,7 @@ struct Track {
         avcodec_free_context(&codec);
         avformat_close_input(&file);
     }
-    bool open(bool sloths,bool video,int threads,bool reference){
+    bool open(bool sloths,bool video,int threads,bool reference,bool packetFilter=false){
         const char *path=sloths?CLIP_DIR "sloths.mp4":CLIP_DIR "everest.mp4";
         if(!frame||!packet||avformat_open_input(&file,path,av_find_input_format("mov"),nullptr)<0)return false;
         const AVCodec *implementation=nullptr;
@@ -55,7 +56,13 @@ struct Track {
         if(!codec||avcodec_parameters_to_context(codec,file->streams[id]->codecpar)<0)return false;
         if(video&&(codec->width!=(sloths?3840:4300)||codec->height!=(sloths?1920:4300)))return false;
         codec->thread_count=video?threads:1;
-        if(video&&reference)codec->skip_frame=AVDISCARD_NONREF;
+        if(video&&reference){
+            codec->skip_frame=AVDISCARD_NONREF;
+            // With the pinned Everest bitstream, post-dispatch skip alone
+            // leaves two of four frame workers handling mostly empty jobs.
+            if(packetFilter && !sloths && codec->extradata_size>=5 && codec->extradata[0]==1)
+                skipLength=1+(codec->extradata[4]&3);
+        }
         codec->thread_type=FF_THREAD_FRAME;
         codec->max_pixels=4352LL*4352;
         return avcodec_open2(codec,implementation,nullptr)>=0;
@@ -70,6 +77,11 @@ struct Track {
                     rc=av_read_frame(file,packet);
                 }while(rc>=0&&packet->stream_index!=id);
                 if(rc<0&&rc!=AVERROR_EOF)return false;
+                if(rc>=0 && skipLength && !packet->side_data_elems &&
+                   disposable(packet->data,packet->size,skipLength)){
+                    ++dropped;
+                    continue;
+                }
                 if(avcodec_send_packet(codec,rc<0?nullptr:packet)<0)return false;
                 continue;
             }
@@ -84,8 +96,9 @@ struct Track {
 
 struct Scale {
     bool verified=false;
-    int convert(const AVFrame *frame,bool sloths,uint8_t *output){
-        const int w=sloths?1536:1440,h=sloths?768:1440;
+    int convert(const AVFrame *frame,bool sloths,bool compact,uint8_t *output){
+        const int w=compact?(sloths?1280:1080):(sloths?1536:1440);
+        const int h=sloths?w/2:w;
         if(frame->format!=AV_PIX_FMT_YUV420P||frame->width!=(sloths?3840:4300)||
            frame->height!=(sloths?1920:4300))return 0;
         for(int i=0;i<3;++i){
@@ -158,18 +171,19 @@ extern "C" JNIEXPORT jint JNICALL Java_org_gorevival_websamples_NativeAudio_feed
 }
 
 extern "C" JNIEXPORT jint JNICALL Java_org_gorevival_websamples_SampleServer_stream(
-        JNIEnv *env,jobject,jobject output,jboolean sloths,jlong cutoffMs,jint threads,jboolean reference){
-    Sender tx{env,output,env->NewByteArray(maxBytes+16),
+        JNIEnv *env,jobject,jobject output,jboolean sloths,jlong cutoffMs,jint threads,jboolean reference,jboolean packetFilter,jboolean compact){
+    const int capacity=compact?1080*1080*3/2:maxBytes;
+    Sender tx{env,output,env->NewByteArray(capacity+16),
               env->GetMethodID(env->GetObjectClass(output),"write","([BII)V")};
     if(!tx.bytes||!tx.write)return -1;
     Track audio,video;
     Scale scale;
-    std::unique_ptr<uint8_t[]> yuv(new(std::nothrow) uint8_t[maxBytes+AV_INPUT_BUFFER_PADDING_SIZE]);
+    std::unique_ptr<uint8_t[]> yuv(new(std::nothrow) uint8_t[capacity+AV_INPUT_BUFFER_PADDING_SIZE]);
     const int64_t limit=cutoffMs*1000;
-    if(!yuv||threads<1||threads>4||!audio.open(sloths,false,1,false)||!video.open(sloths,true,threads,reference))return tx.fail("AVC/AAC open failed");
+    if(!yuv||threads<1||threads>4||!audio.open(sloths,false,1,false)||!video.open(sloths,true,threads,reference,packetFilter))return tx.fail("AVC/AAC open failed");
     if(!video.next(limit)||!audio.next(limit)||video.pts==done||audio.pts==done)
         return tx.fail("missing AVC/AAC frame");
-    __android_log_print(ANDROID_LOG_INFO,"PacificFrames","threads=%d reference=%d",video.codec->thread_count,reference);
+    __android_log_print(ANDROID_LOG_INFO,"PacificFrames","threads=%d reference=%d filter=%d",video.codec->thread_count,reference,video.skipLength);
     int videos=0,audios=0,received=0;
     int64_t nextVideo=0,start=now(),notice=start+1000000,scaleUs=0,sendUs=0;
     while(video.pts!=done||audio.pts!=done){
@@ -183,7 +197,7 @@ extern "C" JNIEXPORT jint JNICALL Java_org_gorevival_websamples_SampleServer_str
             ++received;
             if(video.pts>=nextVideo){
                 int64_t then=now();
-                const int n=scale.convert(f,sloths,yuv.get());
+                const int n=scale.convert(f,sloths,compact,yuv.get());
                 scaleUs+=now()-then;
                 if(!n)return tx.fail("unexpected AVC output or scaling failure");
                 then=now();
@@ -198,9 +212,9 @@ extern "C" JNIEXPORT jint JNICALL Java_org_gorevival_websamples_SampleServer_str
         }
         if(now()>=notice){
             __android_log_print(ANDROID_LOG_INFO,"PacificFrames",
-                "source=%s wall_ms=%lld pts_ms=%lld decoded=%d sent=%d audio=%d scale_us=%lld write_us=%lld",
+                "source=%s wall_ms=%lld pts_ms=%lld decoded=%d sent=%d audio=%d scale_us=%lld write_us=%lld filtered=%d",
                 sloths?"sloths":"everest",(long long)((now()-start)/1000),(long long)(t.pts/1000),
-                received,videos,audios,(long long)scaleUs,(long long)sendUs);
+                received,videos,audios,(long long)scaleUs,(long long)sendUs,video.dropped);
             notice=now()+1000000;
         }
         if(!t.next(limit))return tx.fail("AVC/AAC decode failure");

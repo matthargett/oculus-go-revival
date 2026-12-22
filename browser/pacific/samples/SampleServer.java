@@ -37,12 +37,12 @@ final class SampleServer {
     final Events events;
     File everest;
     boolean substitute;
-    boolean originalMedia,referenceMedia;
+    boolean originalMedia,referenceMedia,packetMedia,compactMedia;
     int mediaThreads=3;
     String fullDigest;
     long slothsLimitMs;
     private final Semaphore decodeSlot=new Semaphore(1);
-    private native int stream(OutputStream out, boolean sloths, long cutoffMs, int threads, boolean reference) throws IOException;
+    private native int stream(OutputStream out, boolean sloths, long cutoffMs, int threads, boolean reference, boolean packetFilter, boolean compact) throws IOException;
     volatile boolean stopped;
     SampleServer(Events events) { this.events = events; }
 
@@ -185,7 +185,7 @@ final class SampleServer {
                 +"X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\r\n";
             out.write(headers.getBytes(StandardCharsets.US_ASCII));
             try(OutputStream sink=events.mediaSink(out,sloths,limitMs)){
-                int frames=stream(sink,sloths,limitMs,mediaThreads,referenceMedia);
+                int frames=stream(sink,sloths,limitMs,mediaThreads,referenceMedia,packetMedia,compactMedia);
                 if(frames>0)sink.flush();
                 events.log("original-media:frames="+frames+" sloths="+sloths);
             }
