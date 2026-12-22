@@ -35,6 +35,11 @@ struct App {
 #else
     static constexpr unsigned slices=1;
 #endif
+#ifdef LAYERS_FACES
+    // +X, -X, +Y, -Y, +Z, -Z. Opposite faces are complementary.
+    static constexpr float faceColors[6][3] = {
+        {1,0,0}, {0,1,1}, {0,1,0}, {1,0,1}, {1,1,0}, {0,0,1}};
+#endif
     static bool cube(int index) {
 #ifdef LAYERS_SKY
         return index==0;
@@ -103,6 +108,9 @@ struct App {
         layerCount=value[0] ? strtoul(value,nullptr,10) : (probeLimit?17:16);
         if (layerCount==17 && props.graphicsProperties.maxLayerCount>=17) layerCount=16;
         if (!layerCount || layerCount>17) layerCount=16;
+#ifdef LAYERS_FACES
+        layerCount=2;
+#endif
         LOG("reported=%u requested=%u",props.graphicsProperties.maxLayerCount,layerCount);
         if (!init(instance,id)) return false;
         XrSessionCreateInfo sc{XR_TYPE_SESSION_CREATE_INFO};
@@ -128,6 +136,9 @@ struct App {
         glGenFramebuffers(1,&fbo);
 #endif
         for (int i=0;i<3;++i) {
+#ifdef LAYERS_FACES
+            if(i!=0)break;
+#endif
             swap.arraySize=cube(i)?1:slices;
             swap.faceCount=cube(i)?6:1;
             XR(xrCreateSwapchain(session,&swap,&images[i]));
@@ -222,7 +233,14 @@ struct App {
         else glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,image,0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) return false;
         if (i==0) glClearColor(.055f,.10f,.18f,1.f);
+#ifdef LAYERS_FACES
+        if (cube(i)) {
+            auto &c=faceColors[slice];
+            glClearColor(c[0],c[1],c[2],.25f);
+        }
+#else
         if (cube(i) && slice!=5)glClearColor(0,1,0,1);
+#endif
         if (i==1) glClearColor(0,0,0,.55f);
         if (i<2) glClear(GL_COLOR_BUFFER_BIT);
         else {
@@ -263,6 +281,9 @@ struct App {
 #ifdef LAYERS_CURVED
 #ifdef LAYERS_SKY
         XrCompositionLayerCubeKHR sky{XR_TYPE_COMPOSITION_LAYER_CUBE_KHR};
+#ifdef LAYERS_FACES
+        XrCompositionLayerCubeKHR opposite{XR_TYPE_COMPOSITION_LAYER_CUBE_KHR};
+#endif
 #endif
         XrCompositionLayerCylinderKHR cylinder{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR};
         XrCompositionLayerEquirect2KHR sphere{XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR};
@@ -344,6 +365,17 @@ struct App {
                 sphere.upperVerticalAngle=atanf(.135f/sphere.radius);
                 sphere.lowerVerticalAngle=-sphere.upperVerticalAngle;
                 layers[11]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&sphere);
+#endif
+#ifdef LAYERS_FACES
+                // Look toward opposite corners of the same cube at once.
+                // The second layer contributes one quarter of the linear
+                // color. Both eyes must resolve all six source faces.
+                sky.orientation={-.32505758f,.32505758f,0,.88807383f};
+                opposite=sky;
+                opposite.orientation={.62796303f,-.62796303f,0,.45970084f};
+                opposite.layerFlags=XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
+                    XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+                layers[1]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&opposite);
 #endif
                 layers[16]=layers[0];
                 end.layers=layers;
