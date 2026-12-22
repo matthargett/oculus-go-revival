@@ -59,13 +59,17 @@ if(lod){
   ({catalog,assets}=setup(plan[0],packed,spec('vr-barebones.html').selector));
   observer+='\n'+fs.readFileSync(new URL('./packed-observer.js',import.meta.url),'utf8');
 }
-const sourceControl=corrected||(!fork&&!!packed);
+const prism=process.env.PACIFIC_PRISM?await import('./prism.mjs'):null;
+const prismOptions=prism?.options(process.env);
+if(prism&&(packed||probeMV||corrected||projection||input.length!==1||input[0]!==prism.path))
+  throw Error('Run Prism alone on the pinned WebGPU barebones page');
+const sourceControl=!!prism||corrected||(!fork&&!!packed);
 const menuControl=process.env.PACIFIC_MENU_CONTROL==='1';
 if(menuControl&&(!sourceControl||input.length!==1||input[0]!=='layers-samples/eqrt-video.html'))
   throw Error('Menu control requires the corrected video page alone');
 let proof,menuProof,failed;
 if(sourceControl){
-  if(!packed&&(projection||destroyControl||process.env.VARIANT||input.some(page=>!corrections.has(page)||page===menu)))
+  if(!packed&&!prism&&(projection||destroyControl||process.env.VARIANT||input.some(page=>!corrections.has(page)||page===menu)))
     throw Error('Corrected source controls must run separately');
   out('CONTROL ONLY: corrected source excluded from the native matrix');
 }
@@ -210,7 +214,9 @@ async function connect(){
     reader?.event(m.method,m.params);
     if(sourceControl&&m.method==='Fetch.requestPaused'){
       const asset=m.params.request.url.slice(root.href.length);
-      intercept(call,m.params,asset,root.href,catalog).then(result=>{
+      const change=prism?prism.replace(call,m.params,root.href,prismOptions):
+        intercept(call,m.params,asset,root.href,catalog);
+      change.then(result=>{
         if(packed&&asset!==pg)proofByScript[asset]=result;
         else if(asset===menu)menuProof=result;
         else proof=result;
@@ -293,7 +299,7 @@ async function run(config){
   await checkSite();
   await ensureVisible();
   const url=new URL(page+(fork?'?packed=1':''),root).href;
-  if((original||page==='webgpu/input-selection-benchmark.html'||(fork&&page==='tests/sponza.html')) &&
+  if((original||prism||page==='webgpu/input-selection-benchmark.html'||(fork&&page==='tests/sponza.html')) &&
      (await evaluate('location.href')).split('#')[0]===url){
     // Same-URL reloads on the Android host can retain disabled benchmark
     // controls. Leave the document first. Do not force-enable any input.
@@ -382,6 +388,7 @@ async function run(config){
     await wait(300);
     await checkSite(url);
     sample=await evaluate(serialized(snapshot,config));
+    if(prism)sample.prism=await evaluate('self.__prism');
     if(original)sample.original=await evaluate('self.__xrOriginal');
     if(config.bench){
       if(sample.frameRate>0)frameRate=sample.frameRate;
@@ -397,6 +404,11 @@ async function run(config){
     // Texture decoding may delay immersive entry beyond the normal
     // six-second observation. Start the frame budget only after entry.
     if(packed&&page==='tests/sponza.html'&&elapsed<40000&&request?.status==='requested')continue;
+    if(prism){
+      if(!state.ready||sample.prism?.done||sample.prism?.error||sample.errors?.length||
+         ['ended','rejected'].includes(request?.status)||elapsed>44000)break;
+      continue;
+    }
     if((packed||nativeReadback)&&!config.bench&&request?.status==='started'){
       startedAt??=elapsed;
       if(elapsed-startedAt<15000&&sample.packed?.frames<30)continue;
@@ -441,6 +453,12 @@ async function run(config){
       sample.checks.minute=!!sample.minute?.complete&&w.frames===first?.frames&&w.ms===first?.ms;
       sample.checks.ok=sample.checks.ok&&sample.checks.minute;
     }
+    out('control-only',page,JSON.stringify(sample));
+    if(!sample.checks.ok)process.exitCode=1;
+  }else if(prism){
+    sample.variant='prism-webgpu-'+(prismOptions.check?'readback':'timing');
+    sample.correction=proof;
+    sample.checks=prism.assess(sample,prismOptions);
     out('control-only',page,JSON.stringify(sample));
     if(!sample.checks.ok)process.exitCode=1;
   }else if(sourceControl){
