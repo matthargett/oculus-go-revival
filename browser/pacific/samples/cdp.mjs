@@ -57,11 +57,28 @@ if(sourceControl){
 const codecProbeEnabled=process.env.PACIFIC_CODEC_PROBE==='1';
 if(codecProbeEnabled&&plan.some(c=>c.variant!=='everest-vp9'))
   throw Error('Codec probe requires the explicit Everest transcode control');
-const videoStats=process.env.PACIFIC_VIDEO_STATS==='1'||plan.some(c=>c.variant==='everest-vp9');
+const original=process.env.PACIFIC_ORIGINAL==='1';
+const compact=process.env.PACIFIC_COMPACT==='1';
+const focus=original&&compact&&process.env.PACIFIC_NO_FOCUS!=='1';
+if(original){
+  if(plan.length!==1||plan[0].variant!=='default'||packed||projection||sourceControl)
+    throw Error('Choose a single original video page');
+  const movie=process.env.PACIFIC_MOVIE||'default';
+  if(!['default','mono','sloths'].includes(movie)||
+     (movie!=='default'&&plan[0].page!=='webgpu/media-layer-sample.html'))
+    throw Error('Choose a supported video layout');
+  const settings={movie,compact,focus,nativePCM:process.env.PACIFIC_NATIVE_PCM==='1'};
+  const bridge=fs.readFileSync(new URL('./original-frames.js',import.meta.url),'utf8');
+  observer+='\n('+bridge+'\n)('+JSON.stringify(settings)+');';
+}
+const videoStats=original||process.env.PACIFIC_VIDEO_STATS==='1'||plan.some(c=>c.variant==='everest-vp9');
 if(videoStats){
   if(plan.some(c=>!c.media&&c.page!=='layers-samples/eqrt-video.html'))
     throw Error('Use video evidence only for video pages');
-  for(const config of plan)config.videoStats=true;
+  for(const config of plan){
+    config.videoStats=true;
+    if(original)config.original=true;
+  }
   observer+='\n'+fs.readFileSync(new URL('./video-observer.js',import.meta.url),'utf8');
 }
 if(projection&&destroyControl)throw Error('Choose one compatibility control');
@@ -259,7 +276,7 @@ async function run(config){
   await checkSite();
   await ensureVisible();
   const url=new URL(page+(fork?'?packed=1':''),root).href;
-  if((page==='webgpu/input-selection-benchmark.html'||(fork&&page==='tests/sponza.html')) &&
+  if((original||page==='webgpu/input-selection-benchmark.html'||(fork&&page==='tests/sponza.html')) &&
      (await evaluate('location.href')).split('#')[0]===url){
     // Same-URL reloads on the Android host can retain disabled benchmark
     // controls. Leave the document first. Do not force-enable any input.
@@ -348,6 +365,7 @@ async function run(config){
     await wait(300);
     await checkSite(url);
     sample=await evaluate(serialized(snapshot,config));
+    if(original)sample.original=await evaluate('self.__xrOriginal');
     if(config.bench){
       if(sample.frameRate>0)frameRate=sample.frameRate;
       sample.frameRate=frameRate||null;
@@ -404,6 +422,14 @@ async function run(config){
       sample.menuCorrection=menuProof;
     }
     out('control-only',page,JSON.stringify(sample));
+  }else if(original){
+    await evaluate('self.__xrOriginalStop?.()');
+    sample.variant='original-frames';
+    out('control-only',page,JSON.stringify(sample));
+    if(!sample.original?.samples||sample.original?.frames<2||sample.original?.error||
+       (config.media?!(sample.video?.layer?.active&&sample.video.layer.presented>0):
+        !(sample.video?.uploads>1&&sample.video?.callbacks>1))||
+       !sample.sessions?.some(s=>s.mode==='immersive-vr'&&s.completed>0))process.exitCode=1;
   }else if(variant==='everest-vp9'){
     const {assessMedia}=await import('./codec-probe.mjs');
     sample.checks=assessMedia(sample);
@@ -422,6 +448,10 @@ async function run(config){
 }
 try{
   await connect();
+  if(focus){
+    await call('Emulation.setFocusEmulationEnabled',{enabled:true});
+    out('control-only','focus emulation enabled for this media document');
+  }
   if(codecProbeEnabled){
     const {codecProbe}=await import('./codec-probe.mjs');
     await call('Media.enable').catch(e=>out('Media.enable',e.message));
@@ -454,6 +484,10 @@ finally{
   if(granted){
     try{await call('Browser.resetPermissions',{},2000);out('permissions reset');}
     catch(e){out('permission cleanup failed',e.message);process.exitCode=1;}
+  }
+  if(focus&&ws?.readyState===1){
+    try{await call('Emulation.setFocusEmulationEnabled',{enabled:false},2000);}
+    catch(e){out('focus cleanup failed',e.message);process.exitCode=1;}
   }
   ws?.close();
   try{adb('forward','--remove','tcp:'+port);}
