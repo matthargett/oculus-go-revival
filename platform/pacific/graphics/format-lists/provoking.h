@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // No extension commands. Interpose queries, creation and both Vulkan dispatch paths.
+#ifdef PACIFIC_BRESENHAM_TEST
+constexpr auto lineExt=VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME;
+// The dispatch slot is required. No valid pipeline on this profile can
+// consume dynamic stipple state. All three stipple features stay false.
+static void VKAPI_CALL stipple(VkCommandBuffer,uint32_t,uint16_t) {}
+#endif
 constexpr auto provoking=VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME;
 static std::atomic<uintptr_t> pinnedBase;
 static std::atomic<PFN_vkGetDeviceProcAddr> gdpa;
@@ -38,6 +44,15 @@ template<typename T> static const T *findIn(const void *next,VkStructureType typ
 }
 template<int KHR> static void VKAPI_CALL getFeatures(VkPhysicalDevice gpu,VkPhysicalDeviceFeatures2 *f) {
     features2[KHR].load()(gpu,f);
+#ifdef PACIFIC_BRESENHAM_TEST
+    auto *line=findOut<VkPhysicalDeviceLineRasterizationFeaturesEXT>(
+        f->pNext,VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT);
+    if(line) {
+        line->bresenhamLines=ready(gpu);
+        line->rectangularLines=line->smoothLines=VK_FALSE;
+        line->stippledRectangularLines=line->stippledBresenhamLines=line->stippledSmoothLines=VK_FALSE;
+    }
+#endif
     auto *p=findOut<VkPhysicalDeviceProvokingVertexFeaturesEXT>(
         f->pNext,VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT);
     if(p) {
@@ -47,6 +62,11 @@ template<int KHR> static void VKAPI_CALL getFeatures(VkPhysicalDevice gpu,VkPhys
 }
 template<int KHR> static void VKAPI_CALL getProperties(VkPhysicalDevice gpu,VkPhysicalDeviceProperties2 *f) {
     properties2[KHR].load()(gpu,f);
+#ifdef PACIFIC_BRESENHAM_TEST
+    auto *line=findOut<VkPhysicalDeviceLineRasterizationPropertiesEXT>(
+        f->pNext,VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_PROPERTIES_EXT);
+    if(line)line->lineSubPixelPrecisionBits=f->properties.limits.subPixelPrecisionBits;
+#endif
     auto *p=findOut<VkPhysicalDeviceProvokingVertexPropertiesEXT>(
         f->pNext,VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_PROPERTIES_EXT);
     if(p) {
@@ -68,7 +88,15 @@ static VkResult VKAPI_CALL graphics(VkDevice device,VkPipelineCache cache,uint32
         if(!out[i] || !rs) continue;
         auto *pv=findIn<VkPipelineRasterizationProvokingVertexStateCreateInfoEXT>(
             rs->pNext,VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_PROVOKING_VERTEX_STATE_CREATE_INFO_EXT);
-        if(!pv || pv->provokingVertexMode!=VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT) continue;
+        bool last=pv && pv->provokingVertexMode==VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT;
+#ifdef PACIFIC_BRESENHAM_TEST
+        auto *line=findIn<VkPipelineRasterizationLineStateCreateInfoEXT>(
+            rs->pNext,VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_LINE_STATE_CREATE_INFO_EXT);
+        bool bres=line && line->lineRasterizationMode==VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT;
+        if(!last && !bres) continue;
+#else
+        if(!last) continue;
+#endif
         uintptr_t base=pinnedBase.load();
         auto owner=pacific_pc::load<uintptr_t>(reinterpret_cast<uintptr_t>(device),8);
         pacific_pc::Plan plan;
@@ -80,6 +108,32 @@ static VkResult VKAPI_CALL graphics(VkDevice device,VkPipelineCache cache,uint32
             if(result==VK_SUCCESS) result=VK_ERROR_UNKNOWN;
             continue;
         }
+#ifdef PACIFIC_BRESENHAM_TEST
+        if(bres) {
+            pacific_pc::LinePlan state;
+            auto *ia=infos[i].pInputAssemblyState;
+            auto *ms=infos[i].pMultisampleState;
+            bool lineTopology=ia && (ia->topology==VK_PRIMITIVE_TOPOLOGY_LINE_LIST ||
+                                     ia->topology==VK_PRIMITIVE_TOPOLOGY_LINE_STRIP);
+            unsigned samples=lineTopology && ms?unsigned(ms->rasterizationSamples):1u;
+            auto failure=pacific_pc::inspectLine(reinterpret_cast<uintptr_t>(out[i]),plan,state,samples);
+            if(failure) {
+                __android_log_print(ANDROID_LOG_ERROR,"PacificLine","refused stage=%u",failure);
+                destroyFn(device,out[i],alloc);
+                out[i]=VK_NULL_HANDLE;
+                if(result==VK_SUCCESS) result=VK_ERROR_UNKNOWN;
+                continue;
+            }
+            state.commit();
+            static std::atomic<unsigned> seen;
+            static std::atomic<unsigned> counts;
+            auto prior=counts.fetch_or(samples);
+            if(seen.fetch_add(1)<10 || !(prior&samples))
+                __android_log_print(ANDROID_LOG_INFO,"PacificLine","streams=%u su=%x to %x last=%d samples=%u",
+                    state.count,state.word,state.word&~pacific_pc::rectangularBit,int(last),samples);
+        }
+        if(!last) continue;
+#endif
         plan.commit();
         static std::atomic<unsigned> logged;
         if(logged.fetch_add(1)<8)
@@ -90,6 +144,10 @@ static VkResult VKAPI_CALL graphics(VkDevice device,VkPipelineCache cache,uint32
     return result;
 }
 static PFN_vkVoidFunction VKAPI_CALL deviceProc(VkDevice device,const char *name) {
+#ifdef PACIFIC_BRESENHAM_TEST
+    if(!strcmp(name,"vkCmdSetLineStippleEXT"))
+        return reinterpret_cast<PFN_vkVoidFunction>(stipple);
+#endif
     auto fn=gdpa.load()(device,name);
     // AOSP builds DeviceDriverTable by querying GDPA for GDPA itself.
     // Preserve this adapter through that extra lookup as well.

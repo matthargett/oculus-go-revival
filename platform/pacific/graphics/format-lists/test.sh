@@ -17,3 +17,6 @@ HEADER
 "${CXX:-c++}" -std=c++17 -O2 -Wall -Werror -DPACIFIC_PROVOKING_VERTEX \
     -I"$d" test-provoking.cpp -o "$d/provoking"
 "$d/provoking"
+"${CXX:-c++}" -std=c++17 -O2 -Wall -Werror -DPACIFIC_PROVOKING_VERTEX -DPACIFIC_BRESENHAM_TEST \
+    -I"$d" test-line.cpp -o "$d/line"
+"$d/line"
