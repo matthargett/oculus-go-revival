@@ -14,7 +14,7 @@ cp -R build/deps "$temp/assets/"
 if [[ "${PACIFIC_VP9:-0}" == 1 ]]; then
   cp build/media/{small-avc.mp4,small-vp9.mp4,everest-vp9.webm} "$temp/assets/deps/"
 fi
-javac --release 8 -cp "$jar" -d "$temp/classes" Main.java SampleServer.java
+javac --release 8 -cp "$jar" -d "$temp/classes" Main.java SampleServer.java NativeAudio.java
 "$tools/d8" --min-api 29 --lib "$jar" --output "$temp" "$temp"/classes/org/gorevival/websamples/*.class
 "$tools/aapt2" link -0 mp4 -0 webm -o "$temp/base.apk" -I "$jar" --manifest AndroidManifest.xml -A "$temp/assets"
 zip -q -j "$temp/base.apk" "$temp/classes.dex"

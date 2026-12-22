@@ -126,7 +126,36 @@ struct Sender {
         return -1;
     }
 };
+
+bool sendAudio(Sender &tx, Track &audio){
+    auto *f=audio.frame;
+    if(f->format!=AV_SAMPLE_FMT_FLTP||f->nb_samples<1||f->nb_samples>2048||
+        f->sample_rate!=48000||f->ch_layout.nb_channels!=2){tx.fail("unexpected AAC format");return false;}
+    int16_t pcm[4096];
+    for(int i=0;i<f->nb_samples;++i)for(int c=0;c<2;++c){
+        float value=reinterpret_cast<float*>(f->data[c])[i];
+        pcm[2*i+c]=static_cast<int16_t>(lrintf(std::clamp(value,-1.0f,1.0f)*32767.0f));
+    }
+    return tx.send(1,audio.pts,pcm,f->nb_samples*4);
+}
 } // namespace
+
+// A separate AAC cursor lets the device clock keep running during video stalls.
+extern "C" JNIEXPORT jint JNICALL Java_org_gorevival_websamples_NativeAudio_feed(
+        JNIEnv *env,jobject,jboolean sloths,jlong cutoffMs,jobject output){
+    Sender tx{env,output,env->NewByteArray(2048*4+16),
+              env->GetMethodID(env->GetObjectClass(output),"write","([BII)V")};
+    if(!tx.bytes||!tx.write)return -1;
+    Track audio;
+    if(!audio.open(sloths,false,1,false))return -1;
+    int packets=0;
+    while(audio.next(cutoffMs*1000)){
+        if(audio.pts==done)return packets;
+        if(!sendAudio(tx,audio))return -1;
+        ++packets;
+    }
+    return -1;
+}
 
 extern "C" JNIEXPORT jint JNICALL Java_org_gorevival_websamples_SampleServer_stream(
         JNIEnv *env,jobject,jobject output,jboolean sloths,jlong cutoffMs,jint threads,jboolean reference){
@@ -164,14 +193,7 @@ extern "C" JNIEXPORT jint JNICALL Java_org_gorevival_websamples_SampleServer_str
                 nextVideo=(video.pts*24/1000000+1)*1000000/24;
             }
         }else{
-            if(f->format!=AV_SAMPLE_FMT_FLTP||f->nb_samples<1||f->nb_samples>2048||
-                f->sample_rate!=48000||f->ch_layout.nb_channels!=2)return tx.fail("unexpected AAC format");
-            int16_t pcm[4096];
-            for(int i=0;i<f->nb_samples;++i)for(int c=0;c<2;++c){
-                float value=reinterpret_cast<float*>(f->data[c])[i];
-                pcm[2*i+c]=static_cast<int16_t>(lrintf(std::clamp(value,-1.0f,1.0f)*32767.0f));
-            }
-            if(!tx.send(1,audio.pts,pcm,f->nb_samples*4))return -1;
+            if(!sendAudio(tx,audio))return -1;
             ++audios;
         }
         if(now()>=notice){
