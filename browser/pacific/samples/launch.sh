@@ -24,6 +24,7 @@ test -r "$apks/samples.zip"
 features=OpenXR,WebXRWebGPUBinding
 blink=
 angle=
+unsafe=
 everest=false
 substitute=false
 for arg in "$@"; do
@@ -33,6 +34,8 @@ for arg in "$@"; do
     --media-binding) blink="${blink:+$blink,}WebXRMediaBinding" ;;
     --frame-rate) blink="${blink:+$blink,}WebXRFrameRate" ;;
     --angle-xr) angle=--use-cmd-decoder=passthrough ;;
+    # Temporary lab diagnostic only. This also changes adapter filtering.
+    --unsafe-webgpu-probe) unsafe=--enable-unsafe-webgpu ;;
     --layers) features=OpenXR,WebXRWebGPUBinding,WebXRLayers ;;
     *) echo "Unknown launch option" >&2; exit 2 ;;
   esac
@@ -42,6 +45,14 @@ done
 # processes choose Vulkan and avoid a process-wide implementation override.
 if test -n "$angle"; then
   features=OpenXR,WebXRWebGPUBinding,WebXRLayers,DefaultANGLEVulkan,SkipVulkanBlocklist
+fi
+
+if test -n "$unsafe"; then
+  case ",$features," in
+    *,WebXRLayers,*) ;;
+    *) echo "--unsafe-webgpu-probe requires --layers or --angle-xr" >&2; exit 2 ;;
+  esac
+  echo "WebGPU unsafe test mode. Use only offline with trusted loopback pages." >&2
 fi
 
 cmd package path "$browser"
@@ -73,7 +84,7 @@ if test "$previous" != 1; then
   cmd settings put global adb_enabled 1
   test "$(cmd settings get global adb_enabled)" = 1
 fi
-echo "_ --disable-fre --no-first-run ${angle:+$angle }--disable-background-networking --remote-debugging-port=0 --force-webxr-runtime=openxr --enable-features=$features --enable-webgpu-developer-features ${blink:+--enable-blink-features=$blink}" >>"$file"
+echo "_ --disable-fre --no-first-run ${angle:+$angle }--disable-background-networking --remote-debugging-port=0 --force-webxr-runtime=openxr --enable-features=$features --enable-webgpu-developer-features ${unsafe:+$unsafe }${blink:+--enable-blink-features=$blink}" >>"$file"
 $t chmod 0644 "$file"
 cmd activity start --user 0 -n "$pkg/.Main" --ez everest "$everest" --ez substitute "$substitute"
 # If a failed session leaves XrHostActivity in front, return to Chrome.

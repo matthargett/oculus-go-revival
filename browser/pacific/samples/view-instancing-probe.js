@@ -1,10 +1,22 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Diagnostic only. Keep feature, shader, pass and pixel successes distinct.
 (async () => {
-  const result = {passes:{},shader:{}};
-  if(!navigator.gpu)return {gpuError:'No WebGPU'};
-  const adapter=await navigator.gpu.requestAdapter({xrCompatible:true});
-  if(!adapter)return {gpuError:'No XR adapter'};
+  const binding=globalThis.XRGPUBinding?.prototype;
+  const result = {passes:{},shader:{},xr:{
+    secure:globalThis.isSecureContext===true,api:!!navigator.xr,binding:!!binding,
+    projection:typeof binding?.createProjectionLayer==='function',
+    subImage:typeof binding?.getViewSubImage==='function',optionReads:0}};
+  const message=e=>String(e).slice(0,240);
+  if(!navigator.gpu)return {...result,gpuError:'No WebGPU'};
+  let adapter;
+  try {
+    adapter=await navigator.gpu.requestAdapter({get xrCompatible(){++result.xr.optionReads;return true;}});
+  } catch(e){return {...result,gpuError:message(e)};}
+  if(!adapter)return {...result,gpuError:'No adapter'};
+  const info=adapter.info||{};
+  result.adapter=Object.fromEntries(['vendor','architecture','description','device','backend','type',
+    'driver','vkDriverVersion','isFallbackAdapter'].map(k=>[k,info[k]??null]));
+  result.adapter.experimentalIDL='subgroupMatrixConfigs' in info;
   result.features=[...adapter.features].sort();
   result.language=[...navigator.gpu.wgslLanguageFeatures||[]].sort();
   result.maxViewInstanceCount=adapter.limits.maxViewInstanceCount??null;
@@ -15,7 +27,12 @@
     .find(name=>adapter.features.has(name));
   const requiredFeatures=[chosen,array].filter(Boolean);
   const requiredLimits=chosen&&result.maxViewInstanceCount>=2?{maxViewInstanceCount:2}:{};
-  const d=await adapter.requestDevice({requiredFeatures,requiredLimits});
+  result.requested={requiredFeatures,requiredLimits};
+  let d;
+  try {d=await adapter.requestDevice(result.requested);}
+  catch(e){return {...result,deviceError:message(e)};}
+  result.device={features:[...d.features||[]].sort(),
+    maxViewInstanceCount:d.limits?.maxViewInstanceCount??null};
   const format='rgba8unorm';
   async function scoped(body) {
     d.pushErrorScope('validation');
@@ -46,7 +63,7 @@ struct Out { @builtin(position) p:vec4f, @location(0) c:vec4f }
     }
 
     async function draw(views,samples) {
-      let reads=0,buffer,target,color;
+      let reads=0,pipelineReads=0,buffer,target,color;
       const module=modules[views===2&&chosen?chosen:'ordinary'];
       try {
         const state=await scoped(()=>{
@@ -60,7 +77,7 @@ struct Out { @builtin(position) p:vec4f, @location(0) c:vec4f }
             colorAttachments:[{view:view(color||target),loadOp:'clear',clearValue:[0,0,0,1],
               storeOp:color?'discard':'store',resolveTarget:color?view(target):undefined}]
           });
-          pass.setPipeline(d.createRenderPipeline({layout:'auto',viewCount:views,vertex:{module,entryPoint:'v'},
+          pass.setPipeline(d.createRenderPipeline({layout:'auto',get viewCount(){++pipelineReads;return views;},vertex:{module,entryPoint:'v'},
             fragment:{module,entryPoint:'f',targets:[{format}]},multisample:{count:samples}}));
           pass.draw(3);
           pass.end();
@@ -70,15 +87,19 @@ struct Out { @builtin(position) p:vec4f, @location(0) c:vec4f }
           return {};
         });
         state.viewCountReads=reads;
+        state.pipelineReads=pipelineReads;
         if(!state.error&&!state.exception){
           await buffer.mapAsync(GPUMapMode.READ);
           const pixels=new Uint8Array(buffer.getMappedRange());
           state.eyes=Array.from({length:views},(_,eye)=>[...pixels.slice(eye*1024+520,eye*1024+524)]);
           const want=views===1?'255,0,0,255':'255,0,0,255,0,255,0,255';
-          state.passed=(views===1||!!(chosen&&reads&&modules[chosen]))&&state.eyes.join()===want;
+          const granted=f=>!!f&&result.device.features.includes(f);
+          state.passed=(views===1||!!(granted(chosen)&&reads&&pipelineReads&&modules[chosen]&&
+            result.device.maxViewInstanceCount>=views&&(samples===1||granted(array))))&&state.eyes.join()===want;
         }
         return state;
-      } finally {buffer?.destroy();target?.destroy();color?.destroy();}
+      } catch(e){return {exception:message(e),viewCountReads:reads,pipelineReads};}
+      finally {buffer?.destroy();target?.destroy();color?.destroy();}
     }
     if(modules.ordinary)for(const views of [1,2])for(const samples of [1,4]){
       result.passes[views+'view'+samples+'x']=await draw(views,samples);
