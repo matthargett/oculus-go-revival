@@ -9,6 +9,7 @@ import re
 from statistics import mean
 
 from fence_report import BATCH, CLOCK, report
+from flow import RETIRE
 
 CALL = 'WebGPUDecoderImpl::HandleDawnCommands'
 
@@ -20,8 +21,8 @@ def summarize(us):
                 p95=round(ordered[int((len(us)-1)*0.95)]/1000, 3))
 
 
-def kgsl(lines, window, tid):
-    """Merge overlapping occupancy on every ring. Ignore dependency-only work."""
+def batches(lines, window, tid):
+    """Validate every batch, skipping dependency-only work."""
     start, end = window
     records = defaultdict(dict)
     for line in lines:
@@ -36,12 +37,16 @@ def kgsl(lines, window, tid):
             raise ValueError('Repeated KGSL context and sequence')
         row[stage] = round(float(m[2])*1e6)
         if stage == 'queued':
+            row['owner'] = m[1]
+            row['ctx'] = int(m[4])
             row['mine'] = bool(re.search(rf'\bCrGpuMain-{tid}\s', line))
         if stage == 'retired':
             stamp = CLOCK.search(line)
             if stamp and int(stamp[2]) > int(stamp[1]):
                 row['ticks'] = int(stamp[2])-int(stamp[1])
-    active, work = [], []
+            detail = RETIRE.search(line)
+            if detail:
+                row['priority'], row['start'], row['stop'], row['ring'] = map(int, detail.groups())
     for row in records.values():
         if row.get('retired', end) < start or row.get('submitted', row.get('queued', start)) >= end:
             continue
@@ -50,7 +55,14 @@ def kgsl(lines, window, tid):
         a, b = row['submitted'], row['retired']
         if b < a or row.get('queued', a) > a:
             raise ValueError('Unordered KGSL batch')
-        active.append((a, b))
+        yield row
+
+
+def kgsl(lines, window, tid):
+    active, work = [], []
+    start, end = window
+    for row in batches(lines, window, tid):
+        active.append((row['submitted'], row['retired']))
         if row.get('mine') and start <= row['queued'] < end:
             work.append(row)
     merged = []
@@ -62,19 +74,16 @@ def kgsl(lines, window, tid):
     return merged, sorted(work, key=lambda x: x['queued'])
 
 
-def analyze(events, lines, window):
+def gpu_thread(events):
     tids = {e['tid'] for e in events
             if e['name'] == 'thread_name' and e['args']['name'] == 'CrGpuMain'}
     if len(tids) != 1:
         raise ValueError('Need one CrGpuMain thread')
-    tid = tids.pop()
-    active, work = kgsl(lines, window, tid)
+    return tids.pop()
 
-    def uncovered(a, b):
-        return b-a-sum(max(0, min(y, b)-max(x, a)) for x, y in active)
 
-    groups = defaultdict(lambda: defaultdict(list))
-    last, joined = window[0], 0
+def wire_calls(events, work, window, tid):
+    last = window[0]
     calls = [e for e in events if e['name'] == CALL and e['tid'] == tid and 'dur' in e and
              window[0] <= e['ts'] <= e['ts']+e['dur'] <= window[1]]
     for e in sorted(calls, key=lambda x: x['ts']):
@@ -83,6 +92,21 @@ def analyze(events, lines, window):
             raise ValueError('Overlapping Dawn calls')
         last = end
         jobs = [r for r in work if begin <= r['queued'] < end]
+        yield e, jobs
+
+
+def analyze(events, lines, window):
+    tid = gpu_thread(events)
+    active, work = kgsl(lines, window, tid)
+
+    def uncovered(a, b):
+        return b-a-sum(max(0, min(y, b)-max(x, a)) for x, y in active)
+
+    groups = defaultdict(lambda: defaultdict(list))
+    joined = 0
+    calls = list(wire_calls(events, work, window, tid))
+    for e, jobs in calls:
+        begin, end = e['ts'], e['ts']+e['dur']
         joined += len(jobs)
         group = groups[e['args']['bytes'], len(jobs)]
         group['wall'].append(end-begin)
