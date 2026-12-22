@@ -19,7 +19,10 @@ const plan=input.map(page=>spec(page,process.env.VARIANT||'default'));
 const projection=process.env.COMPAT==='projection';
 if(process.env.COMPAT&&!projection)throw Error('Unknown compatibility experiment');
 const probeMV=process.env.PACIFIC_MULTIVIEW_PROBE==='1';
-const packed=process.env.PACIFIC_PACKED;
+const fork=process.env.PACIFIC_FORK==='1';
+const packed=process.env.PACIFIC_PACKED||(fork?'scene':undefined);
+if(fork&&!['scene','benchmark'].includes(packed))throw Error('Unsupported fork mode');
+let reader;
 const corrected=process.env.PACIFIC_SOURCE_CONTROL==='1';
 if((packed||probeMV)&&(input.length!==1||corrected||process.env.VARIANT||projection||
     destroyControl||process.env.PACIFIC_MENU_CONTROL||process.env.PACIFIC_VIDEO_STATS))
@@ -32,7 +35,7 @@ if(packed){
   ({catalog,assets}=setup(plan[0],packed,spec('vr-barebones.html').selector));
   observer+='\n'+fs.readFileSync(new URL('./packed-observer.js',import.meta.url),'utf8');
 }
-const sourceControl=corrected||!!packed;
+const sourceControl=corrected||(!fork&&!!packed);
 const menuControl=process.env.PACIFIC_MENU_CONTROL==='1';
 if(menuControl&&(!sourceControl||input.length!==1||input[0]!=='layers-samples/eqrt-video.html'))
   throw Error('Menu control requires the corrected video page alone');
@@ -90,8 +93,8 @@ async function evaluate(expression,userGesture=false){
 async function checkSite(href){
   const url=await evaluate('location.href');
   const u=new URL(url);
-  if(sampleRoot({url,type:'page'},allowed)?.href!==root.href ||
-     (href&&u.origin+u.pathname!==href))throw Error('Unexpected sample URL');
+  if(sampleRoot({url,type:'page'},allowed,fork)?.href!==root.href ||
+     (href&&u.origin+u.pathname+u.search!==href))throw Error('Unexpected sample URL');
 }
 async function connect(){
   let tab,lastError;
@@ -102,17 +105,17 @@ async function connect(){
       list=await (await fetch('http://127.0.0.1:'+port+'/json/list',
         {signal:AbortSignal.timeout(1400),redirect:'error'})).json();
     }catch(e){lastError=e.message;}
-    const candidates=Array.isArray(list)?list.filter(x=>sampleRoot(x,allowed)):[];
+    const candidates=Array.isArray(list)?list.filter(x=>sampleRoot(x,allowed,fork)):[];
     // A browser restart can restore a second tab for a stale fixture.
     // A supplied root only narrows the set of already validated tabs.
     const hint=process.env.CURRENT_SAMPLE_ROOT;
-    const matches=hint?candidates.filter(tab=>sampleRoot(tab,allowed).href===hint):candidates;
+    const matches=hint?candidates.filter(tab=>sampleRoot(tab,allowed,fork).href===hint):candidates;
     if(matches.length>1)throw Error('More than one matching sample tab');
     tab=matches[0];
     if(!tab)await wait(500);
   }
   if(!tab)throw Error('No sample tab in DevTools '+(lastError||''));
-  root=sampleRoot(tab,allowed);
+  root=sampleRoot(tab,allowed,fork);
   const w=new URL(tab.webSocketDebuggerUrl);
   if(w.protocol!=='ws:'||!['localhost','127.0.0.1'].includes(w.hostname)||
      !w.pathname.startsWith('/devtools/page/'))throw Error('Invalid endpoint');
@@ -120,6 +123,7 @@ async function connect(){
   ws.onmessage=({data})=>{
     const m=JSON.parse(data);
     if(pending.has(m.id)){pending.get(m.id)(m);return;}
+    reader?.event(m.method,m.params);
     if(sourceControl&&m.method==='Fetch.requestPaused'){
       const asset=m.params.request.url.slice(root.href.length);
       intercept(call,m.params,asset,root.href,catalog).then(result=>{
@@ -150,6 +154,12 @@ async function connect(){
   });
   await call('Page.enable');await call('Runtime.enable');
   await checkSite();
+  if(fork){
+    const {observeFork}=await import('./fork.mjs');
+    reader=observeFork(root.href,assets,call);
+    await call('Network.enable',{maxTotalBufferSize:6*1024*1024,maxResourceBufferSize:512*1024});
+    await call('Network.setCacheDisabled',{cacheDisabled:true});
+  }
   if(sourceControl){
     await call('Network.enable');
     await call('Network.setCacheDisabled',{cacheDisabled:true});
@@ -197,8 +207,8 @@ async function run(config){
   out('start',page);
   await checkSite();
   await ensureVisible();
-  const url=new URL(page,root).href;
-  if(page==='webgpu/input-selection-benchmark.html' &&
+  const url=new URL(page+(fork?'?packed=1':''),root).href;
+  if((page==='webgpu/input-selection-benchmark.html'||(fork&&page==='tests/sponza.html')) &&
      (await evaluate('location.href')).split('#')[0]===url){
     // Same-URL reloads on the Android host can retain disabled benchmark
     // controls. Leave the document first. Do not force-enable any input.
@@ -207,7 +217,7 @@ async function run(config){
     if(nav.errorText)throw Error(nav.errorText);
     await wait(700);
     await checkSite(reset);
-    out('left previous benchmark document');
+    out('left previous sample document');
   }
   // A fresh document lets the observer see inline sessions and early JS errors.
   polyfill=false;
@@ -235,6 +245,11 @@ async function run(config){
   }
   await checkSite(url);
   if(failed)throw failed;
+  if(fork){
+    proof=await reader.proof(wait,budget);
+    for(const key of assets.slice(1))proofByScript[key]=proof.files[key];
+    out('verified-fork',page,JSON.stringify(proof));
+  }
   if(menuControl&&!menuProof)throw Error('Missing menu module correction proof');
   if(!configured)throw Error('Could not set sample variant');
   if(!state || state.hidden)throw Error('Sample did not load in foreground');
@@ -264,7 +279,7 @@ async function run(config){
     }
   }
   const begin=performance.now();
-  let sample,frameRate;
+  let sample,frameRate,startedAt;
   for(;;){
     await wait(300);
     await checkSite(url);
@@ -280,7 +295,13 @@ async function run(config){
       await dom();activated='mouse-then-dom';continue;
     }
     if(failed)throw failed;
-    if(packed&&!config.bench&&request?.status==='started'&&elapsed<15000&&sample.packed?.frames<30)continue;
+    // Texture decoding may delay immersive entry beyond the normal
+    // six-second observation. Start the frame budget only after entry.
+    if(fork&&page==='tests/sponza.html'&&elapsed<40000&&request?.status==='requested')continue;
+    if(packed&&!config.bench&&request?.status==='started'){
+      startedAt??=elapsed;
+      if(elapsed-startedAt<15000&&sample.packed?.frames<30)continue;
+    }
     if(finished(config,sample,elapsed,activated!=='none'))break;
   }
   sample.variant=projection?'projection-compat-'+variant:sample.variant||variant;
@@ -302,8 +323,10 @@ async function run(config){
     if(!sample.control?.counts)throw Error('Destroy control not installed');
   }else if(packed){
     const {assess}=await import('./packed.mjs');
-    sample.variant=assets.length>1?'packed-instanced-'+packed:'diagnostic-'+packed;
-    sample.correction=proof;
+    sample.variant=fork?'archive-packed-'+packed:
+      assets.length>1?'packed-instanced-'+packed:'diagnostic-'+packed;
+    if(fork)sample.fork=proof;
+    else sample.correction=proof;
     sample.modules=Object.keys(proofByScript);
     sample.checks=assess(sample,assets.slice(1),packed);
     out('control-only',page,JSON.stringify(sample));
@@ -334,6 +357,10 @@ finally{
   if(controlID){
     try{await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:controlID},2000);}
     catch(e){out('control cleanup failed',e.message);process.exitCode=1;}
+  }
+  if(reader&&ws?.readyState===1){
+    try{await call('Network.setCacheDisabled',{cacheDisabled:false},2000);await call('Network.disable',{},2000);}
+    catch(e){out('Network cleanup failed',e.message);process.exitCode=1;}
   }
   if(sourceControl&&ws?.readyState===1){
     try{await call('Fetch.disable',{},2000);}

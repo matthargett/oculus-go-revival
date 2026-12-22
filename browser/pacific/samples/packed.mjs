@@ -49,10 +49,14 @@ export function assess(sample,modules,mode){
   const checks={
     stereo:xr?.completed>=15 && xr?.stereo>=15,
     clean:!!p&&!sample.cutoff&&!sample.polyfill&&!sample.errors?.length&&!p.errors.length,
-    verified:!!sample.correction&&modules.every(key=>sample.modules.includes(key)),
+    verified:!!(sample.correction||sample.fork)&&modules.every(key=>sample.modules.includes(key)),
   };
   if(mode==='scene'||mode==='benchmark'){
     checks.drawn=p?.frames>=15&&p.draws>=p.frames;
+    if(sample.fork&&p?.target){
+      checks.copies=p.verifiedCopies>=15;
+      if(mode==='benchmark')checks.active=p.firstDispatch===2&&p.firstWorkgroups===793;
+    }
     const rows=p?.reads||[];
     checks.readback=rows.length>=2&&rows.every(r=>!r.err&&r.eyeSize[0]===1280&&r.eyeSize[1]===1440);
     checks.detail=rows.some(r=>r.detail.every(count=>count>8));

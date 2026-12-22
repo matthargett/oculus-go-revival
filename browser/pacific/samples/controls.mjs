@@ -21,13 +21,13 @@ export function spec(page,variant='default') {
       '#xr-button, button.webvr-ui-button, #enter-vr, button[title="Enter VR"]'};
 }
 
-export function sampleRoot(tab,allowed) {
+export function sampleRoot(tab,allowed,fork=false) {
   try {
     if(tab.type!=='page')return null;
     const u = new URL(tab.url);
     const m = u.pathname.match(/^\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\/(.+)$/);
     if (!m || !allowed.has(m[2]) || u.origin!=='http://127.0.0.1:37919' ||
-        u.username || u.password || u.search) return null;
+        u.username || u.password || (u.search && !(fork&&u.search==='?packed=1'))) return null;
     return new URL('/'+m[1]+'/',u);
   } catch {return null;}
 }

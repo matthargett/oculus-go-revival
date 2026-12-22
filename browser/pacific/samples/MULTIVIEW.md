@@ -132,3 +132,63 @@ trials render 56.25% and 25% of the original pixels respectively.
 [wg]: https://github.com/immersive-web/webxr-samples/blob/6d548461574f733e2d0578deb32b6f0387735dab/js/render/core/renderer-gpu.js#L70-L81
 [dawn]: https://github.com/google/dawn/blob/08ce7086e35ffafb3058289d36752e6a2882fb54/src/dawn/dawn.json
 [copy]: https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_texture_array_swap_chain.cc#L53-L85
+
+## Run the integration ZIP without response edits
+
+The [sample fork][fork] offers `?packed=1` on all four pages. It keeps
+the ordinary behavior on URLs without this option. It also uses only
+the visible meshes for ripple animation. Use a checkout containing the
+[pinned commit](fork-lock.json). Build the standard fixture first to
+stage the inputs, tools and debug keystore. Then run the following from
+this directory.
+
+```sh
+python3 -B fork.py /path/to/webxr-samples
+python3 -B fork.py /path/to/webxr-samples --verify build/fork/samples.zip
+```
+
+This checks all 322 archive files against the corresponding Git blobs.
+The two Node test scripts are the only omitted additions. The original
+ZIP and APK stay unchanged. Stage **both** files from `build/fork` in
+place of the two standard guest inputs for a fresh RAM boot. The lab
+server checks the entire ZIP before serving. Do not publish the asset
+bundle.
+
+```sh
+export PACIFIC_FORK=1
+for page in tests/sponza.html layers-samples/proj-multiview.html \
+            layers-samples/input-selection-spacewarp.html \
+            webgpu/input-selection-benchmark.html
+do
+  PACIFIC_PACKED=scene node cdp.mjs "$page"
+done
+PACIFIC_PACKED=benchmark node cdp.mjs webgpu/input-selection-benchmark.html
+unset PACIFIC_FORK
+```
+
+Fork mode reads the served document and imported renderer modules
+through CDP Network. It verifies their digests before clicking, accounting
+for the two fixture-local controller URLs. It leaves the responses
+untouched. The temporary observer checks draw counts, left/right copies
+and sampled texture rows. WebGPU can sample the XR slices with a compute
+pass when direct readback is unavailable. The first benchmark workload
+should dispatch two meshes and 793 compute workgroups. Interactive mode
+starts with all nine meshes.
+
+For direct archive checks try Sponza first on a fresh fixture. Run 247
+loaded 69 images and two model resources. The immersive request remained
+pending at the time limit. Android then reported the sample server killed
+by signal 9. A second load could no longer verify the response. A retry
+requires a live fixture. The runner allows up to 40 seconds for a pending
+Sponza request, still bounded by the RAM session deadline.
+
+The ZIP keeps the original root directory name expected by the APK.
+The verification above checks file contents independently of that name
+and ZIP metadata. Run 247 used ZIP SHA-256
+`0f6a204746650ea00e3ebd1969103d44b14494d8954179bc35e07c115ab5b4e9`.
+All 322 file bodies matched the pinned fork. The seven page and module
+bodies served for these tests matched after accounting for the two local
+controller URLs. The CDP observer wraps the browser calls and samples
+the output. No sample response body is replaced in fork mode.
+
+[fork]: https://github.com/matthargett/webxr-samples/tree/5d67343edd1058dc111d3effae58f1e9543933d8

@@ -11,6 +11,17 @@
     if(typeof native==='function')proto[name]=function(...args){return fn(this,native,args);};
   };
   let gl, device, color, dispatches=0, groups=0;
+  let copyMask=0;
+  p.verifiedCopies=0;
+  observe(self.GPUCommandEncoder?.prototype,'copyTextureToTexture',(ctx,native,args)=>{
+    const [source,dest,size]=args;
+    if(color&&dest.texture===color && source.texture.width===2*color.width &&
+       size[0]===color.width && size[1]===color.height &&
+       source.origin[0]===color.width*dest.origin[2] && dest.origin[2]<2){
+      copyMask|=1<<dest.origin[2];
+    }
+    return native.apply(ctx,args);
+  });
   observe(self.GPUComputePassEncoder?.prototype,'dispatchWorkgroups',(ctx,native,args)=>{
     ++dispatches;
     groups+=args[0] * (args[1]??1) * (args[2]??1);
@@ -39,9 +50,37 @@
     const buf=device.createBuffer({size:w*8,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
     try {
       const encoder=device.createCommandEncoder();
-      for(let i=0;i<2;i++)encoder.copyTextureToBuffer(
-        {texture:color,origin:[0,row,i]}, {buffer:buf,offset:i*w*4}, [w,1,1]);
+      let staging;
+      p.usage=color.usage;
+      if(color.usage & GPUTextureUsage.COPY_SRC){
+        p.readSource='XR slice copy';
+        for(let i=0;i<2;i++)encoder.copyTextureToBuffer(
+          {texture:color,origin:[0,row,i]}, {buffer:buf,offset:i*w*4}, [w,1,1]);
+      }else if(color.usage & GPUTextureUsage.TEXTURE_BINDING){
+        // The optional fork does not request COPY_SRC. Sample its XR slices
+        // directly without changing the sample's requested texture usage.
+        p.readSource='XR slice textureLoad';
+        const shader=device.createShaderModule({code:`
+          @group(0) @binding(0) var eyes: texture_2d_array<f32>;
+          @group(0) @binding(1) var<storage,read_write> pixels: array<u32>;
+          @compute @workgroup_size(64)
+          fn readRow(@builtin(global_invocation_id) id:vec3u){
+            let width=textureDimensions(eyes).x;
+            if(id.x>=width){return;}
+            let rgb=textureLoad(eyes,vec2i(i32(id.x),${row}),i32(id.y),0);
+            pixels[id.x+id.y*width]=pack4x8unorm(rgb);
+          }`});
+        const pipe=device.createComputePipeline({layout:'auto',compute:{module:shader,entryPoint:'readRow'}});
+        staging=device.createBuffer({size:w*8,usage:GPUBufferUsage.COPY_SRC|GPUBufferUsage.STORAGE});
+        const bind=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[
+          {binding:0,resource:color.createView({dimension:'2d-array',arrayLayerCount:2})},
+          {binding:1,resource:{buffer:staging}}]});
+        const pass=encoder.beginComputePass();
+        pass.setPipeline(pipe);pass.setBindGroup(0,bind);pass.dispatchWorkgroups(Math.ceil(w/64),2);pass.end();
+        encoder.copyBufferToBuffer(staging,0,buf,0,w*8);
+      }else throw Error('XR color texture cannot be read back');
       device.queue.submit([encoder.finish()]);
+      staging?.destroy();
       await buf.mapAsync(GPUMapMode.READ);
       inspectRow(new Uint8Array(buf.getMappedRange()),w,h,row,frame,null);
       buf.unmap();
@@ -64,8 +103,9 @@
       const callback=args[0];
       args[0]=function(...params){
         const before=p.draws;
-        dispatches=groups=0;
+        dispatches=groups=copyMask=0;
         const result=callback.apply(this,params);
+        if(copyMask===3)++p.verifiedCopies;
         if(dispatches>0){
           p.firstDispatch??=dispatches;
           p.firstWorkgroups??=groups;
