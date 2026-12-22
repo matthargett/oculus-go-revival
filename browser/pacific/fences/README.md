@@ -61,3 +61,20 @@ after_dependency_ms measures the remainder, which can include scheduling
 and other dependencies. Both use the same cohorts. Their quantiles do
 not add. A timestamp from the Chrome wait call alone cannot distinguish
 these cases.
+
+## CPU scheduling
+
+Build runqueue.c with the arm64 Android API 25 NDK compiler and dynamic
+libc. Use the existing RAM guest shell to run it during the browser test.
+It reads Linux schedstat and nice for Chrome, the sample server, Monado
+and SurfaceFlinger approximately once per second. Sampling stops at
+305 seconds of uptime or after 170 observations. Redirect stdout to a
+private file on the host. This is a one-off laboratory probe. Keep raw
+task names and process IDs out of published reports.
+
+Run `python3 runqueue.py samples.txt 241 255` with the window of interest
+in monotonic seconds. Keep complete adjacent observations only. Divide
+runnable ms/s by matching frame throughput for a per-frame estimate.
+Do not add costs across concurrent tasks. A thread can be runnable while
+a different critical thread works. This cannot measure time asleep on a
+GPU fence or establish that all observed delay is recoverable.
