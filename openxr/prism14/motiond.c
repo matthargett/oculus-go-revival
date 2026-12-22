@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Diagnostic for the 4.4 RAM guest. No persistence, network or raw sensor API.
+// Diagnostic for the 4.4 RAM guest. The optional HAL uses an inherited socketpair.
 #include <android/log.h>
 #include <stddef.h>
 #include <signal.h>
@@ -17,6 +17,9 @@ static void report(const char *fmt,...) {
     va_end(a);
 }
 #include "probe-imu.h"
+#ifdef PACIFIC_IMU_SENSOR_HAL
+#include "sensor-feed.h"
+#endif
 _Static_assert(sizeof(PosePacket)==48,"pose ABI");
 static volatile sig_atomic_t done;
 static void stop(int signo) { (void)signo;done=1; }
@@ -117,8 +120,14 @@ static int sample(int fd,int gyroInput,Fusion *f) {
     if(gyroInput) {
         Vec raw=compensate(f,(Vec){v[0],v[1],v[2]},(int8_t)b[sizeof(event)+6]);
         gyro(f,raw,event.timestamp);
+#ifdef PACIFIC_IMU_SENSOR_HAL
+        sensorEmit(f,1,raw,event.timestamp);
+#endif
     } else {
         accel(f,(Vec){v[0]>>4,v[1]>>4,v[2]>>4},event.timestamp);
+#ifdef PACIFIC_IMU_SENSOR_HAL
+        sensorEmit(f,0,f->accel,event.timestamp);
+#endif
     }
     return 1;
 }
@@ -149,8 +158,20 @@ int main(int argc,char **argv) {
         {.name="bmi055-gyro",.id=0x0f,.start=2,.length=7,.ctrl=imu_gyro,.nctrl=8,.fd=-1},
         {.name="bmi055-accel",.id=0xfa,.start=2,.length=7,.ctrl=imu_accel,.nctrl=8,.fd=-1}
     };
-    struct pollfd fds[6];
-    for(int i=0;i<6;++i)fds[i]=(struct pollfd){.fd=-1,.events=POLLIN};
+#ifdef PACIFIC_IMU_SENSOR_HAL
+    enum { numFds=7 };
+#else
+    enum { numFds=6 };
+#endif
+    struct pollfd fds[numFds];
+    for(int i=0;i<numFds;++i)fds[i]=(struct pollfd){.fd=-1,.events=POLLIN};
+#ifdef PACIFIC_IMU_SENSOR_HAL
+    if(!strcmp(argv[1],"--calibrate") && !access("/linkerconfig/pacific-sensors",X_OK)) {
+        signal(SIGCHLD,SIG_IGN);
+        sensorStart();
+        fds[6].fd=stream;
+    }
+#endif
     int rc=1;
     if(!observe && (fds[2].fd=listener())<0){report("pose socket errno=%d",errno);goto out;}
     for(int i=0;i<2;++i){
@@ -180,7 +201,7 @@ int main(int argc,char **argv) {
     int warm=1;
     if(!observe)announce(&f);
     while(!done) {
-        int result=poll(fds,6,100);
+        int result=poll(fds,numFds,100);
         if(result<0 && errno==EINTR)continue;
         if(result<0)goto out;
         uint64_t now=imu_time();
@@ -197,6 +218,9 @@ int main(int argc,char **argv) {
         }
         if(!observe && old!=f.packet.phase)announce(&f);
         if(!observe)handle(fds,&f);
+#ifdef PACIFIC_IMU_SENSOR_HAL
+        sensorControl(&fds[6]);
+#endif
         if(now-last>=1000000000) {
             report("XR_IMU span_ms=%llu gyro=%u accel=%u phase=%u fresh=%d resets=%u",
                    (unsigned long long)((now-last)/1000000),counts[0],counts[1],
@@ -217,7 +241,7 @@ int main(int argc,char **argv) {
     }
     rc=0;
 out:
-    for(int i=2;i<6;++i)if(fds[i].fd>=0)close(fds[i].fd);
+    for(int i=2;i<numFds;++i)if(fds[i].fd>=0)close(fds[i].fd);
     for(int i=1;i>=0;--i)imu_stop(sensor+i);
     report("XR_IMU reader stopped result=%d",rc);
     return rc;
