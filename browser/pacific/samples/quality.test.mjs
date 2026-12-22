@@ -159,3 +159,24 @@ test('object-only comparisons ignore black padding and detect silhouette drift',
   assert.throws(()=>compareShape(a,b,16,16,1),/No visible/);
   assert.throws(()=>compareShape(a,pixels(0,0),16,16,0),/crop boundary/);
 });
+
+test('exclude only the opaque stats panel and preserve boundary checks',async()=>{
+  const {compareShape}=await import('./quality-compare.mjs');
+  const w=640,h=384;
+  const panel={x:411,y:330,width:74,height:54};
+  const a=Buffer.alloc(w*h*4);
+  const green=(buf,x,y)=>{buf[(y*w+x)*4+1]=255;};
+  green(a,410,334);
+  green(a,485,334);
+  green(a,434,329);
+  const b=Buffer.from(a);
+  green(b,435,383);
+  green(b,452,337);
+  assert.throws(()=>compareShape(a,b,w,h,1),/crop boundary/);
+  const shape=compareShape(a,b,w,h,1,panel);
+  assert.equal(shape.unionPixels,3);
+  assert.equal(shape.iou,1);
+  assert.equal(shape.mae,0);
+  green(b,410,383);
+  assert.throws(()=>compareShape(a,b,w,h,1,panel),/crop boundary/);
+});
