@@ -25,3 +25,8 @@ Use display.span_s to report how much actually matched. A short match
 does not establish sustained panel delivery. Only successive samples
 within the same SurfaceFlinger history count. See audit.py for the
 distinction between missing scans and warps that never presented.
+
+An explicitly single-sampled `PACIFIC_AA=1` control requires
+`--samples 1` on this analyzer. The variant label must include
+`-aa1-` and the live MSAA checkbox must be off. The default
+still requires four samples. Keep these results in separate rows.

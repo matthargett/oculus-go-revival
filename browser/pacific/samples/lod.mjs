@@ -255,7 +255,7 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='l
   if(queue!=='normal'){
     const t=p?.timing;
     checks.queue=t?.submitted===p?.frames&&t?.resolved>0&&t?.queueMs?.n>0&&
-      t?.peak<=({one:1,two:2,timed:Infinity})[queue];
+      Number.isInteger(t?.peak)&&t.peak>0&&t.peak<=({one:1,two:2,three:3,timed:Infinity})[queue];
   }
   const metrics=mode==='lod-benchmark'?{firstWindowFps:xr?.firstLoad?.fps??null,holds68p4:xr?.firstLoad?.fps>=68.4,holds37:xr?.firstLoad?.fps>=37}:{};
   return {...checks,ok:Object.values(checks).every(Boolean),...metrics};

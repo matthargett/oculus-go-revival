@@ -55,3 +55,24 @@ interval. Leave defaults unchanged.
 Run `node --test queue.test.mjs` and
 `python3 verify-corrections.py /path/to/samples.zip` to check scheduling,
 the observer through warmup and the digest-pinned rewrites.
+
+## Does a third slot restore overlap?
+
+For the native combined renderer, change only the maximum number
+of outstanding completion promises. Compare both runs at the same
+quality, power and tracing settings. No default changes.
+
+```sh
+export PACIFIC_PACKED=lod-benchmark PACIFIC_SCALE=1 PACIFIC_ENCODER=bundle
+export PACIFIC_MESH=original PACIFIC_GPU_PASS=combined PACIFIC_XR_PRIME=2
+for depth in two three
+do
+    PACIFIC_QUEUE=$depth PACIFIC_SUSTAIN=60 node cdp.mjs webgpu/input-selection-benchmark.html > "$depth.log"
+done
+```
+
+Omit `PACIFIC_SUSTAIN` for the 10-second control. The ceiling is three,
+including warmup. Check `packed.timing.peak` against the selected ceiling.
+The minute report also includes the variant, queue limit and peak. Even
+if throughput increases, compare compositor source age and missed scans
+before accepting more outstanding work.
