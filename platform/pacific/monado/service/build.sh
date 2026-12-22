@@ -19,6 +19,9 @@ src="$d/src"
 mkdir -p "$src" "$d/lib/arm64-v8a" "$d/classes" "$d/gen"
 git -C "$MONADO" archive "$revision" | tar -xf - -C "$src"
 (cd "$src" && git apply --unidiff-zero "$here/combined-samplers.patch" "$here/guest.patch")
+if [[ ${PACIFIC_SUBIMAGE:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/subimage.patch")
+fi
 cube=OFF
 if [[ ${PACIFIC_CUBE:-0} == 1 || ${PACIFIC_VK_CUBE:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/cube.patch")
