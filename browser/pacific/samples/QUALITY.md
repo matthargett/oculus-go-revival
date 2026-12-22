@@ -181,3 +181,28 @@ The option changes neither V8 flags nor garbage collection policy.
 Run `node --test compact-observer.test.mjs` to compare callback
 counts, measured windows, first and last draws, culling checks and
 queue accounting with deterministic mock inputs.
+
+## Reuse the stereo command list
+
+With `PACIFIC_ROOM=lean`, add `PACIFIC_CPU=draws` to an otherwise
+identical run. The renderer compares each active draw against its previous
+row and replaces only changed rows. It compares uniform data without
+per-instance callbacks and reuses the one-element bundle array per eye.
+Swapping a pipeline, material or model binding, offset, count, index
+type or vertex/index buffer invalidates both eye bundles. Changing an
+eye's frame binding invalidates that eye. Matrix and material updates
+still reach the device. No eye texture, pose or sub-image is cached.
+
+The host check runs the pinned draw preparation and encoding methods
+with a simulated device. Nine draws include two moving models. A changed
+index offset every ninth frame approximates how often the statistics
+display invalidated bundles in the device run. Five alternating pairs
+of 50,000 frames after 1,000 warm-up frames each on Node 26.15 gave
+median allocations of 11,152 and 958 bytes per frame and median time of
+8.02 and 3.44 µs per frame. Each pair had identical upload, draw, bundle
+record and replay counts. The figures cover these methods only. Compare
+XR callback time and the long frame tail separately on the Go.
+
+```sh
+PACIFIC_CPU_BENCH=1 python3 -B verify-corrections.py build/samples.zip
+```
