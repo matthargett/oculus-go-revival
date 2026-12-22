@@ -30,7 +30,8 @@ def main():
                          "webgpu/input-selection-benchmark.html"}:
             raise ValueError("Unexpected multiview sample inventory")
         for name in ("js/render/core/renderer.js", "js/render/core/renderer-gpu.js",
-                     "js/webxr-sample-app.js", "tests/sponza.html",
+                     "js/webxr-sample-app.js", "js/render/geometry/primitive-stream.js",
+                     "tests/sponza.html",
                      "layers-samples/input-selection-spacewarp.html",
                      "webgpu/input-selection-benchmark.html"):
             (Path(tmp) / Path(name).name).write_bytes(archive.read(prefix + name))
@@ -51,7 +52,8 @@ def main():
                        check=True, cwd=here)
         subprocess.run(["java", "-cp", tmp, "org.gorevival.websamples.FixSource", tmp],
                        check=True, cwd=here)
-        subprocess.run(["node", "--test", "verify-fixes.mjs", "verify-control.mjs", "packed.test.mjs"],
+        subprocess.run(["node", "--test", "verify-fixes.mjs", "verify-control.mjs",
+                        "packed.test.mjs", "lod.test.mjs"],
                        check=True, cwd=here, env={**os.environ, "SAMPLE_RESPONSES": tmp})
 
 
