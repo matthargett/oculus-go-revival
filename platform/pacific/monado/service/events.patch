@@ -1,0 +1,151 @@
+diff --git a/src/xrt/ipc/client/ipc_client.h b/src/xrt/ipc/client/ipc_client.h
+index 2f98bbb..c1049c7 100644
+--- a/src/xrt/ipc/client/ipc_client.h
++++ b/src/xrt/ipc/client/ipc_client.h
+@@ -16,0 +17 @@
++#include "xrt/xrt_session.h"
+@@ -71,0 +73,9 @@ struct ipc_connection
++	// One session per connection. Protected by mutex. OpenXR serializes
++	// the full app + session poll under inst->sessions_mutex.
++	struct
++	{
++		bool enabled, pending;
++		uint32_t generation, consumed, actual;
++		union xrt_session_event event;
++	} pacific_poll;
++
+diff --git a/src/xrt/ipc/client/ipc_client_compositor.c b/src/xrt/ipc/client/ipc_client_compositor.c
+index 5235297..699044c 100644
+--- a/src/xrt/ipc/client/ipc_client_compositor.c
++++ b/src/xrt/ipc/client/ipc_client_compositor.c
+@@ -553,0 +554,5 @@ ipc_compositor_begin_session(struct xrt_compositor *xc, const struct xrt_begin_s
++	if (xret == XRT_SUCCESS) {
++		os_mutex_lock(&icc->ipc_c->mutex);
++		icc->ipc_c->pacific_poll.enabled = (icc->pacific_mask & 32) != 0;
++		os_mutex_unlock(&icc->ipc_c->mutex);
++	}
+diff --git a/src/xrt/ipc/client/ipc_client_app_policy.c b/src/xrt/ipc/client/ipc_client_app_policy.c
+index 2b38a35..eac0963 100644
+--- a/src/xrt/ipc/client/ipc_client_app_policy.c
++++ b/src/xrt/ipc/client/ipc_client_app_policy.c
+@@ -92 +92,27 @@ app_system_poll_events(struct xrt_app_system *xasys, struct xrt_app_system_event
+-	xrt_result_t xret = ipc_call_app_system_poll_events(icasys->ipc_c, icasys->id, out_xasyse);
++	struct ipc_connection *conn = icasys->ipc_c;
++	os_mutex_lock(&conn->mutex);
++	// Never carry a negative observation into a subsequent xrPollEvent.
++	// Preserve a real event if a prior app-system operation failed.
++	if (conn->pacific_poll.pending && conn->pacific_poll.event.type == XRT_SESSION_EVENT_NONE) {
++		conn->pacific_poll.pending = false;
++	}
++	bool combined = conn->pacific_poll.enabled && !conn->pacific_poll.pending;
++	uint32_t generation = conn->pacific_poll.generation;
++	os_mutex_unlock(&conn->mutex);
++
++	xrt_result_t xret;
++	if (combined) {
++		uint32_t polled = 0;
++		union xrt_session_event event = {0};
++		xret = ipc_call_pacific_poll(conn, icasys->id, out_xasyse, &event, &polled);
++		if (xret == XRT_SUCCESS && polled) {
++			os_mutex_lock(&conn->mutex);
++			if (generation == conn->pacific_poll.generation) {
++				conn->pacific_poll.event = event;
++				conn->pacific_poll.pending = true;
++			}
++			os_mutex_unlock(&conn->mutex);
++		}
++	} else {
++		xret = ipc_call_app_system_poll_events(conn, icasys->id, out_xasyse);
++	}
+diff --git a/src/xrt/ipc/client/ipc_client_session.c b/src/xrt/ipc/client/ipc_client_session.c
+index 9eda07b..a3d6a94 100644
+--- a/src/xrt/ipc/client/ipc_client_session.c
++++ b/src/xrt/ipc/client/ipc_client_session.c
+@@ -13,0 +14,2 @@
++#include <android/log.h>
++#include <unistd.h>
+@@ -54,0 +57,16 @@ ipc_client_session_poll_events(struct xrt_session *xs, union xrt_session_event *
++	struct ipc_connection *conn = ics->ipc_c;
++	os_mutex_lock(&conn->mutex);
++	if (conn->pacific_poll.pending) {
++		*out_xse = conn->pacific_poll.event;
++		conn->pacific_poll.pending = false;
++		uint32_t n = ++conn->pacific_poll.consumed;
++		conn->pacific_poll.actual += out_xse->type != XRT_SESSION_EVENT_NONE;
++		uint32_t actual = conn->pacific_poll.actual;
++		os_mutex_unlock(&conn->mutex);
++		if ((n % 128) == 1 || out_xse->type != XRT_SESSION_EVENT_NONE) {
++			__android_log_print(ANDROID_LOG_INFO, "PacificM", "Q %d %d %u %u", getpid(), gettid(), n, actual);
++		}
++		return XRT_SUCCESS;
++	}
++	os_mutex_unlock(&conn->mutex);
++
+@@ -68,0 +87,5 @@ ipc_client_session_destroy(struct xrt_session *xs)
++	os_mutex_lock(&ics->ipc_c->mutex);
++	ics->ipc_c->pacific_poll.enabled = false;
++	ics->ipc_c->pacific_poll.pending = false;
++	ics->ipc_c->pacific_poll.generation++;
++	os_mutex_unlock(&ics->ipc_c->mutex);
+diff --git a/src/xrt/ipc/server/ipc_server_handler_app_policy.c b/src/xrt/ipc/server/ipc_server_handler_app_policy.c
+index 4d4e4a7..1cd63ea 100644
+--- a/src/xrt/ipc/server/ipc_server_handler_app_policy.c
++++ b/src/xrt/ipc/server/ipc_server_handler_app_policy.c
+@@ -111,0 +112,21 @@ ipc_handle_app_system_poll_events(volatile struct ipc_client_state *ics,
++xrt_result_t
++ipc_handle_pacific_poll(volatile struct ipc_client_state *ics,
++                        uint32_t id,
++                        struct xrt_app_system_event *app,
++                        union xrt_session_event *session,
++                        uint32_t *polled)
++{
++	*polled = 0;
++	*session = (union xrt_session_event){0};
++	xrt_result_t ret = ipc_handle_app_system_poll_events(ics, id, app);
++	if (ret != XRT_SUCCESS || app->type != XRT_APP_SYSTEM_EVENT_NONE || !ics->xs) {
++		return ret;
++	}
++
++	// The OpenXR state tracker drains app events first. Only take the
++	// first session event once that queue is empty. Never combine events.
++	ret = ipc_handle_session_poll_events(ics, session);
++	*polled = ret == XRT_SUCCESS;
++	return ret;
++}
++
+diff --git a/src/xrt/ipc/shared/pacific_ipc.h b/src/xrt/ipc/shared/pacific_ipc.h
+index 3fa3784..561a175 100644
+--- a/src/xrt/ipc/shared/pacific_ipc.h
++++ b/src/xrt/ipc/shared/pacific_ipc.h
+@@ -20 +20 @@ pacific_ipc_mask(void)
+-		return 11;
++		return 43;
+@@ -30 +30 @@ pacific_ipc_mask(void)
+-	if (count == 2 && option[0] >= '1' && option[0] <= '3' && option[1] >= '0' && option[1] <= '9') {
++	if (count == 2 && option[0] >= '1' && option[0] <= '6' && option[1] >= '0' && option[1] <= '9') {
+@@ -32 +32 @@ pacific_ipc_mask(void)
+-		return value <= 31 ? value : 11;
++		return value <= 63 ? value : 43;
+@@ -34 +34 @@ pacific_ipc_mask(void)
+-	return 11;
++	return 43;
+diff --git a/src/xrt/ipc/shared/proto/91-pacific-events.json b/src/xrt/ipc/shared/proto/91-pacific-events.json
+new file mode 100644
+index 0000000..8427309
+--- /dev/null
++++ b/src/xrt/ipc/shared/proto/91-pacific-events.json
+@@ -0,0 +1,14 @@
++{
++	"$schema": "../proto.schema.json",
++
++	"pacific_poll": {
++		"in": [
++			{"name": "id", "type": "uint32_t"}
++		],
++		"out": [
++			{"name": "app", "type": "struct xrt_app_system_event"},
++			{"name": "session", "type": "union xrt_session_event"},
++			{"name": "polled", "type": "uint32_t"}
++		]
++	}
++}
