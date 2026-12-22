@@ -1,0 +1,53 @@
+{
+  "reference": {
+    "before": "f915a5f635befb27c926378409f5c09c376efd51ee62c93bd4108c100bf7468f",
+    "after": "f915a5f635befb27c926378409f5c09c376efd51ee62c93bd4108c100bf7468f",
+    "edits": []
+  },
+  "half": {
+    "before": "f915a5f635befb27c926378409f5c09c376efd51ee62c93bd4108c100bf7468f",
+    "after": "c0a3735f56f0651ec1ec6da991cb533da753a4e0db1e6eabba25b4b33c45c1f6",
+    "edits": [
+      [
+        "        layer = binding.createProjectionLayer(layerInit);",
+        "        layerInit.scaleFactor = 0.5;\n        layer = binding.createProjectionLayer(layerInit);"
+      ]
+    ]
+  },
+  "three-quarter": {
+    "before": "f915a5f635befb27c926378409f5c09c376efd51ee62c93bd4108c100bf7468f",
+    "after": "079eca8d28a47918bed46d592aca5b5f3c67e6a7abf26ec4b014d77f21254e4b",
+    "edits": [
+      [
+        "        layer = binding.createProjectionLayer(layerInit);",
+        "        layerInit.scaleFactor = 0.75;\n        layer = binding.createProjectionLayer(layerInit);"
+      ]
+    ]
+  },
+  "active": {
+    "before": "f915a5f635befb27c926378409f5c09c376efd51ee62c93bd4108c100bf7468f",
+    "after": "aac81da4b8ede7cb8b2edb6b8a0da039b08a60e6277b57c6dc0b83121a73985c",
+    "edits": [
+      [
+        "          this.primitives = [];",
+        "          this.primitives = [];\n          this.activePrimitives = this.primitives;"
+      ],
+      [
+        "        update() {\n          if (!this.primitives.length) {",
+        "        // Shapes share meshes. Update each visible mesh exactly once, keeping\n        // one clock so newly activated shapes resume at the current phase.\n        setActiveShapes(definitions, count) {\n          const active = new Set(definitions.slice(0, count).map(s => s.primitive));\n          this.activePrimitives = this.primitives.filter((_, i) => active.has(i));\n        }\n\n        update() {\n          if (!this.activePrimitives.length) {"
+      ],
+      [
+        "          for (let primitive of this.primitives) {\n            this.paramData[0]",
+        "          for (let primitive of this.activePrimitives) {\n            this.paramData[0]"
+      ],
+      [
+        "          for (let primitive of this.primitives) {\n            passEncoder.setBindGroup",
+        "          for (let primitive of this.activePrimitives) {\n            passEncoder.setBindGroup"
+      ],
+      [
+        "        applyShapeCountToShapeList(motionShapes, count);",
+        "        applyShapeCountToShapeList(motionShapes, count);\n        rippleAnimator?.setActiveShapes(SHAPE_DEFINITIONS, count);\n        motionRippleAnimator?.setActiveShapes(SHAPE_DEFINITIONS, count);"
+      ]
+    ]
+  }
+}

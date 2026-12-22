@@ -13,6 +13,11 @@ public final class FixSource {
         server.substitute = true;
         Path dir = Paths.get(args[0]);
         Files.write(dir.resolve("base"), server.base.getBytes(StandardCharsets.UTF_8));
+        // The WebGPU benchmark imports the controller module and profile
+        // path directly. Check the exact served response with both rewrites.
+        Path gpu = dir.resolve("input-selection-benchmark.html");
+        String benchmark = new String(Files.readAllBytes(gpu), StandardCharsets.UTF_8);
+        Files.write(gpu, server.localize(benchmark).getBytes(StandardCharsets.UTF_8));
         for (String name : new String[]{"cyld-layer.html", "proj-multiview.html", "eqrt-video.html", "menu-system.js"}) {
             for (String prefix : new String[]{"", "after-"}) {
                 Path file = dir.resolve(prefix + name);
