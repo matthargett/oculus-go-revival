@@ -233,3 +233,48 @@ or 4× coverage remain intact. A capture records `depth` in
 The counter may advance between the score and the final CDP read.
 For an isolated comparison keep geometry, AA, room, draw preparation,
 queue policy and browser flags identical and compare both eye captures.
+
+### Actual Go eye textures, RAM run 291
+
+The sample's FPS digits and moving marker are green. They contaminated the
+knot mask and reached the crop boundary. Exclude only the opaque panel at
+x = 411–484, y = 330–383 in the 640 × 384 crop. The original readbacks
+and their hashes stay intact. The comparison still rejects a shape touching
+any other crop boundary.
+
+Both candidates kept all six pattern iterations, the ripple pass, full
+native eye dimensions and the textured room. The reference used grid 100
+and 4× MSAA. These are the minimum color-mask IoU and maximum per-image
+errors across both eyes and three animation phases.
+
+| Grid and sampling | Shape | IoU | RGB MAE / 255 | Edge p95, px | Maximum edge, px |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 45, 1× | Sphere | 96.06% | 2.32 | 3.00 | 7.28 |
+| 45, 1× | Knot | 96.59% | 3.83 | 2.00 | 28.16 |
+| 41, 4× | Sphere | 96.77% | 2.75 | 2.83 | 8.06 |
+| 41, 4× | Knot | 97.10% | 3.96 | 2.24 | 27.17 |
+
+At time zero the 1× knot exposes two room-colored pixels between folds
+at (454,202) and (455,203). The 4× reference resolves a partially covered
+gap there, leaving its green mask connected. An isolated new inner edge
+can be 28 pixels from the nearest reference boundary even though the gap
+covers only two pixels. Single-sample edges also look more jagged on the
+sphere. Both eyes matched byte for byte at each phase, as expected with
+this fixed benchmark camera. These readbacks cannot assess head motion or
+stereo disparity.
+
+With the common environment at the top of this page, use fresh directories
+and leave timing and compact observation off for the comparison.
+
+```sh
+out=$(mktemp -d)
+PACIFIC_GRID=100 PACIFIC_CAPTURE="$out/ref" node cdp.mjs "$page"
+for pair in 45/1 41/4
+do
+  grid=${pair%/*}
+  PACIFIC_GRID="$grid" PACIFIC_GEOMETRY=balanced PACIFIC_ROOM=lean \
+    PACIFIC_CPU=draws PACIFIC_DEPTH=local PACIFIC_AA="${pair#*/}" \
+    PACIFIC_CAPTURE="$out/g$grid" node cdp.mjs "$page"
+  node quality-compare.mjs "$out/ref" "$out/g$grid"
+done
+```
