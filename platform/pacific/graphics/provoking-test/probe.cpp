@@ -7,7 +7,12 @@
 #include <cstring>
 #include <vector>
 
-#define LOG(...) __android_log_print(ANDROID_LOG_INFO,"PacificPVTest",__VA_ARGS__)
+#ifdef PACIFIC_LINE_TEST
+constexpr auto tag="PacificLineTest";
+#else
+constexpr auto tag="PacificPVTest";
+#endif
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO,tag,__VA_ARGS__)
 #define TRY(call) do {auto result=(call); if(result!=VK_SUCCESS){LOG("%s: %d",#call,result);return false;}}while(0)
 namespace {
 constexpr uint32_t vs[]=
@@ -17,7 +22,11 @@ constexpr uint32_t fs[]=
 #include "frag.inc"
 ;
 constexpr uint32_t cols=6,rows=4,tile=32,width=cols*tile,height=rows*tile,bytes=width*height*4;
+#ifdef PACIFIC_LINE_TEST
+constexpr uint16_t indices[]={1,0};
+#else
 constexpr uint16_t indices[]={0,1,0xffff,2,0,1};
+#endif
 constexpr uint32_t modes[]={0,2,1,2,0,1}; // omitted, explicit first, explicit last
 constexpr auto format=VK_FORMAT_R8G8B8A8_UNORM;
 constexpr auto name=VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME;
@@ -68,7 +77,7 @@ struct Probe {
 
     bool init() {
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-        app.pApplicationName="PacificPVTest";app.apiVersion=VK_API_VERSION_1_1;
+        app.pApplicationName=tag;app.apiVersion=VK_API_VERSION_1_1;
         VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
         ci.pApplicationInfo=&app;
         const char *ext=VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME;
@@ -80,12 +89,24 @@ struct Probe {
         TRY(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,nullptr));
         std::vector<VkExtensionProperties> list(n);
         TRY(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,list.data()));
+#ifdef PACIFIC_LINE_TEST
+        bool hasLines=false;
+        for(const auto &entry:list)
+            if(!strcmp(entry.extensionName,VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME))hasLines=true;
+        if(!hasLines){LOG("line extension missing");return false;}
+#endif
         unsigned found=0;
         for(const auto &entry:list) if(!strcmp(name,entry.extensionName)&&entry.specVersion==1)++found;
         LOG("reported=%u matched=%u",n,found);
         if(found!=1)return false;
         VkPhysicalDeviceProvokingVertexFeaturesEXT pv{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT};
         VkPhysicalDeviceProvokingVertexPropertiesEXT pp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_PROPERTIES_EXT};
+#ifdef PACIFIC_LINE_TEST
+        VkPhysicalDeviceLineRasterizationFeaturesEXT lf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT};
+        VkPhysicalDeviceLineRasterizationPropertiesEXT lp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_PROPERTIES_EXT};
+        pv.pNext=&lf;
+        pp.pNext=&lp;
+#endif
         VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,&pv};
         VkPhysicalDeviceProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,&pp};
         auto khrF=reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2KHR>(
@@ -95,11 +116,18 @@ struct Probe {
         if(!khrF||!khrP)return false;
         for(unsigned khr=0;khr<2;++khr){
             pv.provokingVertexLast=pp.provokingVertexModePerPipeline=VK_FALSE;
+#ifdef PACIFIC_LINE_TEST
+            lf.bresenhamLines=lp.lineSubPixelPrecisionBits=0;
+#endif
             (khr?khrF:vkGetPhysicalDeviceFeatures2)(gpu,&f);
             (khr?khrP:vkGetPhysicalDeviceProperties2)(gpu,&p);
             LOG("khr=%u gpu=%s last=%u perPipeline=%u xfb=%u fanXfb=%u",khr,p.properties.deviceName,
                 pv.provokingVertexLast,pp.provokingVertexModePerPipeline,pv.transformFeedbackPreservesProvokingVertex,
                 pp.transformFeedbackPreservesTriangleFanProvokingVertex);
+#ifdef PACIFIC_LINE_TEST
+            LOG("bresenham=%u bits=%u strict=%u wide=%u",lf.bresenhamLines,lp.lineSubPixelPrecisionBits,p.properties.limits.strictLines,f.features.wideLines);
+            if(!lf.bresenhamLines||!lp.lineSubPixelPrecisionBits)return false;
+#endif
             if(!pv.provokingVertexLast||!pp.provokingVertexModePerPipeline)return false;
         }
         vkGetPhysicalDeviceMemoryProperties(gpu,&memory);
@@ -113,8 +141,15 @@ struct Probe {
         q.queueFamilyIndex=family;q.queueCount=1;q.pQueuePriorities=&priority;
         pv.transformFeedbackPreservesProvokingVertex=VK_FALSE;
         VkDeviceCreateInfo dc{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&pv};
+#ifdef PACIFIC_LINE_TEST
+        const char *names[]={name,VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME};
+        dc.queueCreateInfoCount=1;dc.pQueueCreateInfos=&q;dc.enabledExtensionCount=2;dc.ppEnabledExtensionNames=names;
+        TRY(vkCreateDevice(gpu,&dc,nullptr,&device));
+        if(!vkGetDeviceProcAddr(device,"vkCmdSetLineStippleEXT")){LOG("missing line dispatch");return false;}
+#else
         dc.queueCreateInfoCount=1;dc.pQueueCreateInfos=&q;dc.enabledExtensionCount=1;dc.ppEnabledExtensionNames=&name;
         TRY(vkCreateDevice(gpu,&dc,nullptr,&device));
+#endif
         vkGetDeviceQueue(device,family,0,&queue);
         return true;
     }
@@ -196,7 +231,11 @@ struct Probe {
             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,nullptr,0,VK_SHADER_STAGE_FRAGMENT_BIT,fragment,"main"}};
         VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+#ifdef PACIFIC_LINE_TEST
+        ia.topology=strip?VK_PRIMITIVE_TOPOLOGY_LINE_STRIP:VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+#else
         ia.topology=strip?VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+#endif
         ia.primitiveRestartEnable=strip;
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
         vp.viewportCount=vp.scissorCount=1;
@@ -206,17 +245,32 @@ struct Probe {
         at.colorWriteMask=0xf;
         VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
         blend.attachmentCount=1;blend.pAttachments=&at;
+#ifdef PACIFIC_LINE_TEST
+        const VkDynamicState states[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR,VK_DYNAMIC_STATE_LINE_WIDTH};
+        VkPipelineDynamicStateCreateInfo dyn{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        dyn.dynamicStateCount=strip?3:2;dyn.pDynamicStates=states;
+        VkPipelineRasterizationProvokingVertexStateCreateInfoEXT mode[3]{};
+        VkPipelineRasterizationLineStateCreateInfoEXT lines[3]{};
+#else
         const VkDynamicState states[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
         VkPipelineDynamicStateCreateInfo dyn{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
         dyn.dynamicStateCount=2;dyn.pDynamicStates=states;
         VkPipelineRasterizationProvokingVertexStateCreateInfoEXT mode[3]{};
+#endif
         VkPipelineRasterizationStateCreateInfo rs[3]{};
         VkGraphicsPipelineCreateInfo info[3]{};
         for(unsigned i=0;i<3;++i){
             mode[i].sType=VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_PROVOKING_VERTEX_STATE_CREATE_INFO_EXT;
             mode[i].provokingVertexMode=i==2?VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT:VK_PROVOKING_VERTEX_MODE_FIRST_VERTEX_EXT;
             rs[i].sType=VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+#ifdef PACIFIC_LINE_TEST
+            lines[i].sType=VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_LINE_STATE_CREATE_INFO_EXT;
+            lines[i].lineRasterizationMode=VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT;
+            lines[i].pNext=&mode[i];
+            rs[i].pNext=i?&lines[i]:nullptr;
+#else
             rs[i].pNext=i?&mode[i]:nullptr;
+#endif
             rs[i].lineWidth=1;
             auto &p=info[i];
             p.sType=VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
@@ -249,8 +303,14 @@ struct Probe {
             vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelines[modes[(i+i/cols+entry)%cols]]);
             vkCmdSetViewport(cmd,0,1,&vp);
             vkCmdSetScissor(cmd,0,1,&rect);
+#ifdef PACIFIC_LINE_TEST
+            if(strip)vkCmdSetLineWidth(cmd,1.0f);
+            if(i/cols%2)vkCmdDrawIndexed(cmd,2,1,0,0,0);
+            else vkCmdDraw(cmd,2,1,0,0);
+#else
             if(i/cols%2)vkCmdDrawIndexed(cmd,strip?6:3,1,strip?0:3,0,0);
             else vkCmdDraw(cmd,3,1,0,0);
+#endif
         }
         vkCmdEndRenderPass(cmd);
         VkBufferImageCopy copy{};
@@ -269,13 +329,29 @@ struct Probe {
         TRY(vkWaitForFences(device,1,&fence,VK_TRUE,3000000000ull));
         pending=false;
         vkFreeCommandBuffers(device,pool,1,&cmd);
+#ifdef PACIFIC_LINE_TEST
+        unsigned bad[2][3]{},total=0,lit[3]{};
+#else
         unsigned bad[2][3]{},total=0;
+#endif
         for(int y=0;y<int(height);++y)for(int x=0;x<int(width);++x){
             unsigned row=y/tile,mode=modes[(x/tile+row+entry)%cols];
             int u=2*(x%tile)+1,v=2*(y%tile)+1;
+#ifdef PACIFIC_LINE_TEST
+            // 24 pixels in X and 14 in Y. A diamond hit is equivalent to
+            // vertical offset below half a pixel on this shallow line.
+            int dx=u-8,dy=v-10;
+            int cross=24*dy-14*dx,dot=24*dx+14*dy;
+            bool inside=mode?(dx>0&&dx<48&&abs(cross)<24):
+                (dot>0&&dot<1544&&cross*cross<772);
+            unsigned index=row%2?(mode==2?0:1):(mode==2?1:0);
+            const uint8_t *pixel=static_cast<uint8_t *>(mapped)+(y*width+x)*4;
+            if(pixel[0]||pixel[1]||pixel[2])++lit[mode];
+#else
             bool inside=v>=8 && v<=56 && 2*abs(u-32)<56-v;
             unsigned index=row%2?(mode==2?1:2):(mode==2?2:0);
             const uint8_t *pixel=static_cast<uint8_t *>(mapped)+(y*width+x)*4;
+#endif
             uint8_t expected[4]={0,0,0,255};
             if(inside)expected[index]=255;
             if(memcmp(pixel,expected,4)) {
@@ -283,6 +359,9 @@ struct Probe {
                 if(total++==0)LOG("first mismatch %d,%d mode=%u actual=%02x%02x%02x%02x",x,y,mode,pixel[0],pixel[1],pixel[2],pixel[3]);
             }
         }
+#ifdef PACIFIC_LINE_TEST
+        LOG("lit default=%u first=%u last=%u",lit[0],lit[1],lit[2]);
+#endif
         LOG("entry=%u strip=%d mismatches default/first/last direct=%u/%u/%u indexed=%u/%u/%u total=%u/%u",
             entry,strip,bad[0][0],bad[0][1],bad[0][2],bad[1][0],bad[1][1],bad[1][2],total,width*height);
         return !total;
@@ -306,7 +385,11 @@ struct Probe {
 };
 }
 
+#ifdef PACIFIC_LINE_TEST
+extern "C" JNIEXPORT jboolean JNICALL Java_org_gorevival_xr14_linesample_Probe_probe(JNIEnv *,jclass) {
+#else
 extern "C" JNIEXPORT jboolean JNICALL Java_org_gorevival_xr14_provoking_Probe_probe(JNIEnv *,jclass) {
+#endif
     Probe test;
     bool ok=test.run();
     LOG("result=%s",ok?"PASS":"FAIL");
