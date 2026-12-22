@@ -6,6 +6,8 @@ used a temporary Linux 4.4.302 image and LineageOS 21 userspace with ChromePubli
 the display path with no headset wearer. A submitted frame, a new stereo
 source at display time and a new decoded movie picture count different events.
 
+Continue with the [GPU and WebXR measurements](pacific-gpu-pipeline.md) for the native-size benchmark, the browser gates and the Prism comparison.
+
 ## Correctness before enabling a driver feature
 
 The first adapter successfully advertised VK_EXT_provoking_vertex, reported
