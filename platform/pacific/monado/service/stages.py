@@ -140,7 +140,7 @@ def summary(ids, records):
                 with_involuntary_switch=sum(s.involuntary > 0 for s in data))
 
 
-def report(log, sf, start=None, end=None, pulse=None):
+def report(log, sf, start=None, end=None, pulse=None, allow_missing_shown=False):
     groups, _, _ = read_log(log)
     if len(groups) != 1:
         raise ValueError('use a single window and mode')
@@ -152,20 +152,28 @@ def report(log, sf, start=None, end=None, pulse=None):
     b = b if end is None else end
     rows = {w.system:w for w in groups[0][2] if w.ok and w.source > 0 and w.warp and w.layers and a <= w.pose <= b}
     raw = stages(log)
+    shown, dropped, gaps = classify(rows, sf)
+    gap_neighbors = {k for i, j, _ in gaps for k in (i,j)}
+    missing = []
     records = {}
     for i, w in rows.items():
         s = raw.get(w.pose)
+        if s is None and allow_missing_shown and i in shown and i not in gap_neighbors:
+            missing.append(i)
+            continue
         if not s or s.system != i:
             raise ValueError(f'no matching Z sample for {i}')
         if sum(s.wall[:8]) != w.submit-w.pose or sum(s.wall[8:]) != w.queued-w.submit:
             raise ValueError('Z totals disagree with W timestamps')
         records[i] = s
-    shown, dropped, gaps = classify(rows, sf)
+    shown_records = shown.keys() - set(missing)
+    if not shown_records:
+        raise ValueError('no measured display rows')
     clocks, _ = feedback(log)
     # First absent frame in each long interval. With no gap in system IDs,
     # the second displayed frame itself was delayed by one or more scans.
     delayed = {i+1 for i, j, n in gaps}
-    labels, bins = clock_bins(rows, records, shown, dropped, delayed, pulse) if pulse else ({}, None)
+    labels, bins = clock_bins(rows, records, shown_records, dropped, delayed, pulse) if pulse else ({}, None)
     details = []
     for i in sorted(delayed | dropped):
         s, w = records[i], rows[i]
@@ -182,7 +190,7 @@ def report(log, sf, start=None, end=None, pulse=None):
     return dict(start_ns=a, end_ns=b, measured=len(rows), covered=len(shown)+len(dropped),
                 frequency_bins=bins, missing_scans=sum(n for i,j,n in gaps), long_intervals=gaps,
                 dropped=summary(dropped, records), first_delayed=summary(delayed, records),
-                displayed=summary(shown, records), stage_order=STAGES, details=details)
+                missing_shown_stages=missing, displayed=summary(shown_records, records), stage_order=STAGES, details=details)
 
 
 if __name__ == '__main__':
@@ -192,7 +200,10 @@ if __name__ == '__main__':
     p.add_argument('--pulse', type=Path)
     p.add_argument('--start-ns', type=int)
     p.add_argument('--end-ns', type=int)
+    p.add_argument('--allow-missing-shown', action='store_true',
+                   help='exclude and list missing Z rows only on displays away from gaps')
     args = p.parse_args()
     print(json.dumps(report(args.log.read_text(errors='replace'), args.sf.read_text(),
                             args.start_ns, args.end_ns,
-                            args.pulse.read_text(errors='replace') if args.pulse else None), indent=2))
+                            args.pulse.read_text(errors='replace') if args.pulse else None,
+                            args.allow_missing_shown), indent=2))
