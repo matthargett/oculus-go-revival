@@ -43,8 +43,13 @@ test('a valid performance check requires every bundle to draw both shapes',()=>{
     timing:{submitted:20,resolved:19,peak:2,queueMs:{n:16}},errors:[]};
   const sample={sessions:[{mode:'immersive-vr',completed:20,stereo:20,firstLoad:{fps:43}}],
     correction:{},modules:[],msaa:true,ripple:true,text:'Benchmark result',packed:p};
-  const checks=()=>assess(sample,[],'lod-benchmark','1','bundle','original','two','combined',q);
+  const checks=aa=>assess(sample,[],'lod-benchmark','1','bundle','original','two','combined',q,aa);
   assert.equal(checks().ok,true);
+  assert.equal(checks(1).ok,false);
+  sample.msaa=false;
+  assert.equal(checks().ok,false);
+  assert.equal(checks(1).ok,true);
+  sample.msaa=true;
   --p.gridBundles;
   assert.equal(checks().ok,false);
   ++p.gridBundles;--p.firstWorkgroups;
