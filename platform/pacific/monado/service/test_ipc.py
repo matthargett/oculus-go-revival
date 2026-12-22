@@ -88,7 +88,7 @@ enum { PACIFIC_NICE = 4 };
 PRIORITY_TESTS = r"""
 static void test_priority(void)
 {
-    struct pacific_chrome c = {0};
+    struct pacific_chrome c = {.requested = -8};
     nice_value = -10;
     pacific_ipc_priority(4);
     assert(!changes && nice_value == -10);
@@ -115,6 +115,11 @@ static void test_priority(void)
     tid--;
     pacific_chrome_priority(&c, false);
     assert(changes == 3 && !nice_value && !c.tid);
+    c.requested = -10;
+    pacific_chrome_priority(&c, true);
+    assert(changes == 4 && nice_value == -10);
+    pacific_chrome_priority(&c, false);
+    assert(changes == 5 && !nice_value && !c.tid);
 }
 """
 

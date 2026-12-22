@@ -27,8 +27,9 @@ pacific_ipc_mask(void)
 	if (count == 1 && option[0] >= '0' && option[0] <= '9') {
 		return option[0] - '0';
 	}
-	if (count == 2 && option[0] == '1' && option[1] >= '0' && option[1] <= '5') {
-		return 10 + option[1] - '0';
+	if (count == 2 && option[0] >= '1' && option[0] <= '3' && option[1] >= '0' && option[1] <= '9') {
+		int value = (option[0] - '0') * 10 + option[1] - '0';
+		return value <= 31 ? value : 11;
 	}
 	return 11;
 }
@@ -60,7 +61,7 @@ pacific_ipc_priority(int mode)
 
 struct pacific_chrome
 {
-	int tid, saved;
+	int tid, saved, requested;
 	bool checked;
 };
 
@@ -88,8 +89,8 @@ pacific_chrome_priority(struct pacific_chrome *state, bool start)
 	errno = 0;
 	int current = getpriority(PRIO_PROCESS, 0);
 	int error = errno;
-	int target = start ? -8 : state->saved;
-	if (!error && ((start && current > -8) || (!start && current == -8))) {
+	int target = start ? state->requested : state->saved;
+	if (!error && ((start && current > state->requested) || (!start && current == state->requested))) {
 		if (setpriority(PRIO_PROCESS, 0, target) != 0) {
 			error = errno;
 		} else if (start) {
