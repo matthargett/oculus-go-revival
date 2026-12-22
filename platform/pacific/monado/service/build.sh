@@ -63,6 +63,9 @@ if [[ ${PACIFIC_IPC:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/ipc.patch")
     cp "$here/pacific_ipc.h" "$src/src/xrt/ipc/shared/"
 fi
+if [[ ${PACIFIC_PROJECTION:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/projection.patch")
+fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
 python3 -B "$repo/openxr/prism14/lens.py" "$PACIFIC_MESH" "$driver/lens.h"
