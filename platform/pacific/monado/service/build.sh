@@ -24,6 +24,9 @@ if [[ ${PACIFIC_CUBE:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/cube.patch")
     cube=ON
 fi
+if [[ ${PACIFIC_TIMING:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/timing.patch")
+fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
 python3 -B "$repo/openxr/prism14/lens.py" "$PACIFIC_MESH" "$driver/lens.h"
