@@ -49,3 +49,25 @@ Boot 273 had independently passed the browser row check with this service.
 The three lines had 737, 373 and 787 distinct positions between eyes.
 This validates the panel path on a stationary test headset. The sparse
 grid does not test every UV or substitute for a moving through-lens test.
+
+## Full-height horizontal stereo
+
+Build with both `PACIFIC_SUBIMAGE=1` and `PACIFIC_ATLAS_SEAM=1` to
+test a cheaper atlas filter. For an even-width image split exactly in
+half, each eye fills the image vertically, including a possible Y flip.
+Monado uses clamp-to-black for the whole image. Only the inner vertical
+edge can sample the other eye. Clamp each of the three chromatic X taps
+to the last valid center independently and apply its bilinear weight.
+Use the existing paths for full images, odd widths and arbitrary crops.
+
+`python3 -B -m unittest test_atlas test_subimage` compares with the
+general filter over both eyes, flips, partial taps and out-of-range
+coordinates. The checks cover the mathematical filter. They do not
+measure hardware interpolation precision.
+
+In three ten-second 72 Hz Go WebGPU trials the new build recorded
+median warp GPU durations of 3.614, 3.769 and 3.632 ms. With a separate
+load-aware clock experiment they were 3.387, 3.415 and 3.402 ms.
+The shader path was compiled into the tested APK. We have no branch
+counter, temperature-matched baseline or through-lens comparison for
+this specialization. Keep it opt-in.
