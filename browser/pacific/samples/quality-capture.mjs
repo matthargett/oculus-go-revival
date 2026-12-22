@@ -67,14 +67,14 @@ export function configureCapture(run,folder){
   fs.mkdirSync(folder,{mode:0o700});
 }
 
-export async function saveCapture(folder,run,sample,proof,evaluate){
+export async function saveCapture(folder,run,sample,proof,evaluate,modules){
   const state=sample.sessions.find(s=>s.mode==='immersive-vr'),p=sample.packed;
-  if(!state||state.status!=='started'||!sample.msaa||!sample.ripple||sample.errors?.length||
+  if(!state||state.status!=='started'||sample.msaa!==(run.aa!==1)||!sample.ripple||sample.errors?.length||
      sample.polyfill||!proof||!p||p.errors.length||p.frames<24||p.both!==p.frames||
      p.firstWorkgroups!==run.quality.workgroups||p.gridBundles!==2*p.frames||
      p.format!=='rgba8unorm'||p.target.join(',')!=='1280,1440,2')
     throw Error('Capture validation failed '+JSON.stringify(p?.errors));
-  const summary={quality:run.quality,proof,crop,times,frames:p.frames,target:p.target,format:p.format,images:[]};
+  const summary={quality:run.quality,proof,modules,samples:sample.msaa?4:1,crop,times,frames:p.frames,target:p.target,format:p.format,images:[]};
   for(let phase=0;phase<times.length;phase++)for(let eye=0;eye<2;eye++){
     const body=await evaluate('self.__xrGridEye('+phase+','+eye+')',false,9000);
     const bytes=Buffer.from(body,'base64');

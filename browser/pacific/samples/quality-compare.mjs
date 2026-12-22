@@ -75,7 +75,7 @@ export function compareShape(a,b,w,h,channel){
 
 export function compare(reference,candidate){
   const a=readCapture(reference),b=readCapture(candidate);
-  if(a.m.quality.grid!==100||a.m.quality.iterations!==6||
+  if(a.m.samples===1||a.m.quality.grid!==100||a.m.quality.iterations!==6||
      a.m.proof.base!==b.m.proof.base||a.m.proof.original!==b.m.proof.original)
     throw Error('Use an unscaled six-iteration reference and the same base patch');
   const [, ,w,h]=a.m.crop;
@@ -92,7 +92,7 @@ export function compare(reference,candidate){
   const worst={};
   for(const key of ['iou','mae','rmse','edgeP95','edgeMax'])
     worst[key]=(key==='iou'?Math.min:Math.max)(...details.map(d=>d[key]));
-  return {reference:a.m.quality,candidate:b.m.quality,worst,eyePairs,details};
+  return {reference:a.m.quality,candidate:b.m.quality,samples:[a.m.samples??4,b.m.samples??4],worst,eyePairs,details};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

@@ -58,3 +58,36 @@ boundary pixels in both directions. Report the worst of the three phases,
 two objects and two eyes. Review the raw images alongside metrics, since
 lighting and specular highlights can move color thresholds even without a
 silhouette change. No readback timing contributes to a benchmark result.
+
+## Specialize the room material
+
+Set `PACIFIC_ROOM=analytic` with `combined` or `profile-combined`. The
+textured cube room keeps original geometry, depth, normal interpolation,
+texture gradients, lighting and emissive color. Only the 16,092-index
+dielectric material at metallic 0 and roughness 1 qualifies. In that
+case the GGX distribution is 1/π, the geometry term's k is 1/2 and the
+specular term reduces to F / [π (1 + N·L) (1 + N·V)] using the source
+clamps. For unit light and view vectors, V·H is √((1 + V·L)/2). The
+reduction can change rounding and gives a finite result at V = −L where
+the original half-vector is undefined. Check `sample.room.frames`.
+
+## Measure single-sample cost
+
+With a grid and the combined renderer, set `PACIFIC_AA=1` to disable the
+sample's MSAA checkbox or `PACIFIC_AA=4` for the standard four samples.
+The image dimensions stay fixed. Use a 4× reference and check the capture
+manifest's `samples` and `modules` when comparing room or AA changes.
+The aperture of a single coverage sample differs from 4× MSAA, so
+inspect edges in motion before choosing a lower setting.
+
+## Reduce work without freezing the view
+
+Set `PACIFIC_ROOM=lean` with an explicit grid to combine the analytic
+room shader with three other edits. Upload the normalized directional
+light per eye and eliminate its interpolated vec3. Associate projection
+and view transforms as P × (V × position) to avoid a matrix product in
+each vertex shader. Preserve the original normal and second UV component
+in the initialized animation buffer, avoiding a redundant 16-byte store
+per updated vertex. The original mesh layout, view matrices, dynamic
+ripple, per-fragment shading and pattern iterations remain active.
+Roundoff may shift coverage along shared edges.

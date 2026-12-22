@@ -45,6 +45,12 @@ const sustained=process.env.PACIFIC_SUSTAIN;
 const grid=process.env.PACIFIC_GRID,alu=process.env.PACIFIC_ALU;
 const tune=grid!==undefined||alu!==undefined;
 const capture=process.env.PACIFIC_CAPTURE;
+const room=process.env.PACIFIC_ROOM;
+const aa=process.env.PACIFIC_AA;
+if(aa!==undefined&&(aa==='1'&&gpuPass!=='combined'||!['1','4'].includes(aa)||!tune||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
+  throw Error('PACIFIC_AA=1 or 4 requires a grid and combined pass');
+if(room!==undefined&&(!['analytic','lean'].includes(room)||room==='lean'&&!tune||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
+  throw Error('Use PACIFIC_ROOM=analytic or lean with combined or profile-combined');
 if(capture!==undefined&&(!capture||!tune||sustained||gpuPass!=='combined'))
   throw Error('Use isolated PACIFIC_GRID and combined without timing for capture');
 const prime=process.env.PACIFIC_XR_PRIME;
@@ -65,7 +71,13 @@ if(lod){
   if(gpuPass)(await import('./gpu-workload.mjs')).configureGPU(lodRun,gpuPass);
   if(sustained)(await import('./gpu-sustain.mjs')).configureMinute(lodRun,gpuPass);
   if(tune)(await import('./quality.mjs')).configureQuality(lodRun,grid,alu,gpuPass);
+  if(aa==='1'){
+    plan[0].variant='no-msaa';
+    lodRun.aa=1;
+    lodRun.variant+='-aa1';
+  }
   if(capture)(await import('./quality-capture.mjs')).configureCapture(lodRun,capture);
+  if(room)(await import('./room.mjs')).configureRoom(lodRun,room);
   if(gpuPass==='no-msaa'||gpuPass==='no-ripple')plan[0].variant=gpuPass;
   observer+='\n'+lodRun.observer;
 }else if(packed){
@@ -447,8 +459,9 @@ async function run(config){
   sample.polyfill=polyfill;
   if(capture){
     try{
+      if(room&&!(await evaluate('self.__roomFrames>0')))throw Error('Room shader not exercised');
       const {saveCapture}=await import('./quality-capture.mjs');
-      const saved=await saveCapture(capture,lodRun,sample,proof,evaluate);
+      const saved=await saveCapture(capture,lodRun,sample,proof,evaluate,proofByScript);
       out('unscored-grid-capture',JSON.stringify(saved));
     }finally{
       if(settleXR&&sample.sessions?.some(x=>x.mode==='immersive-vr'&&['started','ended'].includes(x.status)))
@@ -480,12 +493,18 @@ async function run(config){
       if(gpuPass.startsWith('profile'))sample.gpuPass=await evaluate('self.__xrGPU?.()');
     }
     if(lodRun?.quality)sample.quality=lodRun.quality;
-    sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue,gpuPass,lodRun?.quality);
+    sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue,gpuPass,lodRun?.quality,lodRun?.aa);
     if(prime){
       sample.variant+='-prime2';
       sample.prime=await evaluate('self.__xrPrime');
       sample.checks.prime=sample.prime?.complete===true&&sample.prime.delivered===2;
       sample.checks.ok=sample.checks.ok&&sample.checks.prime;
+    }
+    if(room){
+      sample.variant+='-room-'+room;
+      sample.room={mode:room,frames:await evaluate('self.__roomFrames||0')};
+      sample.checks.room=sample.room.frames>=15&&sample.room.frames>=sample.packed.frames*0.8;
+      sample.checks.ok=sample.checks.ok&&sample.checks.room;
     }
     if(sustained){
       sample.variant+='-60s';
