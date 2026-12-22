@@ -5,6 +5,11 @@ goal. It delivered **70.32 presentations per second** in the 72 Hz mode.
 The [Prism comparison](#prism-on-the-android-14-guest) exposed cross-eye
 sampling at the panel, fixed with a per-eye sampling boundary.
 
+The [direct image follow-up](pacific-direct-images.md) tests the WebGPU
+feature gates and RGBA8 versus BGRA8, then measures the same Monado
+swapchain with independent Vulkan and GLES producers. The matched
+GPU clocks explain the presentation drop in the lightweight probe.
+
 ## What is fast enough?
 
 The target is 37 new stereo scenes per second while the compositor
