@@ -7,13 +7,16 @@ import {setImmediate as tick} from 'node:timers/promises';
 import {setup,assess,afterSubmit} from './lod.mjs';
 import {correction} from './fixes.mjs';
 import {spec} from './controls.mjs';
+import {configureThird} from './gpu-three.mjs';
+import {configureMinute} from './gpu-sustain.mjs';
+import {configureGPU} from './gpu-workload.mjs';
 
 const page='webgpu/input-selection-benchmark.html';
 const configure=(mesh,queue,encoder='bundle',mode='lod-benchmark',scale='1')=>
   setup(spec(page),mode,'#xr-button',scale,encoder,mesh,queue);
 
 test('bounded draws schedule exactly one fresh callback after a queue slot opens',async()=>{
-  for (const limit of [1,2]){
+  for (const limit of [1,2,3]){
     const pending=new Set(),submitted=[],issued=[];
     const device={queue:{onSubmittedWorkDone(){
       return new Promise(resolve=>submitted.push(resolve));
@@ -49,8 +52,34 @@ test('explicit native-size controls and observed queue bounds',()=>{
   const check=q=>assess(sample,[],'lod-benchmark','1','bundle','original',q);
   assert(check('two').ok&&check('two').holds37&&!check('two').holds68p4);
   assert(!check('one').ok);
+  sample.packed.timing.peak=3;
+  assert(!check('two').ok&&check('three').ok);
+  sample.packed.timing.peak=4;
+  assert(!check('three').ok);
+  sample.packed.timing.peak=2;
   sample.packed.firstWorkgroups=97;
   assert(!check('two').ok);
+});
+
+test('third slot only changes the combined scheduler for either duration',()=>{
+  for(const minute of [false,true]){
+    const run=configure('original','two');
+    configureGPU(run,'combined');
+    if(minute)configureMinute(run,'combined');
+    const edits=run.catalog[page].edits;
+    const count=edits.length;
+    assert.throws(()=>configureThird(run,'profile-resolve'));
+    configureThird(run,'combined');
+    assert(run.variant.endsWith('-original-three'));
+    assert.equal(edits.length,count+1);
+    assert.equal(edits.at(-1)[1],edits.at(-1)[0].replace('next,2','next,3'));
+    assert.throws(()=>configureThird(run,'combined'));
+    if(process.env.SAMPLE_RESPONSES){
+      const read=name=>readFileSync(process.env.SAMPLE_RESPONSES+'/'+name);
+      const result=correction(page,read('base').toString(),read('input-selection-benchmark.html'),run.catalog);
+      assert(result.body.toString().includes(edits.at(-1)[1]));
+    }
+  }
 });
 
 if(process.env.SAMPLE_RESPONSES){
@@ -88,7 +117,7 @@ if(process.env.SAMPLE_RESPONSES){
 }
 
 test('measure actual callback lifecycles through the first scored window',async()=>{
-  for (const limit of [1,2]) {
+  for (const limit of [1,2,3]) {
     class GPUQueue {
       submit(){}
       onSubmittedWorkDone(){return Promise.resolve();}

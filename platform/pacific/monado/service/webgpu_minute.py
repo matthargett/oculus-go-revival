@@ -9,16 +9,30 @@ from audit import audit
 from timing import read_log, stats
 
 
-def read_sample(text):
+def queue_depth(data):
+    base = "diagnostic-lod-benchmark-1-bundle-original-"
+    variant = data.get("variant", "")
+    limit = next((n for key, n in (("two", 2), ("three", 3))
+                  if variant.startswith(base + key + "-")), None)
+    peak = data.get("packed", {}).get("timing", {}).get("peak")
+    if limit is None or type(peak) is not int or not 1 <= peak <= limit:
+        raise ValueError("missing or invalid observed JavaScript queue depth")
+    return dict(limit=limit, peak=peak)
+
+
+def read_sample(text, samples=4):
     prefix = " control-only webgpu/input-selection-benchmark.html "
     rows = [json.loads(line.partition(prefix)[2]) for line in text.splitlines() if prefix in line]
     if len(rows) != 1:
         raise ValueError("supply a single CDP benchmark invocation")
     data = rows[0]
-    if (not data.get("variant", "").startswith("diagnostic-lod-benchmark-1-bundle-original-two")
-            or not data["variant"].endswith("-60s") or not data.get("ripple") or not data.get("msaa")
+    queue_depth(data)
+    if samples not in (1, 4) or data.get("msaa") is not (samples == 4) or (
+            "-aa1-" in data["variant"]) != (samples == 1):
+        raise ValueError("sample count must match the requested variant and live checkbox")
+    if (not data["variant"].endswith("-60s") or not data.get("ripple")
             or data.get("packed", {}).get("target") != [1280, 1440, 2]):
-        raise ValueError("expected the native two-slot bundle minute with MSAA and ripple")
+        raise ValueError("expected a native bounded bundle minute with ripple")
     return data
 
 
@@ -39,7 +53,9 @@ def rates(data):
                     m["complete"] and data["checks"].get("minute") and
                     data["checks"].get("ok") and not data.get("cutoff"))
     all37 = complete and all(min(w["fps"], w["wallFps"]) >= 37 for w in windows)
-    return dict(complete=complete, all37=all37, total=m["total"], windows=windows)
+    return dict(variant=data["variant"], samples=4 if data["msaa"] else 1,
+                queue=queue_depth(data), complete=complete,
+                all37=all37, total=m["total"], windows=windows)
 
 
 def compare(data, log, surface, window):
@@ -72,6 +88,8 @@ if __name__ == "__main__":
     for name in ("cdp", "runtime", "surface"):
         p.add_argument(name, type=Path)
     p.add_argument("--window", type=int, required=True, help="window number from timing.py")
+    p.add_argument("--samples", type=int, choices=(1, 4), default=4,
+                   help="require 4× MSAA by default, or deliberately assess PACIFIC_AA=1")
     opt = p.parse_args()
-    print(json.dumps(compare(read_sample(opt.cdp.read_text()), opt.runtime.read_text(errors="replace"),
+    print(json.dumps(compare(read_sample(opt.cdp.read_text(), opt.samples), opt.runtime.read_text(errors="replace"),
                              opt.surface.read_text(errors="replace"), opt.window), allow_nan=False, indent=2))

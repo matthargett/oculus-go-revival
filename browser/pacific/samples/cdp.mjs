@@ -36,7 +36,9 @@ if((packed||probeMV)&&(input.length!==1||corrected||process.env.VARIANT||project
 if(probeMV&&(packed||input[0]!=='probe.html'))throw Error('Use probe.html alone to inspect multiview');
 const lod=packed==='lod-scene'||packed==='lod-benchmark';
 const lodScale=process.env.PACIFIC_SCALE,lodEncoder=process.env.PACIFIC_ENCODER;
-const mesh=process.env.PACIFIC_MESH,queue=process.env.PACIFIC_QUEUE;
+const mesh=process.env.PACIFIC_MESH,requestedQueue=process.env.PACIFIC_QUEUE;
+// Configure and verify the base two-slot page before changing only its cap.
+let queue=requestedQueue==='three'?'two':requestedQueue;
 if((mesh||queue)&&!lod)throw Error('Select lod-scene or lod-benchmark for mesh and queue controls');
 let catalog,assets,lodRun;
 const proofByScript={};
@@ -79,6 +81,10 @@ if(lod){
   if(capture)(await import('./quality-capture.mjs')).configureCapture(lodRun,capture);
   if(room)(await import('./room.mjs')).configureRoom(lodRun,room);
   if(gpuPass==='no-msaa'||gpuPass==='no-ripple')plan[0].variant=gpuPass;
+  if(requestedQueue==='three'){
+    (await import('./gpu-three.mjs')).configureThird(lodRun,gpuPass);
+    queue=requestedQueue;
+  }
   observer+='\n'+lodRun.observer;
 }else if(packed){
   const {setup}=await import('./packed.mjs');
