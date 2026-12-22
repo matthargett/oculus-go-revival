@@ -11,6 +11,8 @@
   addEventListener('click', e => {if (e.isTrusted) ++state.activations;}, true);
   // Keep object references outside the JSON report.
   const sessions = new WeakMap(), frames = new WeakSet();
+  const compact = typeof pacificCompactObserver !== 'undefined' && pacificCompactObserver;
+  const wrappers = compact ? new WeakMap() : null;
   function observe(proto, name, fn) {
     const native = proto?.[name];
     if (typeof native !== 'function') return;
@@ -39,7 +41,9 @@
   observe(self.XRSession?.prototype,'requestAnimationFrame',(session,native,args)=>{
     const cb=args[0], s=sessions.get(session);
     if (s && typeof cb==='function') {
-      args[0]=function(timestamp,frame) {
+      const cached=wrappers?.get(session);
+      if(cached?.cb===cb)args[0]=cached.wrapper;
+      else args[0]=function(timestamp,frame) {
         ++s.callbacks;
         s.inputs=Math.max(s.inputs, session.inputSources.length);
         const layers=session.renderState.layers;
@@ -63,6 +67,7 @@
         }
         return result;
       };
+      if(wrappers&&cached?.cb!==cb)wrappers.set(session,{cb,wrapper:args[0]});
     }
     return native.apply(session,args);
   });

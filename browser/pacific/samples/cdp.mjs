@@ -50,6 +50,10 @@ const capture=process.env.PACIFIC_CAPTURE;
 const room=process.env.PACIFIC_ROOM;
 const aa=process.env.PACIFIC_AA;
 const balanced=process.env.PACIFIC_GEOMETRY;
+const meter=process.env.PACIFIC_OBSERVER;
+if(meter!==undefined&&(meter!=='compact'||packed!=='lod-benchmark'||gpuPass!=='combined'||capture))
+  throw Error('Use PACIFIC_OBSERVER=compact on a combined benchmark without capture');
+const lowAlloc=meter?await import('./compact-observer.mjs'):null;
 if(balanced!==undefined&&(balanced!=='balanced'||!grid||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
   throw Error('PACIFIC_GEOMETRY=balanced requires combined plus a grid');
 if(aa!==undefined&&(aa==='1'&&gpuPass!=='combined'||!['1','4'].includes(aa)||!tune||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
@@ -90,6 +94,7 @@ if(lod){
     queue=requestedQueue;
   }
   observer+='\n'+lodRun.observer;
+  if(lowAlloc)observer=lowAlloc.scope(observer);
 }else if(packed){
   const {setup}=await import('./packed.mjs');
   ({catalog,assets}=setup(plan[0],packed,spec('vr-barebones.html').selector));
@@ -424,8 +429,11 @@ async function run(config){
   const observeGap=sustained?(await import('./gpu-sustain.mjs')).watch():null;
   const stalls=[];
   const query=serialized(snapshot,config);
+  let polls=0;
   for(;;){
-    await wait(300);
+    const pause=lowAlloc?lowAlloc.delay(sample,!!sustained):300;
+    await wait(lowAlloc?Math.min(remaining(deadline),pause):pause);
+    ++polls;
     await checkSite(url);
     sample=await evaluate(sustained?
       `Object.assign((${query}),{flight:self.__xrFlight?.()})`:query);
@@ -527,6 +535,10 @@ async function run(config){
       sample.room={mode:room,frames:await evaluate('self.__roomFrames||0')};
       sample.checks.room=sample.room.frames>=15&&sample.room.frames>=sample.packed.frames*0.8;
       sample.checks.ok=sample.checks.ok&&sample.checks.room;
+    }
+    if(lowAlloc){
+      sample.variant+='-compact-observer';
+      sample.observer={mode:meter,polls};
     }
     if(sustained){
       sample.variant+='-60s';
