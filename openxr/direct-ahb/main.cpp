@@ -71,6 +71,7 @@ struct App {
     bool running,quit,inspect;
     unsigned frames,verified,transfers,beginFrame;
     int64_t first,start;
+    int seconds;
     PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client;
     PFNEGLCREATEIMAGEKHRPROC createImage;
     PFNEGLDESTROYIMAGEKHRPROC destroyImage;
@@ -92,6 +93,9 @@ struct App {
         useVulkan=env->CallIntMethod(intent,env->GetMethodID(env->GetObjectClass(intent),
             "getIntExtra","(Ljava/lang/String;I)I"),env->NewStringUTF("vk"),0);
         CHECK(!env->ExceptionCheck());
+        seconds=env->CallIntMethod(intent,env->GetMethodID(env->GetObjectClass(intent),
+            "getIntExtra","(Ljava/lang/String;I)I"),env->NewStringUTF("seconds"),10);
+        CHECK(!env->ExceptionCheck() && (seconds==10 || (!inspect && seconds==120)));
         PFN_xrInitializeLoaderKHR loader;
         XR(xrGetInstanceProcAddr(XR_NULL_HANDLE,"xrInitializeLoaderKHR",
             reinterpret_cast<PFN_xrVoidFunction*>(&loader)));
@@ -398,7 +402,7 @@ struct App {
         auto t=now();
         if(!first)first=t;
         if(!start && t-first>=2000000000LL){start=t;beginFrame=frames;}
-        if(start && t-start>=(inspect?5000000000LL:10000000000LL)){
+        if(start && t-start>=((inspect?5:seconds)*1000000000LL)){
             LOG("window=%lld,%lld intervals=%u fps=%.3f check=%d",(long long)start,(long long)t,
                 frames-beginFrame,1e9*(frames-beginFrame)/double(t-start),inspect);
             quit=true;
