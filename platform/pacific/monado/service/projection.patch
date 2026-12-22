@@ -1,0 +1,47 @@
+diff --git a/src/xrt/state_trackers/oxr/oxr_session_frame_end.c b/src/xrt/state_trackers/oxr/oxr_session_frame_end.c
+index df0773f..d1c7de1 100644
+--- a/src/xrt/state_trackers/oxr/oxr_session_frame_end.c
++++ b/src/xrt/state_trackers/oxr/oxr_session_frame_end.c
+@@ -1269,0 +1270 @@ verify_passthrough_layer(struct xrt_compositor *xc,
++ * @param shared Optional relation local to one projection layer only.
+@@ -1278,0 +1280 @@ handle_space(struct oxr_logger *log,
++             struct xrt_space_relation *shared,
+@@ -1306,6 +1308,10 @@ handle_space(struct oxr_logger *log,
+-	XrResult ret = oxr_space_locate_device(log, head_xdev, spc, timestamp, &T_space_xdev);
+-	if (ret != XR_SUCCESS) {
+-		return false;
+-	}
+-	if (T_space_xdev.relation_flags == 0) {
+-		return false;
++	if (shared && shared->relation_flags != 0) {
++		T_space_xdev = *shared;
++	} else {
++		XrResult ret = oxr_space_locate_device(log, head_xdev, spc, timestamp, &T_space_xdev);
++		if (ret != XR_SUCCESS || T_space_xdev.relation_flags == 0) {
++			return false;
++		}
++		if (shared) {
++			*shared = T_space_xdev;
++		}
+@@ -1342 +1348 @@ submit_quad_layer(struct oxr_session *sess,
+-	if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, &pose)) {
++	if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, NULL, &pose)) {
+@@ -1407,0 +1414,3 @@ submit_projection_layer(struct oxr_session *sess,
++	// The reference space, head device and timestamp are common to
++	// this projection. Keep each view pose and its FOV independent.
++	struct xrt_space_relation common = XRT_SPACE_RELATION_ZERO;
+@@ -1412 +1421 @@ submit_projection_layer(struct oxr_session *sess,
+-		if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, &pose[i])) {
++		if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, &common, &pose[i])) {
+@@ -1532 +1541 @@ submit_cube_layer(struct oxr_session *sess,
+-	if (!handle_space(log, sess, spc, &pose, oxr_timestamp, &data.cube.pose)) {
++	if (!handle_space(log, sess, spc, &pose, oxr_timestamp, NULL, &data.cube.pose)) {
+@@ -1560 +1569 @@ submit_cylinder_layer(struct oxr_session *sess,
+-	if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, &pose)) {
++	if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, NULL, &pose)) {
+@@ -1610 +1619 @@ submit_equirect1_layer(struct oxr_session *sess,
+-	if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, &pose)) {
++	if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, NULL, &pose)) {
+@@ -1672 +1681 @@ submit_equirect2_layer(struct oxr_session *sess,
+-	if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, &pose)) {
++	if (!handle_space(log, sess, spc, pose_ptr, oxr_timestamp, NULL, &pose)) {
