@@ -62,7 +62,8 @@ export function configurePage(config) {
   const knob={'no-spacewarp':'use_space_warp',stereo:'layer-is-stereo','no-projection':'use-projection-layer'}[config.variant];
   if(!knob) return false;
   const box=document.getElementById(knob);
-  if(!box || box.disabled)return false;
+  if(!box)return false;
+  if(box.disabled)return config.fork===true&&config.variant==='no-spacewarp'&&!box.checked;
   const target=config.variant==='stereo';
   if(box.checked!==target)box.click();
   return box.checked===target;

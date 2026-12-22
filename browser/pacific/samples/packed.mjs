@@ -53,6 +53,7 @@ export function assess(sample,modules,mode){
   };
   if(mode==='scene'||mode==='benchmark'){
     checks.drawn=p?.frames>=15&&p.draws>=p.frames;
+    if(p?.nativeDraws)checks.native=p.nativeFrames===p.frames&&p.readSource==='XR multiview array layers';
     if(sample.fork&&p?.target){
       checks.copies=p.verifiedCopies>=15;
       if(mode==='benchmark')checks.active=p.firstDispatch===2&&p.firstWorkgroups===793;
