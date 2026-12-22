@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Diagnostic only. Require both exact trace filters before enabling either.
+#if TEST_PACIFIC_SF_KGSL
+#include "kgsl-compact.h"
+#endif
 struct sf_pulse_state {
     int armed, pid, running;
     char row[4096];
@@ -80,7 +83,11 @@ static int sf_pulse_start(int dir, int pid) {
 
 // Use the existing benchmark marker, never open a shell-supplied filename.
 static int sf_pulse_toggle(int dir, int out, struct sf_pulse_state *s, int gpu) {
+#if TEST_PACIFIC_SF_KGSL
+    int wanted = gpu;
+#else
     int wanted = !gpu && access("/data/local/tmp/apptest/warp-deadline-enabled", F_OK) == 0;
+#endif
     if (wanted && !s->armed) {
         s->armed = 1;
         int pid = sf_pulse_pid();
@@ -107,8 +114,13 @@ static int sf_pulse_record(const char *line, int pid, char *out, size_t size) {
     int sw = end != NULL;
     if (!end)
         end = strstr(line, ": sched_wakeup: ");
-    if (!end)
+    if (!end) {
+#if TEST_PACIFIC_SF_KGSL
+        return kgsl_compact_row(line, out, size);
+#else
         return 0;
+#endif
+    }
     const char *from = end;
     while (from > line && ((from[-1] >= '0' && from[-1] <= '9') || from[-1] == '.'))
         --from;
@@ -157,6 +169,13 @@ static int sf_pulse_filter(struct sf_pulse_state *s, const char *buf, size_t cou
             continue;
         s->row[s->used] = 0;
         int n = sf_pulse_record(s->row, s->pid, out + total, size - total);
+#if TEST_PACIFIC_SF_KGSL
+        // Unknown event types are discarded. No raw task names go to shell.
+        if (n == -1 || n == 0)
+            return -1;
+        if (n > 0)
+            total += (size_t)n;
+#else
         if (n < 0)
             return -1;
         if (!n) {
@@ -167,6 +186,7 @@ static int sf_pulse_filter(struct sf_pulse_state *s, const char *buf, size_t cou
         } else {
             total += (size_t)n;
         }
+#endif
         s->used = 0;
     }
     return (int)total;

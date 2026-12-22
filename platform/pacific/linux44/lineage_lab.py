@@ -113,6 +113,8 @@ DISPLAY_AUDITS = {
 
 def display_profile(args):
     path = getattr(args, "profile_display", None)
+    if getattr(args, "profile_leader_kgsl", False):
+        require(getattr(args, "profile_sf_leader", False), "KGSL batch capture requires --profile-sf-leader")
     if getattr(args, "profile_sf_leader", False) or getattr(args, "profile_fence_cpu", False):
         require(getattr(args, "profile_fences", False), "pulse diagnostics require --profile-fences")
     if getattr(args, "profile_fences", False):
@@ -406,6 +408,7 @@ class Lineage:
                                 f"-DTEST_IMU_CALIBRATE={int(self.args.imu_calibrate)}",
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
                                 f"-DTEST_PACIFIC_FENCES={int(getattr(self.args, 'profile_fences', False))}",
+                                f"-DTEST_PACIFIC_SF_KGSL={int(getattr(self.args, 'profile_leader_kgsl', False))}",
                                 f"-DTEST_PACIFIC_SF_LEADER={int(getattr(self.args, 'profile_sf_leader', False))}",
                                 f"-DTEST_PACIFIC_FENCE_CPU={int(getattr(self.args, 'profile_fence_cpu', False))}",
                                 f"-DTEST_PACIFIC_CPU={int(self.args.interactive_cpu)}",
@@ -606,6 +609,7 @@ if __name__ == "__main__":
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
     cli.add_argument("--profile-fences", action="store_true", help="record bounded Pacific thermal and GPU events in RAM")
     cli.add_argument("--profile-fence-cpu", action="store_true", help="add CPU policy transitions to the fence trace")
+    cli.add_argument("--profile-leader-kgsl", action="store_true", help="join compact KGSL queue events to the SF leader trace")
     cli.add_argument("--profile-sf-leader", action="store_true", help="track SF leader scheduling and CPU transitions during timewarp deadline testing")
     cli.add_argument("--kgsl-min-trial", action="store_true",
                      help="try the 510 MHz KGSL minimum for uptime 158 to 292 seconds")
