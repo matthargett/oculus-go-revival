@@ -1,0 +1,12 @@
+--- a/src/xrt/compositor/multi/comp_multi_system.c
++++ b/src/xrt/compositor/multi/comp_multi_system.c
+@@ -29,0 +30 @@
++#include "multi/pacific_warp_cpus.h"
+@@ -531,0 +533 @@
++	struct pacific_warp_cpus preference = {0};
+@@ -550,0 +553 @@
++			pacific_warp_cpus_leave(&preference);
+@@ -560,0 +564 @@
++		pacific_warp_cpus_enter(&preference);
+@@ -622,0 +627 @@
++	pacific_warp_cpus_leave(&preference);
