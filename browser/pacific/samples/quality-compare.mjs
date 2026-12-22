@@ -27,9 +27,15 @@ export function readCapture(folder){
   return {m,pixels};
 }
 
-function mask(pixels,channel,w,h){
+// The sample's opaque FPS panel projects to the bottom center of the
+// benchmark crop. Its green digits and moving bar are not part of the knot.
+// Keep every pixel on either side, including the bottom of the rotated mesh.
+const fpsPanel={x:411,y:330,width:74,height:54};
+function mask(pixels,channel,w,h,skip){
   const inside=new Uint8Array(w*h),edges=[];
   for(let i=0;i<inside.length;++i){
+    if(skip&&i>=skip.y*w&&i<(skip.y+skip.height)*w&&
+       i%w>=skip.x&&i%w<skip.x+skip.width)continue;
     const pos=i*4;
     inside[i]=Number(pixels[pos+channel]-Math.max(pixels[pos+1-channel],pixels[pos+2])>=12);
   }
@@ -54,8 +60,8 @@ function distance(from,to){
 }
 const round=x=>Math.round(x*10000)/10000;
 
-export function compareShape(a,b,w,h,channel){
-  const A=mask(a,channel,w,h),B=mask(b,channel,w,h);
+export function compareShape(a,b,w,h,channel,skip){
+  const A=mask(a,channel,w,h,skip),B=mask(b,channel,w,h,skip);
   let common=0,area=0,squared=0,absolute=0;
   for(let i=0;i<w*h;++i){
     if(!A.inside[i]&&!B.inside[i])continue;
@@ -84,7 +90,7 @@ export function compare(reference,candidate){
     if(!(i&1))eyePairs.push({phase:i>>1,referenceEqual:a.pixels[i].equals(a.pixels[i+1]),
       candidateEqual:b.pixels[i].equals(b.pixels[i+1])});
     for(const channel of [0,1]){
-      const stats=compareShape(a.pixels[i],b.pixels[i],w,h,channel);
+      const stats=compareShape(a.pixels[i],b.pixels[i],w,h,channel,fpsPanel);
       if(stats.unionPixels<1000)throw Error('Insufficient target geometry');
       details.push({phase:i>>1,eye:i&1,shape:a.m.quality.meshes[channel].name,...stats});
     }
@@ -92,7 +98,7 @@ export function compare(reference,candidate){
   const worst={};
   for(const key of ['iou','mae','rmse','edgeP95','edgeMax'])
     worst[key]=(key==='iou'?Math.min:Math.max)(...details.map(d=>d[key]));
-  return {reference:a.m.quality,candidate:b.m.quality,samples:[a.m.samples??4,b.m.samples??4],worst,eyePairs,details};
+  return {reference:a.m.quality,candidate:b.m.quality,samples:[a.m.samples??4,b.m.samples??4],fpsPanel,worst,eyePairs,details};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
