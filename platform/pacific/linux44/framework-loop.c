@@ -406,6 +406,9 @@ static void run_app_checks(void) {
 #include "probe-venus.h"
 #undef report
 #endif
+#if TEST_ACTIVITIES && TEST_PACIFIC_CPU && TEST_KGSL_MIN
+#include "kgsl-min.h"
+#endif
 
 int main(int argc,char **argv) {
 #if TEST_ZYGOTE
@@ -424,6 +427,9 @@ int main(int argc,char **argv) {
 #endif
 #if TEST_ACTIVITIES && TEST_PACIFIC_CPU
     interactive();
+#if TEST_KGSL_MIN
+    pacific_gpu_trial();
+#endif
 #endif
 #if TEST_PACIFIC_FENCES
     pulse();
