@@ -234,6 +234,7 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='l
     checks.disparity=p?.reads?.some(r=>r.distinct>8&&r.detail.every(x=>x>8))||false;
   }else{
     if(gpuPass==='no-ripple')checks.ripples=p?.firstDispatch===0&&p?.totals.dispatches===0&&p?.totals.groups===0;
+    if(gpuPass?.endsWith('bgra-combined'))checks.format=p?.format==='bgra8unorm';
     checks.scored=sample.ripple===(gpuPass!=='no-ripple')&&sample.msaa===(gpuPass!=='no-msaa')&&
         xr?.firstLoad?.fps>0&&/Benchmark result/.test(sample.text);
     if(gpuPass?.startsWith('profile')){
