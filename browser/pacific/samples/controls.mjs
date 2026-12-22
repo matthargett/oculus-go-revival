@@ -129,7 +129,7 @@ export function finished(config,s,elapsed,clicked) {
       (s.compatibility?.submitted>=15&&s.compatibility.validated>=1&&/needsRedraw cleared/.test(s.text))||elapsed>=15000;
   if(config.redraw)return /needsRedraw cleared|Error:/.test(s.text)||elapsed>=10000;
   if(config.probe)return /30-stereo-submissions/.test(s.text)||elapsed>=10000;
-  if(config.videoStats&&config.variant==='everest-vp9')
+  if(config.videoStats&&(config.variant==='everest-vp9'||config.original&&config.media))
     return x.completed>=15&&s.video?.layer?.elapsed>=3000&&s.video.layer.presented>0||elapsed>=18000;
   if(config.videoStats)return x.completed>=15&&s.video?.elapsed>=3000||elapsed>=10000;
   if(config.media)return x.completed>=15||elapsed>=10000;
