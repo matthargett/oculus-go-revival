@@ -13,6 +13,7 @@ import java.util.zip.*;
 final class SampleServer {
     static final String COMMIT = "6d548461574f733e2d0578deb32b6f0387735dab";
     static final String DIGEST = "c615cc92b333e7e9c6411c99d1a25ec8395b872723ddeb8b06a5a169658a3429";
+    static final String BENCHMARK_DIGEST = "d9da6aac945e7a9a88e029421c4f5a77dc0b5a7f8f17ba0312b5de72f00a5a53";
     static final String TREE = "webxr-samples-" + COMMIT + "/";
     static final int PORT = 37919;
     static final String HOST = "127.0.0.1:" + PORT;
@@ -36,6 +37,7 @@ final class SampleServer {
     static final String BUNNY = "media/video/bbb-sunflower-540p2-1min.webm";
     final Events events;
     File everest;
+    boolean benchmarkOnly;
     boolean substitute;
     boolean originalMedia,referenceMedia,packetMedia,compactMedia;
     int mediaThreads=3;
@@ -58,7 +60,10 @@ final class SampleServer {
     }
 
     void run(File source) throws Exception {
-        verify(source, DIGEST);
+        if (benchmarkOnly && (originalMedia || substitute || everest != null))
+            throw new IOException("Media unavailable in benchmark archive");
+        verify(source, benchmarkOnly ? BENCHMARK_DIGEST : DIGEST);
+        if (benchmarkOnly) events.log("archive:benchmark");
         if (everest!=null) {
             verify(everest, EVEREST_SHA256);
             events.log("everest:4.3k");

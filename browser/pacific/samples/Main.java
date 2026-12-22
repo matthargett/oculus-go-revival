@@ -29,6 +29,7 @@ public final class Main extends Activity implements SampleServer.Events {
         if (!SampleServer.safe(sample) || !sample.endsWith(".html")) {log("invalid page");return;}
         if (getIntent().getBooleanExtra("everest",false))
             server.everest=new File("/data/local/tmp/apks/everest.mp4");
+        server.benchmarkOnly=getIntent().getBooleanExtra("benchmarkOnly",false);
         server.substitute=getIntent().getBooleanExtra("substitute",false);
         server.originalMedia=getIntent().getBooleanExtra("originalMedia",false);
         if(server.originalMedia){
