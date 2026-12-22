@@ -13,7 +13,23 @@ landscape output. It uses the Go v6 lens mesh, a nominal 63.5 mm IPD and
 the existing calibrated system IMU daemon. The service checks the UID of
 the daemon and reads poses on a dedicated thread. The driver has no
 position tracking or controllers. On stale data it retains the last
-orientation and drops the tracked flag. It does not predict motion.
+orientation and drops the tracked flag.
+
+The service uses Monado's relation history to estimate angular velocity
+from successive independent fused poses. It extrapolates orientation to
+the requested time for up to four 72 Hz periods from the last gyro
+timestamp. Both IMU streams must still be at most 25 ms old. Resets,
+invalid packets and data gaps clear the history. A request before the
+latest sample or beyond the supported horizon receives no extrapolation.
+The orientation provider leaves the position untracked at the seated origin.
+
+An isolated self-test checks a known rotation at 1 rad/s, 40 ms ahead,
+and rejects single-sample, stale, reset and out-of-window predictions.
+Only the real pose socket feeds the HMD. The PacificHMD counters count
+callbacks across the headset and both eye poses, including compositor
+requests. beyondTwo counts successful predictions beyond the original
+two-period cutoff. Neither this test nor fixed-head captures measure
+dynamic tracking accuracy or motion-to-photon latency.
 
 ## Private build
 
