@@ -54,7 +54,7 @@ struct PageSchedulerImpl : std::enable_shared_from_this<PageSchedulerImpl> {
 // METHODS
 enum class XRVisibilityState { HIDDEN, VISIBLE_BLURRED, VISIBLE };
 struct Scheduler { PageSchedulerImpl* page; PageSchedulerImpl* GetPageScheduler(){ return page; } };
-struct Frame { Scheduler scheduler; Scheduler* GetFrameScheduler(){ return &scheduler; } };
+struct Frame { Scheduler scheduler; bool attached=true; Scheduler* GetFrameScheduler(){ return attached?&scheduler:nullptr; } };
 struct LocalDOMWindow { Frame* frame; Frame* GetFrame(){ return frame; } };
 template<class T> T* To(T* ptr){ return ptr; }
 struct Session {
@@ -82,6 +82,10 @@ int main() {
     Session inline_session(false,&ctx), detached(true,nullptr);
     inline_session.update();
     detached.update();
+    f.attached=false;
+    Session detaching(true,&ctx);
+    detaching.update();
+    f.attached=true;
     ordinary->background();
     ordinary->wait(59); assert(!ordinary->frozen);
     ordinary->wait(1); assert(ordinary->frozen);
