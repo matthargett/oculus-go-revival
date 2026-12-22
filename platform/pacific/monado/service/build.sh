@@ -36,6 +36,7 @@ if [[ ${PACIFIC_CUBE:-0} == 1 || ${PACIFIC_VK_CUBE:-0} == 1 ]]; then
     fi
     cube=ON
 fi
+if [[ ${PACIFIC_DEADLINE:-0} == 1 ]]; then PACIFIC_PHASE=1; fi
 if [[ ${PACIFIC_RECOVERY:-0} == 1 ]]; then PACIFIC_HANDOFF=1; fi
 if [[ ${PACIFIC_HANDOFF:-0} == 1 ]]; then PACIFIC_BOUNDED=1; fi
 if [[ ${PACIFIC_BOUNDED:-0} == 1 ]]; then PACIFIC_PHASE=1; fi
@@ -79,6 +80,10 @@ if [[ ${PACIFIC_RECOVERY:-0} == 1 ]]; then
 fi
 if [[ ${PACIFIC_DIRECT_AHB:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/direct-ahb.patch")
+fi
+if [[ ${PACIFIC_DEADLINE:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/deadline.patch")
+    cp "$here/pacific_deadline.h" "$src/src/xrt/compositor/main/"
 fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
