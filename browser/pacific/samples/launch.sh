@@ -23,6 +23,7 @@ test -r "$apks/WebSamples.apk"
 test -r "$apks/samples.zip"
 features=OpenXR,WebXRWebGPUBinding
 blink=
+angle=
 everest=false
 substitute=false
 for arg in "$@"; do
@@ -31,10 +32,17 @@ for arg in "$@"; do
     --substitute) substitute=true ;;
     --media-binding) blink="${blink:+$blink,}WebXRMediaBinding" ;;
     --frame-rate) blink="${blink:+$blink,}WebXRFrameRate" ;;
+    --angle-xr) angle=--use-cmd-decoder=passthrough ;;
     --layers) features=OpenXR,WebXRWebGPUBinding,WebXRLayers ;;
     *) echo "Unknown launch option" >&2; exit 2 ;;
   esac
 done
+
+# The Android XR binding disables ANGLE locally. Let only compatible
+# processes choose Vulkan and avoid a process-wide implementation override.
+if test -n "$angle"; then
+  features=OpenXR,WebXRWebGPUBinding,WebXRLayers,DefaultANGLEVulkan,SkipVulkanBlocklist
+fi
 
 cmd package path "$browser"
 $t timeout -s KILL 16 cmd package install -r --user 0 "$apks/WebSamples.apk"
@@ -65,7 +73,7 @@ if test "$previous" != 1; then
   cmd settings put global adb_enabled 1
   test "$(cmd settings get global adb_enabled)" = 1
 fi
-echo "_ --disable-fre --no-first-run --disable-background-networking --remote-debugging-port=0 --force-webxr-runtime=openxr --enable-features=$features --enable-webgpu-developer-features ${blink:+--enable-blink-features=$blink}" >>"$file"
+echo "_ --disable-fre --no-first-run ${angle:+$angle }--disable-background-networking --remote-debugging-port=0 --force-webxr-runtime=openxr --enable-features=$features --enable-webgpu-developer-features ${blink:+--enable-blink-features=$blink}" >>"$file"
 $t chmod 0644 "$file"
 cmd activity start --user 0 -n "$pkg/.Main" --ez everest "$everest" --ez substitute "$substitute"
 # If a failed session leaves XrHostActivity in front, return to Chrome.
