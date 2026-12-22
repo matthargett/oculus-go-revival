@@ -1,0 +1,12 @@
+{
+  "commit": "5d67343edd1058dc111d3effae58f1e9543933d8",
+  "files": {
+    "layers-samples/proj-multiview.html": "386607dec481c29355a72f459bed5d1d46a5948b5f57c19feec15ca28dd4a4a1",
+    "layers-samples/input-selection-spacewarp.html": "939a504484611a8b1e9a678a46f05533d35ee85a586e27a807fca872e2454cd9",
+    "tests/sponza.html": "11db62f468099613ebb361961e5eed9708a7bbabeb42b51c38a79a2b8c2f0190",
+    "webgpu/input-selection-benchmark.html": "9a03322f5c98652a61b1d6f5e298356f330c8df3a3b6dbe0e3facc3cb6cb8e95",
+    "js/webxr-sample-app.js": "6aaa95a2c57af9721150ae5110a6b080f478590b541dfd13916b06a3179589f6",
+    "js/render/core/renderer.js": "cb37fa555fae93e4f50f1ded18cbc86d806c1daec13db279c6e23e8d5f71bee4",
+    "js/render/core/renderer-gpu.js": "bc1560ac9a0d1dff66b9e3c221ae4d69c0167ab9ba8353f386ae2ac28dacf7fc"
+  }
+}
