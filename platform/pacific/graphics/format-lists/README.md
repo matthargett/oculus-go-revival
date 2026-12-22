@@ -44,10 +44,15 @@ Run the [capability APK](../../monado/service/caps) before the browser.
 The default boot remains unchanged. A reboot removes both the adapter
 and the guest.
 
+The format-list profile also includes [provoking vertex support](PROVOKING.md)
+for the exact Pixel driver. For the original behavior add `--no-provoking-vertex`
+both when building this volume and when invoking lineage_lab.py.
+The mapper test below selects its pinned digest from the input profile.
+
 The HAL opens the digest-pinned, unchanged Pixel driver at a second
-path in the same vendor namespace. Four instance dispatch slots change.
-Enumeration appends one revision-1 extension and respects short output
-arrays. Device creation consumes that one name in a temporary copy,
+path in the same vendor namespace. The format-list handling uses four instance dispatch slots.
+It appends the revision-1 format-list extension and respects short output
+arrays. Device creation consumes the name in a temporary copy,
 retaining other extensions, layers and allocation callbacks. For the core and KHR
 physical-device image-format queries, omit just the list hint. Forward
 all other nodes, including external-memory options, and preserve the
@@ -143,7 +148,3 @@ Run 255 passed all 464 Vulkan rays across six faces and both eyes
 on direct import. Direct GLES import crashed inside libGLESv2_adreno.so
 at offsets 0x1bec64 and 0x12cbd0 on cube storage import. Keep the GLES
 face copy. Neither finding suggests changing shader instructions.
-
-A separate [provoking vertex experiment](PROVOKING.md) uses this adapter
-to select last-vertex flat shading on the exact Pixel driver. The normal
-format-list build does not enable that code.

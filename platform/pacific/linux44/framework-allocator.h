@@ -4,7 +4,13 @@
 #include "framework-imu.h"
 #endif
 static void vendor_root(void) {
-#if TEST_MAPPER_CUBE_PROBE
+#if TEST_MAPPER_CUBE_PROBE && TEST_PROVOKING_VERTEX
+    const int bytes=11804672;
+    const char *hash="082be7339221a6375c8b1d8e343a8d6e852ba13612b93d4752dae0e40667e2a4";
+#elif TEST_FORMAT_LISTS && TEST_PROVOKING_VERTEX
+    const int bytes=11804672;
+    const char *hash="b30484bd300d1b3080a7da67911c95c6cde04afcee2ad23d8d95e6bd4741d278";
+#elif TEST_MAPPER_CUBE_PROBE
     const int bytes=11804672;
     const char *hash="eaec520a77c220a7533f37c2b988f57d735d16e0f22c6ea9a7f2b8ad99c7d9df";
 #elif TEST_FORMAT_LISTS
