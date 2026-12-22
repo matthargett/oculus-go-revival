@@ -2,7 +2,7 @@
 // Observe the existing bounded queue, without scheduling any frames or work.
 ({mode,observe,issue,summary,active,measuring})=>{
   const state={mode,enabled:false,attempts:0,samples:0,invalid:0,overlaps:0,
-    resolvePasses:0,blocks:0};
+    resolvePasses:0,directPasses:0,blocks:0};
   const rows=[],waiting=[],pending=new WeakMap(),finished=new WeakMap();
   const stride=6,capacity=16;
   let device,block,current,serial=0;
@@ -58,8 +58,12 @@
     return native.apply(ctx,args);
   });
   observe(self.GPUCommandEncoder?.prototype,'beginRenderPass',(ctx,native,args)=>{
-    if(active()&&args[0]?.colorAttachments?.[0]?.resolveTarget){
-      ++state.resolvePasses;
+    if(active()){
+      const color=args[0]?.colorAttachments?.[0];
+      if(color?.resolveTarget)++state.resolvePasses;
+      else if(color?.view&&color.storeOp==='store'&&color.loadOp==='clear'&&
+              args[0].depthStencilAttachment?.depthStoreOp==='discard')++state.directPasses;
+      else ++state.invalid;
       const job=pending.get(ctx);
       if(job){
         if(job.eyes>=2||args[0].timestampWrites)++state.invalid;
@@ -136,8 +140,8 @@
       const v=r.v;
       epoch??=v[0];
       add('ripple',ms(v[1]-v[0]));
-      add('leftResolveAndDraw',ms(v[3]-v[2]));
-      add('rightResolveAndDraw',ms(v[5]-v[4]));
+      add(state.directPasses?'leftDraw':'leftResolveAndDraw',ms(v[3]-v[2]));
+      add(state.directPasses?'rightDraw':'rightResolveAndDraw',ms(v[5]-v[4]));
       add('interPass',ms(v[2]-v[1]+v[4]-v[3]));
       add('firstToLast',ms(v[5]-v[0]));
       add('submitToDoneJS',r.done-r.submit);

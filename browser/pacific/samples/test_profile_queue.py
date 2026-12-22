@@ -25,6 +25,26 @@ class TestQueue(unittest.TestCase):
         self.assertEqual(report['ms']['gpu_between_frames']['mean'], 2.3333)
         self.assertEqual(report['cpu_minus_gpu_per_interval_ms'], 0)
 
+    def test_js_only(self):
+        rows = [r[:7] for r in frames()]
+        g = dict(mode='queue-timing', samples=4, attempts=4, trace=rows, invalid=0)
+        data = dict(queueTiming=g, checks=dict(ok=True), packed=dict(timing=dict(peak=2)),
+                    variant='diagnostic-lod-benchmark-1-bundle-original-two-combined-queue-timing')
+        prefix = '123 control-only webgpu/input-selection-benchmark.html '
+        self.assertEqual(read(prefix+json.dumps(data)), (rows, 2, 2))
+        result = analyze(rows)
+        self.assertNotIn('ripple', result['ms'])
+        phases=result['complete_intervals_ms'].copy()
+        total=phases.pop('js_submit_interval')
+        self.assertTrue(all(part['n']==total['n'] for part in phases.values()))
+        self.assertAlmostEqual(sum(part['mean'] for part in phases.values()),total['mean'])
+        self.assertEqual(result['blocked_requests'], 2)
+        for k,v in result['ms'].items():
+            self.assertEqual(v, analyze(frames())['ms'][k])
+        data['gpuPass'] = g
+        with self.assertRaises(ValueError):
+            read(prefix+json.dumps(data))
+
     def test_three_slots(self):
         rows=frames()
         for r in rows:
