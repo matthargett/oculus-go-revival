@@ -55,6 +55,10 @@ if [[ ${PACIFIC_HANDOFF:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/handoff.patch")
     cp "$here/pacific_handoff.h" "$src/src/xrt/compositor/multi/"
 fi
+if [[ ${PACIFIC_CLIENT_TIMING:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/client.patch")
+    cp "$here/pacific_client.h" "$src/src/xrt/state_trackers/oxr/"
+fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
 python3 -B "$repo/openxr/prism14/lens.py" "$PACIFIC_MESH" "$driver/lens.h"

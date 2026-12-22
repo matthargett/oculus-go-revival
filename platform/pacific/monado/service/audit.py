@@ -51,6 +51,10 @@ def feedback(log):
             continue
         fields = list(map(int, m[2].split()))
         if m[1] == 'C':
+            if len(fields) == 11:  # Optional client swapchain metadata.
+                continue
+            if len(fields) != len(Clock._fields):
+                raise ValueError('invalid PacificM C record')
             c = Clock(*fields)
             if c.desired in clocks:
                 raise ValueError('duplicate prediction')

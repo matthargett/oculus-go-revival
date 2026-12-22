@@ -1,0 +1,56 @@
+diff --git a/src/xrt/state_trackers/oxr/actions/oxr_api_action.c b/src/xrt/state_trackers/oxr/actions/oxr_api_action.c
+index 3fbe8f7..abdd763 100644
+--- a/src/xrt/state_trackers/oxr/actions/oxr_api_action.c
++++ b/src/xrt/state_trackers/oxr/actions/oxr_api_action.c
+@@ -13,0 +14 @@
++#include "../pacific_client.h"
+@@ -133,0 +135 @@ oxr_xrSyncActions(XrSession session, const XrActionsSyncInfo *syncInfo)
++	PACIFIC_CLIENT_CALL('S');
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_instance.c b/src/xrt/state_trackers/oxr/oxr_api_instance.c
+index 712344b..abbca0c 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_instance.c
++++ b/src/xrt/state_trackers/oxr/oxr_api_instance.c
+@@ -14,0 +15 @@
++#include "pacific_client.h"
+@@ -240,0 +242 @@ oxr_xrPollEvent(XrInstance instance, XrEventDataBuffer *eventData)
++	PACIFIC_CLIENT_CALL('P');
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_session.c b/src/xrt/state_trackers/oxr/oxr_api_session.c
+index a29edce..93b5c43 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_session.c
++++ b/src/xrt/state_trackers/oxr/oxr_api_session.c
+@@ -20,0 +21,2 @@
++#define PACIFIC_CLIENT_IMPLEMENTATION
++#include "pacific_client.h"
+@@ -138,0 +141 @@ oxr_xrWaitFrame(XrSession session, const XrFrameWaitInfo *frameWaitInfo, XrFrame
++	PACIFIC_CLIENT_CALL('W');
+@@ -155,0 +159 @@ oxr_xrBeginFrame(XrSession session, const XrFrameBeginInfo *frameBeginInfo)
++	PACIFIC_CLIENT_CALL('B');
+@@ -181,0 +186 @@ oxr_xrEndFrame(XrSession session, const XrFrameEndInfo *frameEndInfo)
++	PACIFIC_CLIENT_CALL('E');
+@@ -240,0 +246 @@ oxr_xrLocateViews(XrSession session,
++	PACIFIC_CLIENT_CALL('V');
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_space.c b/src/xrt/state_trackers/oxr/oxr_api_space.c
+index 8526b66..6e6dd7f 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_space.c
++++ b/src/xrt/state_trackers/oxr/oxr_api_space.c
+@@ -16,0 +17 @@
++#include "pacific_client.h"
+@@ -224,0 +226 @@ oxr_xrLocateSpace(XrSpace space, XrSpace baseSpace, XrTime time, XrSpaceLocation
++	PACIFIC_CLIENT_CALL('L');
+diff --git a/src/xrt/state_trackers/oxr/oxr_api_swapchain.c b/src/xrt/state_trackers/oxr/oxr_api_swapchain.c
+index e37516f..6c03648 100644
+--- a/src/xrt/state_trackers/oxr/oxr_api_swapchain.c
++++ b/src/xrt/state_trackers/oxr/oxr_api_swapchain.c
+@@ -14,0 +15 @@
++#include "pacific_client.h"
+@@ -222,0 +224,4 @@ oxr_xrCreateSwapchain(XrSession session, const XrSwapchainCreateInfo *createInfo
++	__android_log_print(ANDROID_LOG_INFO, "PacificM", "C %d %d %u %u %u %u %u %u %" PRId64 " %" PRIu64 " %u",
++	                    getpid(), gettid(), createInfo->width, createInfo->height, createInfo->arraySize,
++	                    createInfo->faceCount, createInfo->sampleCount, createInfo->mipCount, createInfo->format,
++	                    createInfo->usageFlags, sc->swapchain->image_count);
+@@ -269,0 +275 @@ oxr_xrAcquireSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageAcquire
++	PACIFIC_CLIENT_CALL('A');
+@@ -284,0 +291 @@ oxr_xrWaitSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageWaitInfo *
++	PACIFIC_CLIENT_CALL('I');
+@@ -298,0 +306 @@ oxr_xrReleaseSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageRelease
++	PACIFIC_CLIENT_CALL('R');
