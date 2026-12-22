@@ -2,6 +2,8 @@
 
 For the later session-state fix, 16-layer tests, Monado evaluation and
 [official browser results](pacific-xr-bringup.md), see the follow-up.
+The [service trials](pacific-monado-service.md) cover the separate
+Monado process, public sensors and browser GPU traces.
 The results below describe the earlier compatibility baseline.
 
 Target inexpensive, seated XR without a PC or Google Play services. Start

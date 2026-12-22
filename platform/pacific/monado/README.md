@@ -1,16 +1,15 @@
 # Monado on Pacific
 
-**Recommendation** — prototype Monado's out-of-process Android runtime
-with a Pacific device driver. Keep the Android graphics compositor path.
-Boot 228 had no phone-style sensors visible in the guest. Keep the actual
-BMI055 service and private RGB lens calibration. A Cardboard QR profile
-cannot supply either of those.
+The [Android service](service/README.md) runs the Pacific HMD driver
+and compositor in a separate process. See the [on-device results](../../../docs/pacific-monado-service.md)
+for unmodified hello_xr, the calibrated layer and cubemap tests,
+the public sensor HAL and Cardboard tracking. The guest uses the
+BMI055 reader and local RGB lens calibration.
 
-This evaluation pins [Monado 1f117617][pin]. It exercises four upstream
-shaders and a representative layer submission pattern on the Go. It does
-not load a Monado runtime, create an OpenXR session or establish OpenXR
-compliance. See [the Android 14 product goals](../../../docs/pacific-xr-product.md)
-for the separate stock-APK tests.
+The earlier component test below also pins [Monado 1f117617][pin].
+It exercises four upstream shaders and a representative submission
+pattern. Its offscreen results alone cannot establish runtime behavior
+or OpenXR conformance.
 
 ## What ran
 

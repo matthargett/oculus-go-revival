@@ -5,10 +5,10 @@ Stock Android 7.1.1 remains the boot target. The guest uses the Go's
 optical calibration, a host-backed read-only root and a disposable data
 partition. The browser and radio tests do not require Google Play services.
 
-The in-process runtime now runs independent OpenXR clients and
-the browser tests below. Use an isolated Monado service for the next
-prototype. Keep the Go's calibrated optics, sensor path and 3DoF
-tracking policy device-specific. Do not distribute this permissive lab
+The browser tests here use the in-process runtime. See the
+[separate Monado service, public sensors and GPU fence measurements](pacific-monado-service.md)
+for the follow-up on this hardware. The service retains the Go's
+calibrated optics, sensor path and 3DoF tracking policy. Do not distribute this permissive lab
 guest or promise compatibility with arbitrary Android XR applications.
 
 ## Premature synchronization
@@ -28,6 +28,7 @@ hello_xr GLES and Vulkan clients still submitted frames on run 228.
 
 ## Which Monado components fit
 
+These early observations predate the new service and sensor HAL.
 The [component trials](../platform/pacific/monado/README.md) used
 Monado revision `1f117617d2589fe9d6e163f94cca8df5a3df3edd`.
 
@@ -219,7 +220,8 @@ from 240 has 772 consecutive IDs, 759 positive present timestamps and
 263 distinct stereo pairs in 13.181 seconds. This gives 57.51 presents
 and 19.88 fresh pairs per second. Multiview was disabled. The sample's
 session teardown timed out when the guard returned the Go to stock
-after CPUs 2 and 3 went offline. The cause of core removal is unknown.
+after CPUs 2 and 3 went offline. The [power follow-up](pacific-monado-service.md#cpu-hotplug)
+checks the mitigation mask and frequency limit.
 Retest inline startup and session exit before merging this change.
 
 ## Input-selection benchmark
