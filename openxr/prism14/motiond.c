@@ -47,6 +47,16 @@ static int allow(int fd) {
         struct stat s;
         if(!lstat(path,&s) && S_ISDIR(s.st_mode) && s.st_uid==c.uid)return 1;
     }
+#ifdef PACIFIC_IMU_MONADO_SERVICE
+    const char *service[]={
+        "/data/user/0/org.freedesktop.monado.openxr_runtime",
+        "/data/data/org.freedesktop.monado.openxr_runtime"
+    };
+    for(size_t i=0;i<sizeof(service)/sizeof(service[0]);++i){
+        struct stat s;
+        if(!lstat(service[i],&s) && S_ISDIR(s.st_mode) && s.st_uid==c.uid)return 1;
+    }
+#endif
 #ifdef PACIFIC_IMU_HELLO_XR
     // Disposable test guest only. Keep the peer credentials check and
     // restrict additions to the two exact verified hello_xr installs.
