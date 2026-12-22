@@ -24,6 +24,12 @@ const packed=process.env.PACIFIC_PACKED||(fork?'scene':undefined);
 if(fork&&!['scene','benchmark'].includes(packed))throw Error('Unsupported fork mode');
 let reader;
 const corrected=process.env.PACIFIC_SOURCE_CONTROL==='1';
+const nativeReadback=process.env.PACIFIC_NATIVE_READBACK==='1';
+if(nativeReadback){
+  if(!corrected||input.length!==1||input[0]!=='layers-samples/proj-multiview.html')
+    throw Error('Use native readback with the projection gate correction alone');
+  observer+='\n'+fs.readFileSync(new URL('./packed-observer.js',import.meta.url),'utf8');
+}
 if((packed||probeMV)&&(input.length!==1||corrected||process.env.VARIANT||projection||
     destroyControl||process.env.PACIFIC_MENU_CONTROL||process.env.PACIFIC_VIDEO_STATS))
   throw Error('Run multiview diagnostics separately');
@@ -380,7 +386,7 @@ async function run(config){
     // Texture decoding may delay immersive entry beyond the normal
     // six-second observation. Start the frame budget only after entry.
     if(packed&&page==='tests/sponza.html'&&elapsed<40000&&request?.status==='requested')continue;
-    if(packed&&!config.bench&&request?.status==='started'){
+    if((packed||nativeReadback)&&!config.bench&&request?.status==='started'){
       startedAt??=elapsed;
       if(elapsed-startedAt<15000&&sample.packed?.frames<30)continue;
     }
@@ -417,6 +423,13 @@ async function run(config){
   }else if(sourceControl){
     sample.variant='corrected-source'+(sample.variant==='bunny'?'-bunny':'');
     sample.correction=proof;
+    if(nativeReadback){
+      const {assess}=await import('./packed.mjs');
+      sample.variant='corrected-source-native-readback';
+      sample.checks=assess(sample,[],'scene');
+      sample.checks.ok=sample.checks.ok&&sample.checks.native===true;
+      if(!sample.checks.ok)process.exitCode=1;
+    }
     if(menuControl){
       sample.variant='corrected-source-menu-bunny';
       sample.menuCorrection=menuProof;
