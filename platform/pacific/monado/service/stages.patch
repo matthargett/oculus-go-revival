@@ -1,0 +1,85 @@
+--- a/src/xrt/compositor/main/comp_renderer.c
++++ b/src/xrt/compositor/main/comp_renderer.c
+@@ -52,0 +53 @@
++#include "main/pacific_stages.h"
+@@ -133,0 +135 @@
++	struct pacific_stages stages;
+@@ -358 +360 @@
+-	r->timing.pose = os_monotonic_get_ns();
++	r->timing.pose = pacific_stages_begin(&r->stages);
+@@ -743,0 +746 @@
++	pacific_stage(&r->stages, PS_FENCE);
+@@ -775,0 +779 @@
++	pacific_stage(&r->stages, PS_PREPARE);
+@@ -777 +781 @@
+-	r->timing.submit = os_monotonic_get_ns();
++	r->timing.submit = pacific_stage(&r->stages, PS_HINT);
+@@ -787 +791,7 @@
+-	ret = vk_cmd_submit_locked(vk, vk->main_queue, 1, &builder.submit_info, r->fences[r->acquired_buffer]);
++	// Inline the pinned vk_cmd_submit_locked so lock and driver time are separate.
++	vk_queue_lock(vk->main_queue);
++	pacific_stage(&r->stages, PS_LOCK);
++	ret = vk->vkQueueSubmit(vk->main_queue->queue, 1, &builder.submit_info, r->fences[r->acquired_buffer]);
++	vk_queue_unlock(vk->main_queue);
++	pacific_stage(&r->stages, PS_SUBMIT);
++	pacific_stages_queued(&r->stages);
+@@ -1002,13 +1012,12 @@
+-	// Does everything.
+-	chl_frame_state_gfx_default_pipeline( //
+-	    frame_state,                      //
+-	    render,                           //
+-	    layers,                           //
+-	    layer_count,                      //
+-	    world_poses_scanout_begin,        //
+-	    world_poses_scanout_end,          //
+-	    eye_poses,                        //
+-	    fovs,                             //
+-	    rtr,                              //
+-	    viewport_datas,                   //
+-	    vertex_rots);                     //
++	// Same calls as chl_frame_state_gfx_default_pipeline, timed separately.
++	pacific_stage(&r->stages, PS_LOOKUP);
++	chl_frame_state_gfx_set_views(frame_state, world_poses_scanout_begin, world_poses_scanout_end,
++	                              eye_poses, fovs, layer_count);
++	chl_frame_state_gfx_set_target(frame_state, rtr, viewport_datas, viewport_datas, vertex_rots);
++	pacific_stage(&r->stages, PS_VIEW);
++	render_gfx_begin(render);
++	pacific_stage(&r->stages, PS_BEGIN);
++	comp_render_gfx_dispatch(render, layers, layer_count, &frame_state->data);
++	pacific_stage(&r->stages, PS_DRAW);
++	render_gfx_end(render);
++	pacific_stage(&r->stages, PS_END);
+@@ -1062,0 +1072 @@
++	pacific_stage(&r->stages, PS_LOOKUP);
+@@ -1072,14 +1082,12 @@
+-	// Does everything.
+-	chl_frame_state_cs_default_pipeline( //
+-	    frame_state,                     //
+-	    render,                          //
+-	    layers,                          //
+-	    layer_count,                     //
+-	    world_poses_scanout_begin,       //
+-	    world_poses_scanout_end,         //
+-	    eye_poses,                       //
+-	    fovs,                            //
+-	    target_image,                    //
+-	    target_storage_view,             //
+-	    target_final_layout,             //
+-	    target_viewport_datas);          //
++	// Preserve the equivalent sequence for compute-only builds.
++	chl_frame_state_cs_set_views(frame_state, world_poses_scanout_begin, world_poses_scanout_end,
++	                             eye_poses, fovs, layer_count);
++	chl_frame_state_cs_set_target(frame_state, target_image, target_storage_view,
++	                              target_final_layout, target_viewport_datas);
++	pacific_stage(&r->stages, PS_VIEW);
++	render_compute_begin(render);
++	pacific_stage(&r->stages, PS_BEGIN);
++	comp_render_cs_dispatch(render, layers, layer_count, &frame_state->data);
++	pacific_stage(&r->stages, PS_DRAW);
++	render_compute_end(render);
++	pacific_stage(&r->stages, PS_END);
+@@ -1223 +1231 @@
+-	r->timing.queued = os_monotonic_get_ns();
++	r->timing.queued = pacific_stage(&r->stages, PS_PRESENT);
+@@ -1280,0 +1289 @@
++		pacific_stages_log(&r->stages, &r->timing);
