@@ -1,0 +1,4 @@
+.cardboard.*/
+*.apk
+*.apk.idsig
+*.keystore
