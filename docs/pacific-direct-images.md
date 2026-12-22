@@ -1,5 +1,7 @@
 # Shared stereo images on the Android 14 Go
 
+See [WebGPU pass costs and native scan misses](pacific-frame-budget.md) for the follow-up on the 37 fps target and the 40 missed scans.
+
 See the [two-minute comparison of GPU deadline feedback](pacific-warp-deadlines.md) for measured display rates, clocks and thermals.
 
 The [Monado experiment](../platform/pacific/monado/service/DIRECT-AHB.md)

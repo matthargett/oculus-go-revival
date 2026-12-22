@@ -1,5 +1,7 @@
 # Can the GPU finish timewarp before the next scan?
 
+See [WebGPU pass costs and native scan misses](pacific-frame-budget.md) for the follow-up on the 37 fps target and the 40 missed scans.
+
 On one Oculus Go at 72 Hz, giving the Adreno governor a timewarp deadline
 cut measured missed scans from **1,999 to 40**. Delivery stayed above
 71.5 presentations/s in each 30-second window. This is a native Vulkan
