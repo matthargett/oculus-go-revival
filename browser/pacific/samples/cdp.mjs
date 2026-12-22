@@ -42,6 +42,11 @@ let catalog,assets,lodRun;
 const proofByScript={};
 const gpuPass=process.env.PACIFIC_GPU_PASS;
 const sustained=process.env.PACIFIC_SUSTAIN;
+const grid=process.env.PACIFIC_GRID,alu=process.env.PACIFIC_ALU;
+const tune=grid!==undefined||alu!==undefined;
+const capture=process.env.PACIFIC_CAPTURE;
+if(capture!==undefined&&(!capture||!tune||sustained||gpuPass!=='combined'))
+  throw Error('Use isolated PACIFIC_GRID and combined without timing for capture');
 const prime=process.env.PACIFIC_XR_PRIME;
 if(prime!==undefined){
   if(prime!=='2'||packed!=='lod-benchmark'||input.length!==1||
@@ -50,7 +55,7 @@ if(prime!==undefined){
   observer=fs.readFileSync(new URL('./xr-prime.js',import.meta.url),'utf8')+'\n'+observer;
 }
 if(sustained&&sustained!=='60')throw Error('The sustained control is fixed at 60 seconds');
-if((gpuPass||sustained)&&(packed!=='lod-benchmark'||mesh!=='original'||
+if((gpuPass||sustained||tune)&&(packed!=='lod-benchmark'||mesh!=='original'||
     queue!=='two'||lodScale!=='1'||lodEncoder!=='bundle'))
   throw Error('Pass profiling requires the full native two-slot bundle workload');
 if(lod){
@@ -59,6 +64,8 @@ if(lod){
   ({catalog,assets}=lodRun);
   if(gpuPass)(await import('./gpu-workload.mjs')).configureGPU(lodRun,gpuPass);
   if(sustained)(await import('./gpu-sustain.mjs')).configureMinute(lodRun,gpuPass);
+  if(tune)(await import('./quality.mjs')).configureQuality(lodRun,grid,alu,gpuPass);
+  if(capture)(await import('./quality-capture.mjs')).configureCapture(lodRun,capture);
   if(gpuPass==='no-msaa'||gpuPass==='no-ripple')plan[0].variant=gpuPass;
   observer+='\n'+lodRun.observer;
 }else if(packed){
@@ -428,6 +435,7 @@ async function run(config){
       startedAt??=elapsed;
       if(elapsed-startedAt<15000&&sample.packed?.frames<30)continue;
     }
+    if(capture&&(elapsed>18000||sample.packed?.errors?.length||await evaluate('self.__gridReads===3')))break;
     if(finished(config,sample,elapsed,activated!=='none'))break;
   }
   sample.variant=projection?'projection-compat-'+variant:sample.variant||variant;
@@ -437,6 +445,18 @@ async function run(config){
   sample.activation=activated;
   sample.button=state;
   sample.polyfill=polyfill;
+  if(capture){
+    try{
+      const {saveCapture}=await import('./quality-capture.mjs');
+      const saved=await saveCapture(capture,lodRun,sample,proof,evaluate);
+      out('unscored-grid-capture',JSON.stringify(saved));
+    }finally{
+      if(settleXR&&sample.sessions?.some(x=>x.mode==='immersive-vr'&&['started','ended'].includes(x.status)))
+        await awaitExit(url);
+      else await evaluate(serialized(endSession));
+    }
+    return;
+  }
   if(destroyControl){
     await checkSite(url);
     sample.variant='quad-destroy-control';
@@ -459,7 +479,8 @@ async function run(config){
       sample.variant+='-'+gpuPass;
       if(gpuPass.startsWith('profile'))sample.gpuPass=await evaluate('self.__xrGPU?.()');
     }
-    sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue,gpuPass);
+    if(lodRun?.quality)sample.quality=lodRun.quality;
+    sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue,gpuPass,lodRun?.quality);
     if(prime){
       sample.variant+='-prime2';
       sample.prime=await evaluate('self.__xrPrime');

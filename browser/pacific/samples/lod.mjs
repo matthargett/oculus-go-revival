@@ -217,7 +217,7 @@ export function setup(config,mode,selector,scale='0.75',encoder='bundle',mesh='l
   };
 }
 
-export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='lod',queue='normal',gpuPass){
+export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='lod',queue='normal',gpuPass,quality){
   const xr=sample.sessions?.find(s=>s.mode==='immersive-vr'),p=sample.packed;
   const checks={
     stereo:xr?.completed>=15&&xr?.stereo===xr?.completed,
@@ -229,6 +229,10 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='l
       p.totals.bundles===(variant==='bundle'?2*p.frames:0),
     ripples:p?.firstDispatch===(mode==='lod-scene'?9:2)&&p.firstWorkgroups===(mode==='lod-scene'?(mesh==='lod'?456:3646):(mesh==='lod'?97:793)),
   };
+  if(quality){
+    if(gpuPass!=='no-ripple')checks.ripples=p?.firstDispatch===2&&p.firstWorkgroups===quality.workgroups;
+    checks.meshes=p?.frames>0&&p.gridBundles===2*p.frames;
+  }
   if(mode==='lod-scene'){
     checks.readback=p?.reads?.length>=2&&p.reads.every(r=>!r.err&&r.eyeSize[0]===1280*scale&&r.eyeSize[1]===1440*scale);
     checks.disparity=p?.reads?.some(r=>r.distinct>8&&r.detail.every(x=>x>8))||false;

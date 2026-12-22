@@ -38,8 +38,9 @@ export function correction(page,root,bytes,catalog=fixes){
   if(digest(original)!==fix.before||edit(original,changes)!==text)throw Error('Unverified document bytes');
   const patched=edit(original,fix.edits);
   if(digest(patched)!==fix.after)throw Error('Unverified correction bytes');
-  const body=Buffer.from(edit(patched,changes));
-  return {body,proof:{original:fix.before,corrected:fix.after,received:digest(bytes),served:digest(body)}};
+  const adjusted=fix.quality?fix.quality(patched):patched;
+  const body=Buffer.from(edit(adjusted,changes));
+  return {body,proof:{original:fix.before,corrected:digest(adjusted),...(fix.quality?{base:fix.after}:{}),received:digest(bytes),served:digest(body)}};
 }
 export async function intercept(call,params,page,root,catalog=fixes){
   const {requestId,request,responseStatusCode,responseHeaders,resourceType}=params;
