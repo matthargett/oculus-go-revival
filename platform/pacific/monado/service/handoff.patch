@@ -1,0 +1,46 @@
+diff --git a/src/xrt/compositor/pacific_timing.h b/src/xrt/compositor/pacific_timing.h
+index 0b99096..1a743e5 100644
+--- a/src/xrt/compositor/pacific_timing.h
++++ b/src/xrt/compositor/pacific_timing.h
+@@ -16 +16 @@ pacific_mode(void)
+-	return prop[0] >= '0' && prop[0] <= '5' && !prop[1] ? prop[0] - '0' : 5;
++	return prop[0] >= '0' && prop[0] <= '6' && !prop[1] ? prop[0] - '0' : 6;
+diff --git a/src/xrt/compositor/multi/comp_multi_compositor.c b/src/xrt/compositor/multi/comp_multi_compositor.c
+index c0010cd..d3f31ce 100644
+--- a/src/xrt/compositor/multi/comp_multi_compositor.c
++++ b/src/xrt/compositor/multi/comp_multi_compositor.c
+@@ -19,0 +20 @@
++#include "pacific_handoff.h"
+@@ -189,0 +191,3 @@ wait_for_scheduled_free(struct multi_compositor *mc)
++	int64_t start = 0;
++	int64_t previous = 0;
++	const bool handoff = pacific_mode() == 6;
+@@ -193,0 +198,11 @@ wait_for_scheduled_free(struct multi_compositor *mc)
++		if (handoff) {
++			int64_t pause = pacific_handoff_delay(now_ns, v_mc->scheduled.data.display_time_ns,
++			                                      mc->progress.data.display_time_ns, &start);
++			if (pause > 0) {
++				previous = v_mc->scheduled.data.display_time_ns;
++				os_mutex_unlock(&mc->slot_lock);
++				os_precise_sleeper_nanosleep(&mc->scheduled_sleeper, pause);
++				os_mutex_lock(&mc->slot_lock);
++				continue;
++			}
++		}
+@@ -228,0 +244 @@ wait_for_scheduled_free(struct multi_compositor *mc)
++	bool consumed = !v_mc->scheduled.active;
+@@ -229,0 +246,4 @@ wait_for_scheduled_free(struct multi_compositor *mc)
++	if (start) {
++		PACIFIC_LOG("H %ld %ld %ld %ld %d", previous, mc->progress.data.display_time_ns, start,
++		            (int64_t)os_monotonic_get_ns(), consumed);
++	}
+diff --git a/src/xrt/auxiliary/util/u_pacing_app.c b/src/xrt/auxiliary/util/u_pacing_app.c
+index 7ee87b7..149b65b 100644
+--- a/src/xrt/auxiliary/util/u_pacing_app.c
++++ b/src/xrt/auxiliary/util/u_pacing_app.c
+@@ -500 +500 @@ pa_predict(struct u_pacing_app *upa,
+-	bool bounded = mode == 5;
++	bool bounded = mode >= 5;
+@@ -693 +693 @@ pa_mark_gpu_done(struct u_pacing_app *upa, int64_t frame_id, int64_t when_ns)
+-	if (pacific_mode() == 5) {
++	if (pacific_mode() >= 5) {

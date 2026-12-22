@@ -130,3 +130,43 @@ the four-period motion extrapolation guard are unchanged.
 Run `cc -std=c11 -Wall -Wextra -Werror test_budget.c -o /tmp/check-budget && /tmp/check-budget`
 from this directory. Compare prediction lead, planned sleep, app fence
 wait and time to advance after that wait under the same workload.
+
+## Hold a completed pair for pickup
+
+In the 256 benchmark, 34 of 186 completed submissions in the last
+ten seconds never appeared in a warp. Every one was followed by
+another completed submission within one scan. The client waiter
+could replace a completed pair once its requested display time
+passed, even if the compositor had yet to pick it up.
+
+Build with `PACIFIC_HANDOFF=1 PACIFIC_VK_CUBE=1` for mode 6. Keep
+mode 5 prediction, fence waiting and the existing lock order. Only
+when an overdue scheduled pair competes with a strictly newer
+completed pair, allow up to 13.9038 ms for pickup. The worker
+releases the slot mutex while sleeping. It stops waiting as soon
+as it observes pickup. On expiry, the usual replacement policy
+applies. Scheduler wakeup delay can exceed the requested sleep.
+
+Each H row gives the two display timestamps, wait start and end
+in monotonic nanoseconds and whether the old slot cleared. Compare
+the older timestamp to the W source and actual display fences.
+A cleared slot alone does not prove presentation. Monitor the
+additional wait and fresh source rate together.
+
+Run `cc -std=c11 -Wall -Wextra -Werror test_handoff.c -o /tmp/check-handoff && /tmp/check-handoff`
+from this directory for the hold and timeout cases.
+
+Run `python3 -B pickup.py LOG` for a single projection client.
+The ten seconds up to the first use of the final source approximate
+the browser's score window when the page exits at the first load.
+They are independent of the exact callback clock. Pass the reported
+start and end to `audit.py` with `--trim-ms 0`. Count fence waits
+contained entirely inside the interval. Check scheduled timestamps
+against all successful warps in that session. A timestamp missing
+despite a newer source being used is absent from warps. A missing
+tail that may be pending is unresolved. A hold's cleared flag alone
+proves neither pickup nor scanout. Use a single-client log
+with monotonic source timestamps. A warp record gap is reported and
+allowed only when every observed scheduled source has positive evidence
+of pickup. A gap and any unobserved source fail the analysis. Run
+`python3 -B -m unittest test_pickup` to exercise gap and boundary handling.
