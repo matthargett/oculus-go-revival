@@ -100,14 +100,15 @@ test('packed video uploads one full frame to the shared texture after data is re
   }
 });
 test('video evidence is read from the actual supplied source and does not mask exceptions',()=>{
-  class HTMLVideoElement {
+  class HTMLVideoElement extends EventTarget {
+    currentSrc='http://127.0.0.1:37919/test/deps/movie.webm';
     currentTime=1; videoWidth=960; videoHeight=1080;
     getVideoPlaybackQuality(){return {totalVideoFrames:21,droppedVideoFrames:3};}
   }
   class XRMediaBinding {
     createEquirectLayer(video){if(!video)throw Error('bad media');return video;}
   }
-  const context={performance,HTMLVideoElement,XRMediaBinding,location:{
+  const context={performance,URL,HTMLVideoElement,XRMediaBinding,location:{
     origin:'http://127.0.0.1:37919',pathname:'/test/webgpu/media-layer-sample.html'}};
   context.self=context.top=context;
   vm.runInNewContext(fs.readFileSync(new URL('./video-observer.js',import.meta.url),'utf8'),context);
@@ -115,6 +116,7 @@ test('video evidence is read from the actual supplied source and does not mask e
   assert.equal(context.__xrVideoStats(),null);
   assert.throws(()=>binding.createEquirectLayer(null),/bad media/);
   assert.equal(binding.createEquirectLayer(video),video);
+  video.dispatchEvent(new Event('playing'));
   video.currentTime=1.9;
   const info=context.__xrVideoStats();
   assert.equal(info.initial,1);
@@ -122,6 +124,10 @@ test('video evidence is read from the actual supplied source and does not mask e
   assert.equal(info.frames,21);
   assert.equal(info.dropped,3);
   assert.equal(info.uploads,1);
+  assert.equal(info.source,'movie.webm');
+  assert.equal(info.layer.active,false);
+  assert.equal(info.layer.presented,0);
+  assert.ok(info.playingMs>=0);
 });
 test('one-button controllers do not require a menu button or grip pose',()=>{
   const makeMenu=name=>{

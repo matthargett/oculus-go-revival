@@ -139,6 +139,8 @@ load and collect that console message when testing.
 - `--ez everest true` verifies and redirects only the default movie of
   both media-layer pages to the original 38,006,047-byte 4300×4300 AVC
   file. Decoder capability and layer support are separate checks.
+  Use the [opt-in VP9 control](VP9.md) to diagnose demux failures and
+  compare presentation after a native media layer becomes active.
 - `--ez substitute true` explicitly changes the equirect video page's
   2.62 GB Sloths clip to the bundled top/bottom 960×1080 Big Buck Bunny
   WebM. The guest log and page label the substitution. The dimensions

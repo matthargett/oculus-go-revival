@@ -4,7 +4,7 @@ export const gpuLayers = ['quad','cylinder','cube','equirect'].map(name=>'webgpu
 const spacewarp='layers-samples/input-selection-spacewarp.html';
 
 export function spec(page,variant='default') {
-  const valid=variant==='default' || variant==='bunny' && media.includes(page)
+  const valid=variant==='default' || ['bunny','everest-vp9'].includes(variant) && media.includes(page)
     || ['no-msaa','no-ripple','neither'].includes(variant) && page==='webgpu/input-selection-benchmark.html'
     || variant==='no-spacewarp' && page===spacewarp
     || variant==='tracking' && page==='inline-stereo.html'
@@ -36,13 +36,14 @@ export function sampleRoot(tab,allowed,fork=false) {
 // selector or change the disabled attribute to launch an unavailable control.
 export function configurePage(config) {
   if (document.readyState!=='complete')return false;
-  if(config.variant==='bunny'){
+  if(['bunny','everest-vp9'].includes(config.variant)){
+    const vp9=config.variant==='everest-vp9';
     const select=document.querySelector('select');
     if(!select?.options?.length)return false;
     const option=select.options[0];
-    const url=new URL('../media/video/bbb-sunflower-540p2-1min.webm', location.href).href;
+    const url=new URL(vp9?'../deps/everest-vp9.webm':'../media/video/bbb-sunflower-540p2-1min.webm', location.href).href;
     if (option.value===url) return true;
-    option.textContent='SUBSTITUTE Big Buck Bunny 960x1080 top/bottom';
+    option.textContent=vp9?'TRANSCODE Everest VP9 1440x1440 top/bottom':'SUBSTITUTE Big Buck Bunny 960x1080 top/bottom';
     option.value=url;
     option.dataset.layout='stereo-top-bottom';
     select.selectedIndex=0;
@@ -127,6 +128,8 @@ export function finished(config,s,elapsed,clicked) {
       (s.compatibility?.submitted>=15&&s.compatibility.validated>=1&&/needsRedraw cleared/.test(s.text))||elapsed>=15000;
   if(config.redraw)return /needsRedraw cleared|Error:/.test(s.text)||elapsed>=10000;
   if(config.probe)return /30-stereo-submissions/.test(s.text)||elapsed>=10000;
+  if(config.videoStats&&config.variant==='everest-vp9')
+    return x.completed>=15&&s.video?.layer?.elapsed>=3000&&s.video.layer.presented>0||elapsed>=18000;
   if(config.videoStats)return x.completed>=15&&s.video?.elapsed>=3000||elapsed>=10000;
   if(config.media)return x.completed>=15||elapsed>=10000;
   return (x.stereo>=15&&x.completed>=15)||elapsed>=6500;

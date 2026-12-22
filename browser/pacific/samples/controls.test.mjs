@@ -60,6 +60,11 @@ test('variants are restricted and retain each sample’s own change event',()=>{
   assert.equal(select.event,'change');
   assert.equal(select.options[0].value,root+'media/video/bbb-sunflower-540p2-1min.webm');
   assert.equal(select.options[0].dataset.layout,'stereo-top-bottom');
+  const vp9=spec('webgpu/media-layer-sample.html','everest-vp9');
+  assert.equal(run(context,configurePage,vp9),true);
+  assert.equal(select.options[0].value,root+'deps/everest-vp9.webm');
+  assert.match(select.options[0].textContent,/TRANSCODE/);
+  assert.throws(()=>spec('webgpu/vr-barebones.html','everest-vp9'));
 });
 test('callbacks alone never finish the benchmark, destroy or redraw checks',()=>{
   for(const [page,text] of [['webgpu/input-selection-benchmark.html','Benchmark result: few shapes'],
@@ -128,4 +133,18 @@ test('WebGPU controls use the checkboxes and refuse other pages',()=>{
     assert.equal(state.do_antialias.checked,variant==='no-ripple');
     assert.equal(state.use_ripple.checked,variant==='no-msaa');
   }
+});
+
+test('VP9 needs an observation window after layer creation, not just video preroll',()=>{
+  const c={...spec('webgpu/media-layer-sample.html','everest-vp9'),videoStats:true};
+  const s={sessions:[{mode:'immersive-vr',completed:15}],video:{elapsed:11000}};
+  assert.equal(finished(c,s,11000,true),false);
+  s.video.layer={elapsed:200};
+  assert.equal(finished(c,s,11200,true),false);
+  s.video.layer.elapsed=3000;
+  assert.equal(finished(c,s,14000,true),false);
+  s.video.layer.presented=1;
+  assert.equal(finished(c,s,14000,true),true);
+  delete s.video.layer;
+  assert.equal(finished(c,s,18000,true),true);
 });
