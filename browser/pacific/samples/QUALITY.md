@@ -206,3 +206,30 @@ XR callback time and the long frame tail separately on the Go.
 ```sh
 PACIFIC_CPU_BENCH=1 python3 -B verify-corrections.py build/samples.zip
 ```
+
+## Keep discarded depth local
+
+Use `PACIFIC_DEPTH=local` with a grid and `PACIFIC_GPU_PASS=combined`
+or `profile-queue`. The default path stays unchanged. The override
+applies to this two-pass benchmark in a 3DoF session. It rejects space
+warp, view instancing, unexpected image sizes and bindings that indicate
+they may consume submitted depth. Recheck this assumption on other builds.
+
+The [pinned binding](https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_binding.idl)
+has no `usesDepthValues` attribute. The sample treats an absent attribute
+as a reason to request depth. Blink then
+[allocates and acquires a static depth chain](https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_binding.cc#L155-L205).
+[Frame end visits both chains and exports only color](https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_drawing_context.cc#L58-L93).
+The [static chain encodes a clear and discard per layer and submits its own command buffer](https://github.com/chromium/chromium/blob/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc#L45-L155).
+Removing the optional depth request avoids that Blink submission.
+The driver may coalesce submissions. Do not infer a saved hardware job
+or a specific time saving from the source alone.
+
+The renderer keeps one native 1280 × 1440 `depth24plus` attachment.
+Each pass clears depth to 1 and discards it before reuse. Depth tests,
+material pipelines, stereo color targets, XR synchronization, and 1×
+or 4× coverage remain intact. A capture records `depth` in
+`capture.json`. Scored runs report `checks.depth` and `depth.views`.
+The counter may advance between the score and the final CDP read.
+For an isolated comparison keep geometry, AA, room, draw preparation,
+queue policy and browser flags identical and compare both eye captures.

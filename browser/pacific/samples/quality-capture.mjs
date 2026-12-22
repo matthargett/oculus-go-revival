@@ -75,6 +75,7 @@ export async function saveCapture(folder,run,sample,proof,evaluate,modules){
      p.format!=='rgba8unorm'||p.target.join(',')!=='1280,1440,2')
     throw Error('Capture validation failed '+JSON.stringify(p?.errors));
   const summary={quality:run.quality,proof,modules,samples:sample.msaa?4:1,crop,times,frames:p.frames,target:p.target,format:p.format,images:[]};
+  if(sample.depth)summary.depth=sample.depth;
   for(let phase=0;phase<times.length;phase++)for(let eye=0;eye<2;eye++){
     const body=await evaluate('self.__xrGridEye('+phase+','+eye+')',false,9000);
     const bytes=Buffer.from(body,'base64');
