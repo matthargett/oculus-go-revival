@@ -59,3 +59,25 @@ The automatic 17-layer rejection probe runs only when the runtime
 advertises a limit of 16. Monado advertises 32. The atlas submits
 its usual 16 distinct layers in that case and makes no inference
 about the runtime's upper limit.
+
+### Checking six cube faces on Pacific
+
+Build with `LAYER_TEST_API=34 bash build.sh gles faces` or
+`LAYER_TEST_API=34 bash build.sh vulkan faces`. Use a matching loader
+and a cube-capable runtime. The diagnostic uses a single static
+six-face swapchain and shows two differently oriented skies. The base
+looks at one corner. An unpremultiplied layer with 25% opacity looks at
+the opposite corner. All six source colors contribute to the same frame
+in both eyes. The three visible sectors should have distinct colors.
+
+With both 2560×1440 Android raw captures and the private optics file,
+run this from the repository root.
+
+```sh
+python3 -B platform/pacific/monado/check_faces.py "$PACIFIC_MESH" \
+    layers-faces.raw layers-vk-faces.raw
+```
+
+The checker probes 232 calibrated rays per eye away from face boundaries.
+It checks face choice, layer rotation, opacity and sRGB output. Solid
+faces cannot verify within-face UV orientation or edge filtering.
