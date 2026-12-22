@@ -4,6 +4,7 @@
 #include <android/hardware_buffer.h>
 #include <jni.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_android.h>
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -15,6 +16,7 @@ using Props=std::vector<VkExtensionProperties>;
 bool has(const Props &p,const char *n) {
     return std::any_of(p.begin(),p.end(),[&](const auto &v){return !strcmp(n,v.extensionName);});
 }
+#include "formats.h"
 void exercise(unsigned minor, bool surface) {
     LOG("begin instance=1.%u surface=%d",minor,surface);
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
@@ -50,6 +52,7 @@ void exercise(unsigned minor, bool surface) {
     while(q.queueFamilyIndex<count && !(family[q.queueFamilyIndex].queueFlags&VK_QUEUE_GRAPHICS_BIT)) ++q.queueFamilyIndex;
     float priority=0.f;
     q.queueCount=1; q.pQueuePriorities=&priority;
+    if (minor==1 && surface) exerciseLists(gpu,q,deviceProps);
     VkPhysicalDeviceFeatures features{};
     auto create=reinterpret_cast<PFN_vkCreateDevice>(vkGetInstanceProcAddr(instance,"vkCreateDevice"));
     auto test=[&](const char *tag,const Names &list) {
