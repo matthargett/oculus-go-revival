@@ -79,6 +79,7 @@
     observe(self.GPURenderBundleEncoder?.prototype,fn,(ctx,native,args)=>{
       let r=recorded.get(ctx);
       if(!r)recorded.set(ctx,r={draws:0,elements:0});
+      // OPTIONAL_GRID_DRAW
       ++r.draws;r.elements+=args[0]*(args[1]??1);
       return native.apply(ctx,args);
     });
@@ -93,6 +94,7 @@
     if(now)for(const bundle of args[0]){
       const r=templates.get(bundle);
       ++now.bundles;
+      // OPTIONAL_GRID_BUNDLE
       if(r){now.draws+=r.draws;now.elements+=r.elements;}
     }
     return native.apply(ctx,args);
