@@ -17,13 +17,15 @@ function fakeDevTools() {
   // default 4.8 s limit but should fit a bounded XR transition.
   const timer=globalThis.setTimeout;
   if(teardown)globalThis.setTimeout=(fn,ms)=>timer(fn,ms/100);
-  const page=process.env.CASE==='repeat'?'webgpu/input-selection-benchmark.html':control?'layers-samples/destroy-layer.html':'vr-barebones.html';
+  const page=process.env.CASE==='prism'?'webgpu/vr-barebones.html':process.env.CASE==='repeat'?'webgpu/input-selection-benchmark.html':control?'layers-samples/destroy-layer.html':'vr-barebones.html';
   let url='http://127.0.0.1:37919/ab56ab56-ab56-4744-ab56-ab56a926abc0/'+page;
   const tab={url,type:'page',webSocketDebuggerUrl:'ws://127.0.0.1:4567/devtools/page/PAGE'};
   const stale={...tab,url:url.replace('ab56ab56','12345678')};
   globalThis.fetch=async ()=>({json:()=>process.env.CASE==='multiple'?[tab,tab]:
     process.env.CASE==='stale'?[stale,tab]:[tab]});
   globalThis.WebSocket=class {
+    static OPEN=1;
+    readyState=1;
     constructor(){queueMicrotask(()=>this.onopen());}
     close(){}
     send(request){
@@ -33,9 +35,14 @@ function fakeDevTools() {
       console.log('cdp',method,method==='Browser.grantPermissions'?JSON.stringify(params):'');
       if(method==='Page.navigate'){
         url=params.url;
+        if(process.env.CASE==='prism'&&url.endsWith('/webgpu/vr-barebones.html'))
+          queueMicrotask(()=>this.onmessage({data:JSON.stringify({
+            method:'Fetch.requestPaused',params:{request:{url,method:'GET'},resourceType:'Document',
+              requestId:'prism',responseStatusCode:200,responseHeaders:[]}})}));
         console.log('navigate',new URL(url).pathname.split('/').slice(2).join('/'));
       }
       if(method==='Page.addScriptToEvaluateOnNewDocument')response.result.identifier='injection';
+      if(method==='Fetch.getResponseBody')response.result={body:'untrusted barebones'};
       if(method==='Runtime.evaluate'){
         let value;
         const expr=params.expression;
@@ -85,10 +92,10 @@ esac
     const prelude='data:text/javascript,'+encodeURIComponent('('+fakeDevTools.toString()+')()');
     const runner=fileURLToPath(new URL('./cdp.mjs',import.meta.url));
     const control=scenario==='control';
-    const page=scenario==='repeat'?'webgpu/input-selection-benchmark.html':control?'layers-samples/destroy-layer.html':'vr-barebones.html';
+    const page=scenario==='prism'?'webgpu/vr-barebones.html':scenario==='repeat'?'webgpu/input-selection-benchmark.html':control?'layers-samples/destroy-layer.html':'vr-barebones.html';
     const pages=scenario==='exit-slow'?[page,'webgpu/vr-barebones.html']:[page];
     const child=spawnSync(process.execPath,['--import',prelude,runner,...pages],{
-      env:{PATH:tmp,CASE:scenario,
+      env:{PATH:tmp,CASE:scenario,PACIFIC_PRISM:scenario==='prism'?'1280':'',
         PACIFIC_XR_SETTLE:scenario.startsWith('exit-')&&scenario!=='exit-default'?'1':'0',
         CURRENT_SAMPLE_ROOT:scenario==='stale'?'http://127.0.0.1:37919/ab56ab56-ab56-4744-ab56-ab56a926abc0/':'',
         PACIFIC_DESTROY_CONTROL:control?'1':'0'},timeout:5000,encoding:'utf8'});
@@ -183,4 +190,13 @@ test('preserve the default timeout and fail closed on a stalled or replaced XR p
     assert.match(stdout,/permissions reset/);
     assert.doesNotMatch(stdout,/xr-exit/);
   }
+});
+
+test('Prism intercept rejects a changed host page and restores permission',()=>{
+  const {status,stdout}=exercise('prism');
+  assert.equal(status,1);
+  assert.match(stdout,/Unknown barebones sample/);
+  assert.match(stdout,/cdp Fetch.failRequest/);
+  assert.match(stdout,/cdp Fetch.disable/);
+  assert.match(stdout,/permissions reset/);
 });
