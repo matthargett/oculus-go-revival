@@ -244,7 +244,8 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='l
     if(gpuPass?.startsWith('profile')){
       const g=sample.gpuPass;
       checks.timestamps=g?.enabled===true&&g.samples>0&&g.invalid===0&&
-          g.resolvePasses===p?.frames*2&&g.ms?.firstToLast?.n===g.samples&&
+          (aa===1?gpuPass==='profile-queue'&&g.resolvePasses===0&&g.directPasses===p?.frames*2:
+            g.resolvePasses===p?.frames*2&&!g.directPasses)&&g.ms?.firstToLast?.n===g.samples&&
           (gpuPass!=='profile-queue'||!g.backwards&&!g.overlaps&&
             g.samples===g.attempts&&g.samples===xr?.firstLoad?.frames&&
             g.trace?.length===g.samples&&g.ms?.gpuStartInterval?.n===g.samples-1)&&

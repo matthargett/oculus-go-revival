@@ -255,3 +255,26 @@ start averaged 33.614 ms, split into 0.642, 10.576, 10.568, 0.004
 and 11.824 ms. A continuous clock failed the consistency check.
 Use [paired kernel traces](../fences/DAWN-SUBMIT.md) to resolve the
 difference instead of charging the entire gap to the app.
+
+## Single-sample eye timing
+
+For a grid control, `PACIFIC_AA=1 PACIFIC_GPU_PASS=profile-queue`
+records each eye's direct color store. It requires clear/load, store
+and discardable depth on both render passes, zero resolve targets
+and a live unchecked MSAA box. Four-sample trials still require
+two resolves per frame. Direct draws are called `leftDraw` and
+`rightDraw`. They cannot yield an inline resolve differential.
+Both paths accept `PACIFIC_OBSERVER=compact`. This diagnostic adds
+GPU timestamp traffic and must be scored separately from plain draws.
+
+For a separate control, set `PACIFIC_QUEUE_TIMING=1` with
+`PACIFIC_GPU_PASS=combined` on a 10-second run. This reuses the
+observer's existing calls to track JS submission, promise creation,
+slot release, next request, callback entry and completion notification
+without GPU queries or readback. A preallocated array holds timestamps.
+After the run, use `python3 profile_queue.py queue.log` on the single
+CDP invocation. Check `complete_intervals_ms` for means over exactly
+the same intervals. The first five phases sum to submit spacing.
+The gate is zero whenever the oldest relevant promise has already
+resolved. Request-to-callback includes the browser and XR runtime.
+No GPU execution or scanout time is inferred by this control.

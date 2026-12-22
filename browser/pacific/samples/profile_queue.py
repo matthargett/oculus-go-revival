@@ -23,29 +23,33 @@ def analyze(rows, drift_ppm=200, precision_ms=.2, depth=2):
     drift=drift_ppm/1e6
     sums=defaultdict(list)
     lo,hi=[],[]
-    if any(not isinstance(row, list) or len(row)!=13 or
+    gpu_clock=isinstance(rows[0],list) and len(rows[0])==13
+    if any(not isinstance(row, list) or len(row)!=(13 if gpu_clock else 7) or
            not all(type(t) in (int, float) and math.isfinite(t) for t in row) for row in rows):
         raise ValueError('Malformed row')
     for i,r in enumerate(rows):
-        frame,request,entry,submit,returned,promise,done,first,compute,left,right,second,end=r
-        if not (request<=entry<=submit<=returned<=promise<=done and first<=compute<=left<=right<=second<=end):
-            raise ValueError('Unordered clock or overlapping passes')
-        # Queue submission precedes the first GPU stamp, and GPU
-        # completion precedes JS notification. Preserve both one-sided
-        # constraints, even if the GPU counter stops between submissions.
-        lo.append(submit-first-precision_ms)
-        hi.append(done-end+precision_ms)
+        frame,request,entry,submit,returned,promise,done=r[:7]
+        if not request<=entry<=submit<=returned<=promise<=done:
+            raise ValueError('Unordered JS timestamps')
+        if gpu_clock:
+            first,compute,left,right,second,end=r[7:]
+            if not first<=compute<=left<=right<=second<=end:
+                raise ValueError('Unordered clock or overlapping passes')
+            # Submission precedes GPU execution, which precedes JS notification.
+            lo.append(submit-first-precision_ms)
+            hi.append(done-end+precision_ms)
         if i+1==len(rows):
             break
         n=rows[i+1]
-        if n[0]!=frame+1 or n[7]<end or n[1]<promise or n[6]<done:
+        if n[0]!=frame+1 or (gpu_clock and n[7]<end) or n[1]<promise or n[6]<done:
             raise ValueError('Non-adjacent rows, same-queue overlap or changed scheduling')
-        sums['ripple'].append(compute-first)
-        sums['left'].append(right-left)
-        sums['right'].append(end-second)
-        sums['between_passes'].append(left-compute+second-right)
-        sums['gpu_between_frames'].append(n[7]-end)
-        sums['gpu_start_interval'].append(n[7]-first)
+        if gpu_clock:
+            sums['ripple'].append(compute-first)
+            sums['left'].append(right-left)
+            sums['right'].append(end-second)
+            sums['between_passes'].append(left-compute+second-right)
+            sums['gpu_between_frames'].append(n[7]-end)
+            sums['gpu_start_interval'].append(n[7]-first)
         sums['js_submit_through_promise'].append(promise-submit)
         sums['js_promise_to_request'].append(n[1]-promise)
         sums['js_request_to_callback'].append(n[2]-n[1])
@@ -60,6 +64,16 @@ def analyze(rows, drift_ppm=200, precision_ms=.2, depth=2):
                 raise ValueError('Next request preceded slot availability')
             sums['slot_gate'].append(available-promise)
             sums['available_to_request'].append(n[1]-available)
+    # Restrict all five disjoint phases to intervals for which the
+    # promise that releases the oldest occupied slot is observable.
+    count=len(sums['slot_gate'])
+    phases=('js_submit_through_promise','slot_gate','available_to_request',
+            'js_request_to_callback','js_callback_to_submit','js_submit_interval')
+    summary=dict(depth=depth, ms={k:stats(v) for k,v in sums.items()},
+                 complete_intervals_ms={k:stats(sums[k][-count:]) for k in phases},
+                 blocked_requests=sum(t>0 for t in sums['slot_gate']))
+    if not gpu_clock:
+        return summary
     intervals=len(rows)-1
     wall=rows[-1][3]-rows[0][3]
     gpu=rows[-1][7]-rows[0][7]
@@ -86,9 +100,7 @@ def analyze(rows, drift_ppm=200, precision_ms=.2, depth=2):
         return dict(min_ms=stats([max(0,l-r[3]+r[7]-precision_ms) for r,l in zip(rows,limits['min'])]),
                     max_ms=stats([h-r[3]+r[7]+precision_ms for r,h in zip(rows,limits['max'])]))
 
-    return dict(depth=depth, ms={k:stats(v) for k,v in sums.items()},
-                cpu_minus_gpu_per_interval_ms=round((wall-gpu)/intervals,4),
-                blocked_requests=sum(t>0 for t in sums['slot_gate']),
+    return dict(summary, cpu_minus_gpu_per_interval_ms=round((wall-gpu)/intervals,4),
                 precision_ms=precision_ms, drift_ppm=drift_ppm,
                 continuous_submit_to_first=bounds(common),
                 pausable_submit_to_first=bounds(paused))
@@ -97,10 +109,13 @@ def analyze(rows, drift_ppm=200, precision_ms=.2, depth=2):
 def read(text):
     key=' control-only webgpu/input-selection-benchmark.html '
     report,=[json.loads(line.partition(key)[2]) for line in text.splitlines() if key in line]
-    g=report['gpuPass']
-    if (g['mode']!='profile-queue' or not report['checks']['ok'] or
+    if ('queueTiming' in report)==('gpuPass' in report):
+        raise ValueError('Need one queue diagnostic')
+    key,mode,size=('gpuPass','profile-queue',13) if 'gpuPass' in report else ('queueTiming','queue-timing',7)
+    g=report[key]
+    if (g['mode']!=mode or not report['checks']['ok'] or any(len(r)!=size for r in g['trace']) or
             g['samples']!=len(g['trace']) or g['attempts']!=g['samples'] or g['invalid']):
-        raise ValueError('Need complete native profile-queue run')
+        raise ValueError('Need complete native queue run')
     variant=report['variant']
     depth=next((d for name,d in (('two',2),('three',3))
                 if variant.startswith('diagnostic-lod-benchmark-1-bundle-original-'+name+'-')),None)

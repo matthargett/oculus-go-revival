@@ -5,13 +5,13 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {setImmediate as tick} from 'node:timers/promises';
 import {configureGPU} from './gpu-workload.mjs';
-import {setup} from './lod.mjs';
+import {setup,assess} from './lod.mjs';
 import {spec} from './controls.mjs';
 
 const page='webgpu/input-selection-benchmark.html';
-for(const support of [true,false]){
+for(const aa of [1,4])for(const support of [true,false]){
   const mode='profile-queue';
-  test(mode+' timestamp support '+support,async()=>{
+  test(mode+' '+aa+'x timestamp support '+support,async()=>{
     let origin=0n;
     const calls=[],writes=[];
     class GPUQueue {
@@ -72,14 +72,15 @@ for(const support of [true,false]){
     await new XRSystem().requestSession('immersive-vr');
     const device=await new GPUAdapter().requestDevice({requiredFeatures:['x']});
     assert(device.features.has('x'));
-    device.createTexture({sampleCount:4,width:1280,height:1440,format:'rgba8unorm'});
+    device.createTexture({sampleCount:aa,width:1280,height:1440,format:'rgba8unorm'});
     const targets=[{},{}],bundles=[[{}],[{}]];
     function frame(){
       const encoder=new GPUCommandEncoder();
       encoder.beginComputePass().end();
       for(let i=0;i<2;i++){
         const pass=encoder.beginRenderPass({
-          colorAttachments:[{resolveTarget:targets[i],loadOp:'clear',storeOp:'discard'}],
+          colorAttachments:[aa===1?{view:targets[i],loadOp:'clear',storeOp:'store'}:
+            {resolveTarget:targets[i],loadOp:'clear',storeOp:'discard'}],
           depthStencilAttachment:{depthLoadOp:'clear',depthStoreOp:'discard'}});
         pass.setViewport(1,2,3,4,0,1);pass.executeBundles(bundles[i]);pass.end();
       }
@@ -89,14 +90,15 @@ for(const support of [true,false]){
     for(let i=0;i<=60;i++){s.requestAnimationFrame(frame);s.cb(i*250,{});await tick();}
     const report=await sandbox.__xrGPU();
     assert.equal(report.enabled,support);
-    assert.equal(report.resolvePasses,122);
+    assert.equal(report.resolvePasses,aa===4?122:0);
+    assert.equal(report.directPasses,aa===1?122:0);
     assert.equal(report.samples,support?40:0);
     assert.equal(calls.length,122);
     assert.equal(writes.filter(Boolean).length,support?40:0);
     if(support){
       assert.equal(report.ms.ripple.p50,1);
-      assert.equal(report.ms.leftResolveAndDraw.p50,27);
-      assert.equal(report.ms.rightResolveAndDraw.p50,31);
+      assert.equal(report.ms[aa===1?'leftDraw':'leftResolveAndDraw'].p50,27);
+      assert.equal(report.ms[aa===1?'rightDraw':'rightResolveAndDraw'].p50,31);
       assert.equal(report.ms.interPass.p50,2);
       assert.equal(report.ms.firstToLast.p50,61);
       assert.equal(report.ms.gpuStartInterval.n,39);
@@ -110,6 +112,12 @@ for(const support of [true,false]){
       assert.equal(report.trace.length,40);
       assert.deepEqual(Array.from(report.trace[0].slice(7)),[0,1,2,29,30,61]);
       assert.equal(report.trace[39][7],2730);
+      const timestamps=samples=>assess({
+        sessions:[{mode:'immersive-vr',firstLoad:{frames:40}}],gpuPass:report,
+        packed:{frames:61,errors:[],totals:{}},
+      },[],'lod-benchmark','1','bundle','original','two',mode,null,samples).timestamps;
+      assert.equal(timestamps(aa),true);
+      assert.equal(timestamps(aa===4?1:4),false);
     }
   });
 }
