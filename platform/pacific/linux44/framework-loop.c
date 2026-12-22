@@ -400,6 +400,10 @@ static void run_app_checks(void) {
 #include "framework-fences.h"
 #endif
 
+#if TEST_ACTIVITIES && TEST_PACIFIC_CPU && TEST_KGSL_MIN
+#include "kgsl-min.h"
+#endif
+
 int main(int argc,char **argv) {
 #if TEST_ZYGOTE
     if (argc==2 && !strcmp(argv[1],"--idmap2d")) return idmap_request();
@@ -411,6 +415,9 @@ int main(int argc,char **argv) {
     if (getuid() || logfd<0) return 1;
 #if TEST_ACTIVITIES && TEST_PACIFIC_CPU
     interactive();
+#if TEST_KGSL_MIN
+    pacific_gpu_trial();
+#endif
 #endif
 #if TEST_PACIFIC_FENCES
     pulse();

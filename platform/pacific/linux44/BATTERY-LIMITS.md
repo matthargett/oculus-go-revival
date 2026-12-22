@@ -30,3 +30,36 @@ mask transition or unexplained CPU removal occurs. Check the raw
 trace and the irq counts in the same time interval before attributing
 the cause. A frequency sample at 1,056 MHz can also be an ordinary
 operating point. Compare the **maximum** and the active CPUs.
+
+## Short GPU frequency experiment
+
+With Monado timewarping at 72 Hz, the WebGPU selection diagnostic at
+960 × 1080 per eye sampled 315 MHz at every poll of its ten-second display
+window. The 640 × 720 version sampled 214 MHz in 16 of 19 polls. It
+rendered below 37 fps despite the lower resolution. Use the following
+experiment to check the contribution of frequency scaling.
+
+Only for the RAM-only activities guest with interactive CPU limits,
+add `--kgsl-min-trial`. The default is unchanged. This build requires
+a matching Pacific kernel, absent boot block device, all four cores,
+a clear battery limiter mask, enabled battery limiter, readable TSENS
+values below 76 °C and unconstrained KGSL maximum and thermal levels.
+The worker checks the device's descending frequency table for a
+nonmaximum 510 MHz entry. It never raises an existing frequency ceiling,
+sets a voltage, forces the GPU awake or writes a thermal or battery limit.
+
+At 158 s uptime the worker tries to raise the minimum operating
+frequency. It polls every 500 ms. At 292 s uptime or an earlier guard
+failure it requests the previous minimum and reads it back. Check the
+`pacific-fw: GPU trial` lines in dmesg. Record `gpuclk`, `min_pwrlevel`,
+`max_pwrlevel`, `thermal_pwrlevel` in /sys/class/kgsl/kgsl-3d0 alongside
+the independent current limiter and temperature logs. Skip the result if
+the level did not change. Always check restoration. This is a one-boot
+diagnostic without a persistent service. A worker crash may leave a
+changed minimum for the remainder of that RAM boot.
+
+Run `python3 -B -m unittest test_kgsl_min` in this directory to check
+table parsing, writes, readbacks, restoration and guard conditions
+against private host fixtures. Collect comparable page scores separately
+from actual display timing. Temperature and frequency samples do not
+measure total board power.
