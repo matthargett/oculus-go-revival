@@ -8,9 +8,13 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-BASE = 'fec7838d665cd478aad02fbcd2da2f8232d44e0d522e141a85c4e4f015551a56'
+PROFILES = {
+    'fec7838d665cd478aad02fbcd2da2f8232d44e0d522e141a85c4e4f015551a56':
+        'eaec520a77c220a7533f37c2b988f57d735d16e0f22c6ea9a7f2b8ad99c7d9df',
+    'b30484bd300d1b3080a7da67911c95c6cde04afcee2ad23d8d95e6bd4741d278':
+        '082be7339221a6375c8b1d8e343a8d6e852ba13612b93d4752dae0e40667e2a4',
+}
 MAPPER = 'be716113a1ecf6eeb2bd2c557731be863077e63c5965fc41b2b3a5353d307cad'
-RESULT = 'eaec520a77c220a7533f37c2b988f57d735d16e0f22c6ea9a7f2b8ad99c7d9df'
 HAL = 'vendor/lib64/hw/android.hardware.graphics.mapper@2.0-impl-2.1.so'
 # Keep the GPU_MIPMAP_COMPLETE rejection. Allow the GPU_CUBE_MAP bit.
 BEFORE = bytes.fromhex('280840f9 1f0567f2 60000054')
@@ -31,7 +35,8 @@ def digest(data):
 
 
 def build(src, dst):
-    require(src.is_file() and digest(src.read_bytes()) == BASE, 'wrong input volume')
+    expected = PROFILES.get(digest(src.read_bytes())) if src.is_file() else None
+    require(expected, 'wrong input volume')
     require(not dst.exists() and not dst.is_symlink(), 'output must be new')
     old = get(src)
     require(digest(old) == MAPPER, 'wrong mapper')
@@ -49,7 +54,7 @@ def build(src, dst):
                 '-exit-on-error -xattrs -noappend')
         subprocess.run(['mksquashfs', '-', str(result), '-pf', str(blob), *opts.split()], check=True)
         require(get(result) == patched, 'mapper readback mismatch')
-        require(digest(result.read_bytes()) == RESULT, 'unexpected volume digest')
+        require(digest(result.read_bytes()) == expected, 'unexpected volume digest')
         result.chmod(0o600)
         os.link(result, dst)
 
