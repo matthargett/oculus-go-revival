@@ -1,0 +1,169 @@
+diff --git a/src/xrt/ipc/client/ipc_client_compositor.c b/src/xrt/ipc/client/ipc_client_compositor.c
+index 6ac103d..f448c34 100644
+--- a/src/xrt/ipc/client/ipc_client_compositor.c
++++ b/src/xrt/ipc/client/ipc_client_compositor.c
+@@ -28,0 +29 @@
++#include "shared/pacific_ipc.h"
+@@ -62,0 +64,2 @@ struct ipc_client_compositor
++	int pacific_mask;
++	struct pacific_chrome chrome;
+@@ -99,0 +103 @@ struct ipc_client_swapchain
++	bool ready[XRT_MAX_SWAPCHAIN_IMAGES];
+@@ -187,0 +192,2 @@ ipc_compositor_swapchain_destroy(struct xrt_swapchain *xsc)
++static _Thread_local unsigned pacific_predictions, pacific_ready, pacific_marked;
++
+@@ -194,0 +201,5 @@ ipc_compositor_swapchain_wait_image(struct xrt_swapchain *xsc, int64_t timeout_n
++	if (index < XRT_MAX_SWAPCHAIN_IMAGES && ics->ready[index]) {
++		ics->ready[index] = false;
++		pacific_ready++;
++		return XRT_SUCCESS;
++	}
+@@ -206 +217,9 @@ ipc_compositor_swapchain_acquire_image(struct xrt_swapchain *xsc, uint32_t *out_
+-	xret = ipc_call_swapchain_acquire_image(icc->ipc_c, ics->id, out_index);
++	uint32_t ready = 0;
++	if (icc->pacific_mask & PACIFIC_WAIT) {
++		xret = ipc_call_pacific_acquire(icc->ipc_c, ics->id, out_index, &ready);
++	} else {
++		xret = ipc_call_swapchain_acquire_image(icc->ipc_c, ics->id, out_index);
++	}
++	if (xret == XRT_SUCCESS && *out_index < XRT_MAX_SWAPCHAIN_IMAGES) {
++		ics->ready[*out_index] = ready != 0;
++	}
+@@ -532,0 +552 @@ ipc_compositor_begin_session(struct xrt_compositor *xc, const struct xrt_begin_s
++	icc->pacific_mask = pacific_ipc_mask();
+@@ -546,0 +567 @@ ipc_compositor_end_session(struct xrt_compositor *xc)
++	pacific_chrome_priority(&icc->chrome, false);
+@@ -566,6 +587,12 @@ ipc_compositor_wait_frame(struct xrt_compositor *xc,
+-	xret = ipc_call_compositor_predict_frame( //
+-	    icc->ipc_c,                           // Connection
+-	    &frame_id,                            // Frame id
+-	    &wake_up_time_ns,                     // When we should wake up
+-	    &predicted_display_time,              // Display time
+-	    &predicted_display_period);           // Current period
++	uint32_t marked = 0;
++	int mask = icc->pacific_mask;
++	if (mask & 8) {
++		pacific_chrome_priority(&icc->chrome, true);
++	}
++	if (mask & PACIFIC_WAKE) {
++		xret = ipc_call_pacific_predict(icc->ipc_c, &frame_id, &wake_up_time_ns, &predicted_display_time,
++		                                &predicted_display_period, &marked);
++	} else {
++		xret = ipc_call_compositor_predict_frame(icc->ipc_c, &frame_id, &wake_up_time_ns,
++		                                         &predicted_display_time, &predicted_display_period);
++	}
+@@ -574,6 +601,10 @@ ipc_compositor_wait_frame(struct xrt_compositor *xc,
+-	// Wait until the given wake up time.
+-	u_wait_until(&icc->sleeper, wake_up_time_ns);
+-
+-	// Signal that we woke up.
+-	xret = ipc_call_compositor_wait_woke(icc->ipc_c, frame_id);
+-	IPC_CHK_AND_RET(icc->ipc_c, xret, "ipc_call_compositor_wait_woke");
++	if (!marked) {
++		u_wait_until(&icc->sleeper, wake_up_time_ns);
++		xret = ipc_call_compositor_wait_woke(icc->ipc_c, frame_id);
++		IPC_CHK_AND_RET(icc->ipc_c, xret, "ipc_call_compositor_wait_woke");
++	}
++	pacific_marked += marked;
++	if (++pacific_predictions % 64 == 1) {
++		__android_log_print(ANDROID_LOG_INFO, "PacificM", "K %d %d %d %u %u %u", getpid(), gettid(),
++		                    mask, pacific_predictions, pacific_ready, pacific_marked);
++	}
+@@ -904,0 +936 @@ ipc_compositor_destroy(struct xrt_compositor *xc)
++	pacific_chrome_priority(&icc->chrome, false);
+diff --git a/src/xrt/ipc/server/ipc_server_handler.c b/src/xrt/ipc/server/ipc_server_handler.c
+index 118fbef..e6734f6 100644
+--- a/src/xrt/ipc/server/ipc_server_handler.c
++++ b/src/xrt/ipc/server/ipc_server_handler.c
+@@ -988,0 +989,20 @@ ipc_handle_compositor_wait_woke(volatile struct ipc_client_state *ics, int64_t f
++xrt_result_t
++ipc_handle_pacific_predict(volatile struct ipc_client_state *ics,
++                            int64_t *frame_id,
++                            int64_t *wake_up_time,
++                            int64_t *display_time,
++                            int64_t *period,
++                            uint32_t *marked)
++{
++	*marked = 0;
++	xrt_result_t result = ipc_handle_compositor_predict_frame(ics, frame_id, wake_up_time, display_time, period);
++	if (result != XRT_SUCCESS || *wake_up_time > os_monotonic_get_ns()) {
++		return result;
++	}
++	// Nothing to sleep for. Timestamp the server making the frame
++	// available, before the client receives it. Never double-mark.
++	result = ipc_handle_compositor_wait_woke(ics, *frame_id);
++	*marked = result == XRT_SUCCESS;
++	return result;
++}
++
+diff --git a/src/xrt/ipc/server/ipc_server_handler_swapchain.c b/src/xrt/ipc/server/ipc_server_handler_swapchain.c
+index 2b42e75..52ba3c2 100644
+--- a/src/xrt/ipc/server/ipc_server_handler_swapchain.c
++++ b/src/xrt/ipc/server/ipc_server_handler_swapchain.c
+@@ -230,0 +231,21 @@ ipc_handle_swapchain_acquire_image(volatile struct ipc_client_state *ics, uint32
++xrt_result_t
++ipc_handle_pacific_acquire(volatile struct ipc_client_state *ics, uint32_t id, uint32_t *index, uint32_t *ready)
++{
++	*ready = 0;
++	if (ics->xc == NULL) {
++		return XRT_ERROR_IPC_SESSION_NOT_CREATED;
++	}
++	if (id >= IPC_MAX_CLIENT_SWAPCHAINS || !ics->swapchain_data[id].active || !ics->xscs[id]) {
++		return XRT_ERROR_INVALID_ARGUMENT;
++	}
++	struct xrt_swapchain *sc = ics->xscs[id];
++	xrt_result_t ret = xrt_swapchain_acquire_image(sc, index);
++	if (ret != XRT_SUCCESS) {
++		return ret;
++	}
++	// Only a completed zero-timeout wait transfers a ready image to
++	// the client. Otherwise keep its normal timeout and wait path.
++	*ready = xrt_swapchain_wait_image(sc, 0, *index) == XRT_SUCCESS;
++	return XRT_SUCCESS;
++}
++
+diff --git a/src/xrt/ipc/server/ipc_server_per_client_thread.c b/src/xrt/ipc/server/ipc_server_per_client_thread.c
+index 62f0709..83c6907 100644
+--- a/src/xrt/ipc/server/ipc_server_per_client_thread.c
++++ b/src/xrt/ipc/server/ipc_server_per_client_thread.c
+@@ -20,0 +21 @@
++#include "shared/pacific_ipc.h"
+@@ -276,0 +278 @@ client_loop(volatile struct ipc_client_state *ics)
++	int pacific_mask = 11;
+@@ -334,0 +337,7 @@ client_loop(volatile struct ipc_client_state *ics)
++		if (cmd == IPC_SESSION_BEGIN) {
++			pacific_mask = pacific_ipc_mask();
++		}
++		if (cmd == IPC_COMPOSITOR_PREDICT_FRAME || cmd == IPC_PACIFIC_PREDICT) {
++			pacific_ipc_priority(pacific_mask);
++		}
++
+diff --git a/src/xrt/ipc/shared/proto/90-pacific.json b/src/xrt/ipc/shared/proto/90-pacific.json
+new file mode 100644
+index 0000000..5a56fc9
+--- /dev/null
++++ b/src/xrt/ipc/shared/proto/90-pacific.json
+@@ -0,0 +1,23 @@
++{
++	"$schema": "../proto.schema.json",
++
++	"pacific_predict": {
++		"out": [
++			{"name": "frame_id", "type": "int64_t"},
++			{"name": "wake_up_time", "type": "int64_t"},
++			{"name": "predicted_display_time", "type": "int64_t"},
++			{"name": "predicted_display_period", "type": "int64_t"},
++			{"name": "marked", "type": "uint32_t"}
++		]
++	},
++
++	"pacific_acquire": {
++		"in": [
++			{"name": "id", "type": "uint32_t"}
++		],
++		"out": [
++			{"name": "index", "type": "uint32_t"},
++			{"name": "ready", "type": "uint32_t"}
++		]
++	}
++}
