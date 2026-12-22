@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.gorevival.deqp14" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34" />
+    <application android:label="Go Vulkan tests" android:hasCode="false"
+        android:extractNativeLibs="true" android:debuggable="false" android:allowBackup="false">
+        <activity android:name="android.app.NativeActivity" android:exported="true"
+            android:screenOrientation="landscape" android:configChanges="orientation|keyboardHidden|screenSize"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+            <meta-data android:name="android.app.lib_name" android:value="deqp" />
+            <meta-data android:name="android.app.func_name" android:value="createTestActivity" />
+        </activity>
+    </application>
+</manifest>
