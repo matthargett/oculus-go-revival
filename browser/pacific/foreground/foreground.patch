@@ -152,10 +152,10 @@
 +    visible_webxr_session_.RunAndReset();
 +  } else if (!visible_webxr_session_) {
 +    auto* window = To<LocalDOMWindow>(GetExecutionContext());
-+    if (auto* frame = window ? window->GetFrame() : nullptr) {
-+      if (auto* page = frame->GetFrameScheduler()->GetPageScheduler()) {
-+        visible_webxr_session_ = page->AcquireVisibleWebXRSession();
-+      }
++    auto* frame = window ? window->GetFrame() : nullptr;
++    auto* scheduler = frame ? frame->GetFrameScheduler() : nullptr;
++    if (auto* page = scheduler ? scheduler->GetPageScheduler() : nullptr) {
++      visible_webxr_session_ = page->AcquireVisibleWebXRSession();
 +    }
    }
 
