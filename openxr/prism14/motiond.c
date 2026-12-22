@@ -98,6 +98,47 @@ static int handle(struct pollfd *fds,Fusion *f) {
     }
     return 0;
 }
+#ifdef PACIFIC_IMU_ARRIVALS
+// Private lab counters. Timestamp is at device IRQ. No raw motion values.
+struct Arrival {
+    uint64_t last;
+    unsigned long long worst,lag;
+    unsigned long hist[202],n,over,back;
+};
+static struct Arrival arrivals[2];
+static void arrival(int index,uint64_t t,uint64_t received) {
+    struct Arrival *a=&arrivals[index];
+    if(a->last) {
+        if(t<=a->last)++a->back;
+        else {
+            uint64_t d=t-a->last;
+            if(d>1500000)++a->over;
+            if(d>a->worst)a->worst=d;
+        }
+    }
+    a->last=t;
+    uint64_t lag=received-t;
+    if(lag>a->lag)a->lag=lag;
+    unsigned long i=(lag+99999)/100000;
+    ++a->hist[i<201?i:201];
+    ++a->n;
+}
+static void logArrival(uint64_t now) {
+    for(int i=0;i<2;++i) {
+        struct Arrival *a=&arrivals[i];
+        unsigned long bucket=0,total=0;
+        while(bucket<201){
+            total+=a->hist[bucket];
+            if(total*100>=99*a->n)break;
+            ++bucket;
+        }
+        report("XR_ARRIVAL t=%llu gyro=%d n=%lu gap=%lu backward=%lu max_ns=%llu age100us=%lu lag_ns=%llu",
+            (unsigned long long)now,i,a->n,a->over,a->back,a->worst,bucket,a->lag);
+        uint64_t last=a->last;
+        *a=(struct Arrival){.last=last};
+    }
+}
+#endif
 static int sample(int fd,int gyroInput,Fusion *f) {
     unsigned char b[512];
     ssize_t count=read(fd,b,sizeof(b));
@@ -105,16 +146,27 @@ static int sample(int fd,int gyroInput,Fusion *f) {
     if(count<(ssize_t)sizeof(struct minisensor_event))return 0;
     struct minisensor_event event;
     memcpy(&event,b,sizeof(event));
+#ifdef PACIFIC_IMU_ARRIVALS
+    uint64_t received=imu_time();
+    if(!event.timestamp || event.timestamp>received ||
+#else
     if(!event.timestamp || event.timestamp>imu_time() ||
+#endif
        count!=(ssize_t)(sizeof(event)+event.len))return 0;
     // The 4.4 minisensor driver emits a four-byte fence on each side of
     // suspend. Invalidate both streams, wait for fresh pairs on resume.
     if(event.len==4 && (event.type==minisensor_event_pm_suspend_fence ||
                          event.type==minisensor_event_pm_resume_fence)) {
+#ifdef PACIFIC_IMU_ARRIVALS
+        arrivals[0].last=arrivals[1].last=0;
+#endif
         discontinuity(f);
         return 1;
     }
     if(event.len!=7 || event.type!=minisensor_event_data)return 0;
+#ifdef PACIFIC_IMU_ARRIVALS
+    arrival(gyroInput,event.timestamp,received);
+#endif
     int16_t v[3];
     memcpy(v,b+sizeof(event),sizeof(v));
     if(gyroInput) {
@@ -222,6 +274,9 @@ int main(int argc,char **argv) {
         sensorControl(&fds[6]);
 #endif
         if(now-last>=1000000000) {
+#ifdef PACIFIC_IMU_ARRIVALS
+            logArrival(now);
+#endif
             report("XR_IMU span_ms=%llu gyro=%u accel=%u phase=%u fresh=%d resets=%u",
                    (unsigned long long)((now-last)/1000000),counts[0],counts[1],
                    f.packet.phase,poseFresh(&f.packet,imu_time()),f.packet.resets);

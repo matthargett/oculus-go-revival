@@ -21,6 +21,11 @@ case ${IMU_SENSOR_HAL:-0} in
     1) flags+=(-DPACIFIC_IMU_SENSOR_HAL=1) ;;
     *) echo 'IMU_SENSOR_HAL must be 0 or 1' >&2; exit 2 ;;
 esac
+case ${IMU_ARRIVALS:-0} in
+    0) ;;
+    1) flags+=(-DPACIFIC_IMU_ARRIVALS=1) ;;
+    *) echo 'IMU_ARRIVALS must be 0 or 1' >&2; exit 2 ;;
+esac
 case ${IMU_HELLO_XR:-0} in
     0) ;;
     1) flags+=(-DPACIFIC_IMU_HELLO_XR=1) ;;
