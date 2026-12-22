@@ -13,6 +13,14 @@ apk=/data/local/tmp/apks/direct.apk
 test -s "$apk"
 check=1
 vk=0
+trial=off
+case "$trial" in
+    off) ;;
+    vk-check) vk=1; check=1 ;;
+    vk-time|vk-repeat|vk-only) vk=1; check=0 ;;
+    gl-time) vk=0; check=0 ;;
+    *) exit 2 ;;
+esac
 case "$check" in
     1) budget=14 ;;
     0) budget=19 ;;
@@ -25,7 +33,22 @@ if ! cmd package path "$pkg" | toybox grep -q '^package:'; then
 fi
 cmd package path "$pkg"
 cmd activity force-stop --user 0 "$pkg"
-trap 'cmd activity force-stop --user 0 "$pkg" || :' EXIT
+finish() {
+    if test "$trial" = vk-repeat || test "$trial" = vk-only; then
+        (umask 022; set -C; echo stop >gpu315-stop) || :
+    fi
+    cmd activity force-stop --user 0 "$pkg" || :
+}
+trap finish EXIT
+case "$trial" in
+    vk-check)
+        test ! -e gpu315-start && test ! -e gpu315-stop || exit 1
+        (umask 022; set -C; echo start >gpu315-start)
+        ;;
+    vk-time|gl-time|vk-repeat)
+        test -f gpu315-start && test ! -e gpu315-stop || exit 1
+        ;;
+esac
 read now rest </proc/uptime
 end=$((${now%%.*}+budget))
 test "$end" -lt 305
@@ -35,6 +58,11 @@ while read now rest </proc/uptime; do
     if [ "${now%%.*}" -ge "$end" ]; then break; fi
     layer=$(toybox timeout 2 dumpsys SurfaceFlinger --list |toybox grep -F 'SurfaceView[Monado](BLAST)' |toybox head -1 || :)
     if [ -n "$layer" ]; then
+        if test "$trial" = vk-only && test "${captures:-0}" = 0; then
+            test ! -e gpu315-start && test ! -e gpu315-stop || exit 1
+            (umask 022; set -C; echo start >gpu315-start)
+            echo "TRIAL START $now"
+        fi
         echo "SURFACE $now $layer"
         captures=$((${captures:-0}+1))
         if test "$check" = 1 && test "$captures" = 4; then
