@@ -170,3 +170,49 @@ cleanup and flush returned zero. Wall times including setup and teardown
 were 242.152, 96.875 and 100.363 ms. These are separate single-frame
 invocations. They do not measure continuous playback or confirm a
 MediaCodec, audio or Chromium path.
+
+## Check original AVC access units on the recovery shell
+
+The WebXR media sample fails before Android dispatches a codec. This
+independent check tests the H.264 hardware path directly. Use the same
+temporary activities image with `--venus-probe` and the same private
+firmware as the VP9 test above. The normal boot images are unchanged.
+
+Use private MP4 inputs and FFmpeg. `avc-fixture.py` extracts one IDR,
+SPS and PPS in Annex B format with no re-encode. It software-decodes
+the visible YUV420 image and computes an NV12 reference. Keep fixtures
+private. The decoder accepts only the listed test dimensions, first
+access units of at most 4 MiB and runs with at least 512 MiB available.
+The per-session ION cap is 160 MiB. A 4300-square request deliberately
+stops after format negotiation regardless of the returned limits.
+
+```sh
+"$CC25" -std=gnu11 -O2 -mcpu=kryo -Wall -Wextra -Werror -Wl,-s \
+  -iquote "$TREE/include/uapi/linux" pacific-avc.c -o "$PRIVATE/pacific-avc"
+python3 -B avc-fixture.py "$PRIVATE/movie.mp4" "$PRIVATE/test.avc"
+adb -s PACIFICRAM push "$PRIVATE/pacific-avc" "$PRIVATE/test.avc" /data/local/tmp/
+adb -s PACIFICRAM shell 'cd /data/local/tmp && chmod 0700 pacific-avc &&
+  /system/bin/toybox timeout -s KILL 6 ./pacific-avc test.avc'
+```
+
+Use the outer shell before starting a graphics benchmark and keep the
+normal battery, temperature and time limits active. For the stereo
+Sloths source, the original first 4 MiB contain the first full IDR.
+For a visible Bunny frame, first remux with
+`ffmpeg -ss 42 -i Bunny-1080p30-FullTB.mp4 -map 0:v:0 -frames:v 1 -c:v copy key.mp4`.
+The 1080p mono control used the left square of the Sloths frame scaled
+to 1920 × 1080 and encoded separately. It is a transport control.
+
+| RAM run 259 input | Visible NV12 FNV-1a 64 | Allocated bytes | Session ms |
+| --- | --- | ---: | ---: |
+| 1920 × 1080 mono control | `bbf6c07c78d2473c` | 64,143,360 | 205.917 |
+| 3840 × 1920 Sloths, side by side | `a212f7ef50b5b7d5` | 95,977,472 | 185.504 |
+| 1920 × 2160 Bunny, top and bottom | `d597eddc8eb76f7e` | 89,026,560 | 104.062 |
+
+The driver reported H.264 stepwise limits of 16 through 4096 pixels per
+axis. It rejected the original 4300 × 4300 Everest input at
+`VIDIOC_S_FMT` on port 10 with `rc=-524` before any frame allocation.
+This does not imply every size within the axis limits is supported.
+The three positive runs matched their complete visible references, PTS
+1.234567 s, flush and cleanup. Each time includes setup and CPU hashing.
+No browser integration or sustained playback follows from a single IDR.

@@ -44,7 +44,7 @@ static int venus_device(void)
         if (venus_attr(i,"dev",dev) || sscanf(dev,"%3u:%3u%c",&maj,&min,&tail)!=2 ||
                 maj!=81 || min>255) return -EINVAL;
         dev_t rdev=makedev(maj,min);
-#ifndef PACIFIC_VP9_PROBE
+#if !defined(PACIFIC_VP9_PROBE) && !defined(PACIFIC_AVC_PROBE)
         if (mknod(VENUS_NODE,S_IFCHR|0600,rdev) && errno!=EEXIST) return -errno;
 #endif
         struct stat st;
@@ -56,7 +56,7 @@ static int venus_device(void)
     return -ENOENT;
 }
 
-#if !defined(PACIFIC_VP9_PROBE) && !defined(PACIFIC_VENUS_NODE_ONLY)
+#if !defined(PACIFIC_VP9_PROBE) && !defined(PACIFIC_AVC_PROBE) && !defined(PACIFIC_VENUS_NODE_ONLY)
 static int venus_formats(int fd, unsigned type, unsigned want)
 {
     int found=0;

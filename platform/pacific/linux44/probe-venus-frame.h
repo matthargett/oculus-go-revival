@@ -6,15 +6,26 @@
 #include "msm_ion.h"
 #ifdef PACIFIC_VP9_PROBE
 #include "venus-vp9.h"
+#elif defined(PACIFIC_AVC_PROBE)
+// The fixture reader restricts all decoded widths to multiples of 128.
+// A 4300 x 4300 request is strictly for format negotiation.
+#define VF_WIDTH avc.width
+#define VF_HEIGHT avc.height
+#define VF_Y_ROWS ((VF_HEIGHT+31u)&~31u)
+#define VF_MAPPED (VF_WIDTH*VF_Y_ROWS*3u/2u)
+#define VF_LIMIT (160u*1024u*1024u)
 #else
 #include "venus-fixtures.h"
 #endif
 
 enum {
-    VF_WIDTH = 1920, VF_HEIGHT = 1080, VF_PTS_US = 234567,
+#ifndef PACIFIC_AVC_PROBE
+    VF_WIDTH = 1920, VF_HEIGHT = 1080,
     VF_Y_ROWS = (VF_HEIGHT+31)&~31,
     VF_MAPPED = VF_WIDTH*VF_Y_ROWS*3/2,
-    VF_MAX = 32, VF_LIMIT = 80*1024*1024,
+    VF_LIMIT = 80*1024*1024,
+#endif
+    VF_MAX = 32, VF_PTS_US = 234567,
     VF_INPUT = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE,
     VF_CAPTURE = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE,
     // Pacific include/uapi/linux/{v4l2-controls,videodev2}.h
@@ -44,7 +55,7 @@ static int vf_open_ion(void)
     fclose(f);
     if (ok!=2 || maj!=10 || min>255) return -ENODEV;
     dev_t dev=makedev(maj,min);
-#ifdef PACIFIC_VP9_PROBE
+#if defined(PACIFIC_VP9_PROBE) || defined(PACIFIC_AVC_PROBE)
     const char *path="/dev/ion";
 #else
     const char *path="/dev/pacific-ion";
@@ -87,9 +98,19 @@ static int vf_config(int fd, struct vf_port *q, uint32_t pix)
     m->width=VF_WIDTH; m->height=VF_HEIGHT;
     m->pixelformat=pix; m->field=V4L2_FIELD_NONE;
     m->num_planes=q->type==VF_INPUT ? 1 : 2;
-    if (ioctl(fd,VIDIOC_S_FMT,&f)) return -errno;
+    if (ioctl(fd,VIDIOC_S_FMT,&f)) {
+        int rc=-errno;
+        report("venus S_FMT type=%u %.4s %ux%u rc=%d",q->type,(const char *)&pix,VF_WIDTH,VF_HEIGHT,rc);
+        return rc;
+    }
     memset(&f,0,sizeof(f)); f.type=q->type;
-    if (ioctl(fd,VIDIOC_G_FMT,&f)) return -errno;
+    if (ioctl(fd,VIDIOC_G_FMT,&f)) {
+        int rc=-errno;
+        report("venus G_FMT type=%u rc=%d",q->type,rc);
+        return rc;
+    }
+    if (m->width!=VF_WIDTH || m->height!=VF_HEIGHT)
+        report("venus adjusted dimensions %ux%u to %ux%u",VF_WIDTH,VF_HEIGHT,m->width,m->height);
     if (m->pixelformat!=pix || m->width!=VF_WIDTH || m->height!=VF_HEIGHT ||
         !m->num_planes || m->num_planes>(q->type==VF_INPUT ? 1 : 2)) return -EPROTO;
     q->planes=m->num_planes;
@@ -97,7 +118,7 @@ static int vf_config(int fd, struct vf_port *q, uint32_t pix)
     q->stride=m->plane_fmt[0].bytesperline;
     report("venus frame %.4s %ux%u stride=%u planes=%u sizes=%u,%u",
            (const char *)&pix,m->width,m->height,q->stride,q->planes,q->size[0],q->size[1]);
-    // The 128-byte aligned stride is exactly 1920. The pinned driver
+    // Decoded fixtures have 128-byte aligned widths. The pinned driver
     // stores its 32-line aligned luma scanline count in reserved[0].
     if (q->type==VF_CAPTURE) {
         unsigned rows=m->plane_fmt[0].reserved[0];
@@ -171,8 +192,8 @@ static int vf_check(const struct vf_plane *slot, const struct v4l2_buffer *b, ui
         p->m.userptr!=(uintptr_t)slot->map)
         return -EPROTO;
     uint64_t hash=UINT64_C(14695981039346656037);
-    // The Y plane occupies 1088 scanlines. Hash 1080 Y and 540 UV
-    // lines, skipping both padding regions. Copy full rows from the
+    // Hash visible Y and UV lines only. Skip both padding regions.
+    // Copy full rows from the
     // uncached DMA mapping before hashing individual bytes.
     for (unsigned y=0;y<VF_HEIGHT*3/2;y++) {
         unsigned row=y<VF_HEIGHT ? y : VF_Y_ROWS+y-VF_HEIGHT;
@@ -252,6 +273,23 @@ static int vf_decode(int fd, int ion, struct vf_port q[2], uint32_t codec)
         if (ioctl(fd,VIDIOC_SUBSCRIBE_EVENT,&s)) return -errno;
     }
     int rc=vf_config(fd,&q[0],codec);
+#ifdef PACIFIC_AVC_PROBE
+    struct v4l2_frmsizeenum dims={.pixel_format=codec};
+    if (!ioctl(fd,VIDIOC_ENUM_FRAMESIZES,&dims) && dims.type==V4L2_FRMSIZE_TYPE_STEPWISE) {
+        report("venus AVC axes=%ux%u..%ux%u step=%ux%u",dims.stepwise.min_width,
+            dims.stepwise.min_height,dims.stepwise.max_width,dims.stepwise.max_height,
+            dims.stepwise.step_width,dims.stepwise.step_height);
+        if (!rc && (VF_WIDTH>dims.stepwise.max_width || VF_HEIGHT>dims.stepwise.max_height)) {
+            report("venus dimensions outside firmware axes, skipping buffers");
+            return -ERANGE;
+        }
+    }
+    // Do not allocate or queue Everest even if limits were not reported.
+    if (!rc && VF_WIDTH==4300) {
+        report("venus dimension probe only, no buffers");
+        return -E2BIG;
+    }
+#endif
     if (rc) return rc;
     // Permit a sufficient initial sequence header to continue immediately.
     struct v4l2_control ctrl={.id=VF_CONTINUE,.value=1};
@@ -271,7 +309,12 @@ static int vf_decode(int fd, int ion, struct vf_port q[2], uint32_t codec)
     report("venus frame streaming");
     rc=vf_submit(fd,&q[1],NULL,0);
     if (rc) return rc;
-#ifdef PACIFIC_VP9_PROBE
+#ifdef PACIFIC_AVC_PROBE
+    rc=vf_submit(fd,&q[0],avc_frame,avc.bytes);
+    if (rc) return rc;
+    report("venus frame queued AVC %u bytes",avc.bytes);
+    return vf_wait(fd,q,avc.checksum);
+#elif defined(PACIFIC_VP9_PROBE)
     rc=vf_submit(fd,&q[0],vf_vp9,sizeof(vf_vp9));
     if (rc) return rc;
     report("venus frame queued VP90 %zu bytes",sizeof(vf_vp9));
@@ -293,7 +336,9 @@ static void probe_venus_frame(void)
     int ion=vf_open_ion();
     if (ion<0) { report("venus frame ion rc=%d",ion); _exit(1); }
     int failed=0;
-#ifdef PACIFIC_VP9_PROBE
+#ifdef PACIFIC_AVC_PROBE
+    const uint32_t codecs[]={V4L2_PIX_FMT_H264};
+#elif defined(PACIFIC_VP9_PROBE)
     const uint32_t codecs[]={v4l2_fourcc('V','P','9','0')};
 #else
     const uint32_t codecs[]={V4L2_PIX_FMT_HEVC,V4L2_PIX_FMT_H264};
