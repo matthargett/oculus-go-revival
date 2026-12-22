@@ -202,12 +202,40 @@ def public_key(path):
     return key + b" pacific-lab\n"
 
 
+VENUS_FIRMWARE = {
+    "venus.b00": "1e6b46a59da4aa853e5704ab105e89bf5ff033e5ad8f768f2d5b1f34b82e8a4d",
+    "venus.b01": "bd26fb207c3d3cd0f74526c17f9462bd2ed854a40228da0554071c144a2c63cf",
+    "venus.b02": "5918b5e1dfb382d6fab3ade305bfacbab0c8ff790cb7706cd2d9e3c1ddde8294",
+    "venus.b03": "7651e507d3b0bfe98f43079c81d010ce7348c5791aa33695b87cb9401689beee",
+    "venus.b04": "43b09596e1496809aaa964b34c146580f0566c86bc9d7218a1288fd15fb93424",
+    "venus.mdt": "107dc19f447a626bb104ee65192c6b7f600f846f3d7f8651c77f9c2978a7decf",
+}
+
+
+def venus_firmware(args):
+    directory = getattr(args, "venus_probe", None)
+    if not directory:
+        return {}
+    require(args.activities and args.kgsl and args.framework == "services",
+            "Venus shell probe requires the activities lab")
+    result = {}
+    for name, digest in VENUS_FIRMWARE.items():
+        f = directory / name
+        require(f.is_file() and not f.is_symlink() and f.stat().st_size < 1024**2,
+                "missing Venus firmware " + name)
+        payload = f.read_bytes()
+        require(hashlib.sha256(payload).hexdigest() == digest, "mismatched Venus firmware " + name)
+        result[name] = payload
+    return result
+
+
 class Lineage:
     pacific_usb = True
     cmdline = CMD.replace(b"rdinit=/init", b"rdinit=/guard androidboot.selinux=permissive")
 
     def __init__(self, args):
         self.args = args
+        self.venus = venus_firmware(args)
         self.profile = display_profile(args)
         self.monado = monado_pair(args)
         require(not args.imu_calibrate or args.imu_reader,
@@ -238,6 +266,8 @@ class Lineage:
                     "unexpected Pacific IMU reader digest")
 
     def retain(self, path, matches):
+        if self.venus and path == "/soc/qcom,venus@ce0000":
+            return matches == {"qcom,pil-tz-generic"}
         if self.reader and path in BMI055:
             return matches == {"oculus,minisensor"}
         return ((path in USB and matches == {USB[path]}) or
@@ -376,6 +406,7 @@ class Lineage:
                                 f"-DTEST_SOFTWARE_KEYMINT={int(bool(self.args.software_keymint))}",
                                 f"-DTEST_SOFTWARE_AUDIO={int(self.args.software_audio)}",
                                 f"-DTEST_SOFTWARE_MEDIA={int(self.args.software_media)}",
+                                f"-DTEST_VENUS_NODE={int(bool(self.venus))}",
                                 f"-DALLOCATOR={int(bool(self.args.allocator))}",
                                 HERE/"framework-loop.c", "-o", root/"fwlab", "-ldl"], check=True)
                 spec.append("dir /framework-ld 0755 0 0")
@@ -468,6 +499,8 @@ class Lineage:
             if self.args.kgsl:
                 spec.extend(["dir /lib 0755 0 0", "dir /vendor/firmware 0755 0 0",
                              "slink /lib/firmware /vendor/firmware 0777 0 0"])
+                for name, payload in self.venus.items():
+                    add("vendor/firmware/" + name, payload, 0o444)
                 for name in FIRMWARE:
                     f = self.args.kgsl / name
                     require(f.is_file() and not f.is_symlink() and 0 < f.stat().st_size < 262144,
@@ -513,6 +546,7 @@ if __name__ == "__main__":
     cli.add_argument("--hold", type=int, default=40, choices=range(20, 301, 2))
     cli.add_argument("--framework", choices=["probe", "full", "services"])
     cli.add_argument("--kgsl", type=Path)
+    cli.add_argument("--venus-probe", type=Path, help="Go Venus firmware for a recovery-shell decoder probe")
     cli.add_argument("--egl", type=Path)
     cli.add_argument("--panel", action="store_true", help="enable a shell framebuffer test on the Go")
     cli.add_argument("--allocator", type=Path)
