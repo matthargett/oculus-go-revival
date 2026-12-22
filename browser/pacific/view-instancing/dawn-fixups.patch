@@ -1,0 +1,180 @@
+diff --git a/src/dawn/dawn.json b/src/dawn/dawn.json
+index 0a180e3..44c2160 100644
+--- a/src/dawn/dawn.json
++++ b/src/dawn/dawn.json
+@@ -2611,5 +2611,7 @@
+             {"value": 67, "name": "shared texture memory DXGI Y410", "tags": ["dawn", "native"]},
+             {"value": 68, "name": "shared texture memory DXGI Y210", "tags": ["dawn", "native"]},
+-            {"value": 69, "name": "dawn multi planar plane copy", "tags": ["dawn"]}
++            {"value": 69, "name": "dawn multi planar plane copy", "tags": ["dawn"]},
++            {"value": 70, "name": "view instancing", "tags": ["dawn"]},
++            {"value": 71, "name": "multisampled array textures", "tags": ["dawn"]}
+         ]
+     },
+@@ -4298,5 +4300,9 @@
+             {"value": 85, "name": "request adapter options vulkan UUIDs", "tags": ["dawn", "native"]},
+             {"value": 86, "name": "adapter properties vulkan UUIDs", "tags": ["dawn", "native"]},
+-            {"value": 87, "name": "vulkan instance descriptor", "tags": ["dawn", "native"]}
++            {"value": 87, "name": "vulkan instance descriptor", "tags": ["dawn", "native"]},
++            {"value": 88, "name": "render pass descriptor view count", "tags": ["dawn"]},
++            {"value": 89, "name": "render pipeline descriptor view count", "tags": ["dawn"]},
++            {"value": 90, "name": "render bundle encoder descriptor view count", "tags": ["dawn"]},
++            {"value": 91, "name": "view instancing limits", "tags": ["dawn"]}
+         ]
+     },
+diff --git a/src/dawn/native/CommandEncoder.cpp b/src/dawn/native/CommandEncoder.cpp
+index 043c60c..2de91c3 100644
+--- a/src/dawn/native/CommandEncoder.cpp
++++ b/src/dawn/native/CommandEncoder.cpp
+@@ -983,5 +983,5 @@ MaybeValError ValidateRenderPassDepthStencilAttachment(
+     }
+
+-    DAWN_TRY(ValidateAttachmentArrayLayersAndLevelCount(attachment));
++    DAWN_TRY(ValidateAttachmentArrayLayersAndLevelCount(attachment, viewCount));
+
+     // TODO(450506641): Precompute allowed usages of texture views (including swizzle identity
+diff --git a/src/dawn/native/Features.cpp b/src/dawn/native/Features.cpp
+index 10b614d..100b3af 100644
+--- a/src/dawn/native/Features.cpp
++++ b/src/dawn/native/Features.cpp
+@@ -492,4 +492,9 @@ static constexpr auto kFeatureInfo = std::to_array<FeatureEnumAndInfo>({
+       "render_pass_render_area.md",
+       FeatureInfo::FeatureSafety::Unsafe}},
++    {Feature::MultisampledArrayTextures,
++     {"Support multisampled 2D array textures, views, and bindings.",
++      "https://dawn.googlesource.com/dawn/+/refs/heads/main/docs/dawn/features/"
++      "multisampled_array_textures.md",
++      FeatureInfo::FeatureSafety::Unsafe}},
+     {Feature::TextureCompressionUnaligned,
+      {"Supports creating compressed texture with partial blocks in level 0",
+@@ -514,4 +519,9 @@ static constexpr auto kFeatureInfo = std::to_array<FeatureEnumAndInfo>({
+       "shared_texture_memory.md",
+       FeatureInfo::FeatureSafety::Unsafe}},
++    {Feature::ViewInstancing,
++     {"Support view instancing, allowing one render pass to render to multiple texture-array "
++      "layers.",
++      "https://github.com/gpuweb/gpuweb/blob/main/proposals/view-instancing.md",
++      FeatureInfo::FeatureSafety::Unsafe}},
+
+     // Comment to separate the } so it is clearer what to copy-paste to add a feature.
+diff --git a/src/dawn/native/Limits.cpp b/src/dawn/native/Limits.cpp
+index a3bc78b..c709934 100644
+--- a/src/dawn/native/Limits.cpp
++++ b/src/dawn/native/Limits.cpp
+@@ -251,5 +251,5 @@ MaybeValError ValidateAndUnpackLimitsIn(const Limits* chainedLimits,
+
+     if (auto* viewInstancingLimits = unpacked.Get<ViewInstancingLimits>()) {
+-        DAWN_INVALID_IF(!supportedFeatures.contains(wgpu::FeatureName::ViewInstancing),
++        DAWN_INVALID_IF(!supportedFeatures.IsEnabled(wgpu::FeatureName::ViewInstancing),
+                         "%s is not enabled.", wgpu::FeatureName::ViewInstancing);
+         out->viewInstancing = *viewInstancingLimits;
+@@ -294,4 +294,8 @@ void UnpackLimitsIn(const Limits* chainedLimits, CombinedLimits* out) {
+         out->hostMappedPointerLimits.nextInChain = nullptr;
+     }
++    if (auto* viewInstancingLimits = unpacked.Get<ViewInstancingLimits>()) {
++        out->viewInstancing = *viewInstancingLimits;
++        out->viewInstancing.nextInChain = nullptr;
++    }
+ }
+
+diff --git a/src/dawn/native/Limits.h b/src/dawn/native/Limits.h
+index 2c8b114..1feb6f6 100644
+--- a/src/dawn/native/Limits.h
++++ b/src/dawn/native/Limits.h
+@@ -106,4 +106,5 @@ struct CombinedLimits {
+     DawnHostMappedPointerLimits hostMappedPointerLimits;
+     DawnTexelCopyBufferRowAlignmentLimits texelCopyBufferRowAlignmentLimits;
++    ViewInstancingLimits viewInstancing;
+ };
+
+diff --git a/src/dawn/native/ShaderModule.cpp b/src/dawn/native/ShaderModule.cpp
+index e3b9bb9..be32ce7 100644
+--- a/src/dawn/native/ShaderModule.cpp
++++ b/src/dawn/native/ShaderModule.cpp
+@@ -1009,4 +1009,5 @@ ResultOrValError<std::unique_ptr<EntryPointMetadata>> ReflectEntryPointUsingTint
+             {&entryPoint.sample_index_used, "sample_index"},
+             {&entryPoint.primitive_index_used, "primitive_index"},
++            {&entryPoint.view_index_used, "view_index"},
+             {&entryPoint.subgroup_invocation_id_used, "subgroup_invocation_id"},
+             {&entryPoint.subgroup_size_used, "subgroup_size"},
+diff --git a/src/dawn/native/Texture.cpp b/src/dawn/native/Texture.cpp
+index 1910528..41c51f1 100644
+--- a/src/dawn/native/Texture.cpp
++++ b/src/dawn/native/Texture.cpp
+@@ -894,7 +894,9 @@ MaybeValError ValidateTextureDescriptor(
+     if (usage & wgpu::TextureUsage::TransientAttachment) {
+         const uint32_t maxTransientAttachmentLayers =
+-            device->HasFeature(Feature::ViewInstancing)
+-                ? device->GetLimits().viewInstancing.maxViewInstanceCount
+-                : 1;
++            descriptor->sampleCount > 1 && device->HasFeature(Feature::MultisampledArrayTextures)
++                ? device->GetLimits().v1.maxTextureArrayLayers
++                : (device->HasFeature(Feature::ViewInstancing)
++                       ? device->GetLimits().viewInstancing.maxViewInstanceCount
++                       : 1);
+         DAWN_INVALID_IF(
+             descriptor->size.depthOrArrayLayers > maxTransientAttachmentLayers ||
+diff --git a/src/dawn/native/null/DeviceNull.cpp b/src/dawn/native/null/DeviceNull.cpp
+index ae886c9..b51345d 100644
+--- a/src/dawn/native/null/DeviceNull.cpp
++++ b/src/dawn/native/null/DeviceNull.cpp
+@@ -105,4 +105,5 @@ MaybeError PhysicalDevice::InitializeSupportedLimitsImpl(CombinedLimits* limits)
+     limits->texelCopyBufferRowAlignmentLimits.minTexelCopyBufferRowAlignment =
+         kTextureBytesPerRowAlignment / 2;
++    limits->viewInstancing.maxViewInstanceCount = 2;
+     return {};
+ }
+diff --git a/src/dawn/native/vulkan/CommandBufferVk.cpp b/src/dawn/native/vulkan/CommandBufferVk.cpp
+index 9b61420..3242c59 100644
+--- a/src/dawn/native/vulkan/CommandBufferVk.cpp
++++ b/src/dawn/native/vulkan/CommandBufferVk.cpp
+@@ -996,4 +996,5 @@ MaybeError RecordBeginRenderPass(CommandRecordingContext* recordingContext,
+
+         query.SetSampleCount(renderPass->attachmentState->GetSampleCount());
++        query.viewMask = ViewMaskForViewCount(renderPass->attachmentState->GetViewCount());
+
+         DAWN_TRY_ASSIGN(renderPassInfo, device->GetRenderPassCache()->GetRenderPass(query));
+diff --git a/src/dawn/native/vulkan/PhysicalDeviceVk.cpp b/src/dawn/native/vulkan/PhysicalDeviceVk.cpp
+index faf0d43..b3ac13e 100644
+--- a/src/dawn/native/vulkan/PhysicalDeviceVk.cpp
++++ b/src/dawn/native/vulkan/PhysicalDeviceVk.cpp
+@@ -358,5 +358,7 @@ void PhysicalDevice::InitializeSupportedFeaturesImpl() {
+
+     if (mDeviceInfo.multiviewFeatures.multiview == VK_TRUE &&
+-        mDeviceInfo.multiviewProperties.maxMultiviewViewCount >= 2) {
++        mDeviceInfo.multiviewProperties.maxMultiviewViewCount >= 2 &&
++        // This experiment has no extra clamp for indirect firstInstance.
++        mDeviceInfo.multiviewProperties.maxMultiviewInstanceIndex == UINT32_MAX) {
+         EnableFeature(Feature::ViewInstancing);
+     }
+diff --git a/src/dawn/native/vulkan/VulkanInfo.h b/src/dawn/native/vulkan/VulkanInfo.h
+index b8a866a..32f784a 100644
+--- a/src/dawn/native/vulkan/VulkanInfo.h
++++ b/src/dawn/native/vulkan/VulkanInfo.h
+@@ -113,4 +113,5 @@ struct VulkanDeviceInfo : VulkanDeviceKnobs {
+     VkPhysicalDeviceRobustness2PropertiesEXT robustness2Properties;
+     VkPhysicalDeviceFloatControlsProperties floatControlsProperties;
++    VkPhysicalDeviceMultiviewProperties multiviewProperties;
+
+     std::vector<VkQueueFamilyProperties> queueFamilies;
+diff --git a/src/dawn/tests/end2end/MultisampledSamplingTests.cpp b/src/dawn/tests/end2end/MultisampledSamplingTests.cpp
+index daaa02b..b5ce965 100644
+--- a/src/dawn/tests/end2end/MultisampledSamplingTests.cpp
++++ b/src/dawn/tests/end2end/MultisampledSamplingTests.cpp
+@@ -549,4 +549,6 @@ DAWN_INSTANTIATE_TEST(MultisampledSamplingTest,
+                       WebGPUBackend());
+
++DAWN_INSTANTIATE_TEST(MultisampledArrayTextureTest, VulkanBackend());
++
+ // Test that storage writes after discard do not take effect when multisampling is enabled.
+ // See https://crbug.com/562093713
+diff --git a/src/dawn/wire/SupportedFeatures.cpp b/src/dawn/wire/SupportedFeatures.cpp
+index ca50d20..70a40ab 100644
+--- a/src/dawn/wire/SupportedFeatures.cpp
++++ b/src/dawn/wire/SupportedFeatures.cpp
+@@ -136,4 +136,5 @@ bool IsFeatureSupported(WGPUFeatureName feature) {
+         case WGPUFeatureName_OpaqueYCbCrAndroidForExternalTexture:
+         case WGPUFeatureName_Unorm16Filterable:
++        case WGPUFeatureName_MultisampledArrayTextures:
+         case WGPUFeatureName_TextureCompressionUnaligned:
+         case WGPUFeatureName_DawnAllowUndefinedLoadStoreOp:

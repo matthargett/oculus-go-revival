@@ -1,0 +1,280 @@
+{
+  "dawn": {
+    "docs/dawn/features/multisampled_array_textures.md": [
+      null,
+      "f678a136319792b553c3eede0d5bae40b8ab100e77cadd7b0b3f21ca46d25535"
+    ],
+    "src/dawn/dawn.json": [
+      "4397ece2f0b6c795abc50555404e20ddaa6115a3124c7c2e43214c369cec163c",
+      "d4ee82996eb69783382e7b206f773a396ad7a9f6afd4099569275193693a78e6"
+    ],
+    "src/dawn/native/AttachmentState.cpp": [
+      "24a52dc3c7403655b577c936d84a2d033d8e87ec16677ec1ff622dd7f3b7c220",
+      "5ce47deae4973fe37c94b7a0aaab27e5a8a5817f06824737eff5e87bc7a418db"
+    ],
+    "src/dawn/native/AttachmentState.h": [
+      "1e411b733ea88330a25dda6f4136e07cf388ae66cf4d239b76d88dab295de94b",
+      "3c09139420d99a65020b771345dd22a02b5220afb889a074526bf432e78348f1"
+    ],
+    "src/dawn/native/BindGroupLayoutInternal.cpp": [
+      "5b89aa6f3b114dc7747045ab6c9c048b9a41dfc47d4a23498d58e1bfb317fcba",
+      "80d9fd022af00308a59358ce17e0593dec6f80312c9e38c5baeef3276a3ed3da"
+    ],
+    "src/dawn/native/CommandBuffer.cpp": [
+      "ab1014b4d72023005539def4958e0e177ca650cd023453f996ef548a2a272ef0",
+      "3510c137bc909e3359ec90f1c967612e626870fe2b4c3fa8f0934eff955a76a5"
+    ],
+    "src/dawn/native/CommandEncoder.cpp": [
+      "e73aeb562e75b5a555112936b3c2569d4ed3dda343b01237445a3a43414a8dfc",
+      "3be34edb26771265423296dce1edcd70009cef61dc539b9c0d74e54a2b954285"
+    ],
+    "src/dawn/native/CommandValidation.cpp": [
+      "21b2240eef3e446757a00e1870e2f315549a4bfb01bcf60247b0ca772e07f1e5",
+      "236a12051608bd03ccbcf5440070fca91c50917b45fdd40de0f3d8c4c1d48e74"
+    ],
+    "src/dawn/native/CommandValidation.h": [
+      "85f4eb405ab364371e41b95626301e97f4edb62b9ba622a371c8469836d7e6da",
+      "e92cd263e8ecd93cc963bc93e42aaaa7ab75842e827eb13eb09ab20fbb01bb00"
+    ],
+    "src/dawn/native/Device.cpp": [
+      "0ba7d65ea55e7b143fcb9a7cd79fefa8bfe5c100d55fa138f583cb0444ef9890",
+      "26b0995baed7e897523bcc37f5fcdb6a5aec6f00e53edac9d30529bb0a4b2ab4"
+    ],
+    "src/dawn/native/Features.cpp": [
+      "e69b1eec9816298161445598fd6151a2d8f2fb9e9ad3767f2387637df74dc005",
+      "3044a11bad1102a572ce8d25777ffa2eb126c9677af6591ad8106e4793421653"
+    ],
+    "src/dawn/native/Limits.cpp": [
+      "85f4d83edb98c6798ffbd2071340e64eece009c534d9929da07356988ead5293",
+      "e6d96515ada9ca18f8b69896be52bb5c9f02e91e5f3e3d096879328a42ef87ea"
+    ],
+    "src/dawn/native/Limits.h": [
+      "7cd46a9ee0b06d3a1ee0638f1937327caa0b1193af7679746f3fd0263dc98e6d",
+      "aa0862700cba719f12ddfee4620c0bd7d03a07e89b792bb21a53a0391be54bff"
+    ],
+    "src/dawn/native/PhysicalDevice.cpp": [
+      "04c81a33172335aa9ca10a0c51d118ab171f66c64e63e706ed24d96f57633787",
+      "097ba858fea2695016ce1b886e7a192029b8ea9d972ecb1c868b957aaa2957f1"
+    ],
+    "src/dawn/native/PipelineLayout.cpp": [
+      "045cf3c3ccd50476cb306b82d7b21d53c224dc0e002feb3789619a79bff457a9",
+      "1465c0d38f513abb9db7ec3374922bea5a5c9f6a2a53719305a72c6d6adbb799"
+    ],
+    "src/dawn/native/RenderBundleEncoder.cpp": [
+      "60e9f0b7b2cf0bfddf6960299962b8c0d40ca32bac8e3b109e809790c2feb4f7",
+      "77e436d12448d24b3bdc831a170dcf9a20d82920718691a97fcb7dfcee302c83"
+    ],
+    "src/dawn/native/RenderPipeline.cpp": [
+      "d31cbe8128b8e32ca3d99d28d4e707599c58a63ffcf3e0bf5a204880563bcc1f",
+      "6d7d3e49714b3b51ca244fb547635c143edeeac55edfa525522d4a32f2f2a1db"
+    ],
+    "src/dawn/native/ResourceTable.cpp": [
+      "c88fc41ae68f23cbdccdb7ed98e0f08a4c81316f444cfb5f64ab0a0ad978fdd5",
+      "bb8cc30a83dde59d4b99012b6790c60303e902b8b6e1e84a2daadc1e5add934c"
+    ],
+    "src/dawn/native/ShaderModule.cpp": [
+      "3b1516151064533fa050ec8f3497f7ac0149e2a458c534866d79545c74a4c45f",
+      "1c6a9a3b2693799a237721c3e945f6fa0d538fa3d9dd64571ab381903ff3db22"
+    ],
+    "src/dawn/native/Texture.cpp": [
+      "08a3b1d89398b91e04dc35a63be685b198ddcc4db7c50f1debf6c1b99d77f88a",
+      "44c03ff4223b7a619868d0bc1254531d53c69098fabf5d2476082a68ded51546"
+    ],
+    "src/dawn/native/null/DeviceNull.cpp": [
+      "ec8794e8109218e5672f442b3b5b1cacb42fb1f69b3ec7e8de78831cdb6d6827",
+      "d36e2cb3644225db81f7fe33e6943db48dd81d12d703f1c61851ac9da3689bb4"
+    ],
+    "src/dawn/native/vulkan/CommandBufferVk.cpp": [
+      "d821af4f02b03f4cb7746d7654d439337ec750a28683786301c1d26059243a9c",
+      "4bf93b5495187b088a6764cf843afe6a7928170c4964da2b5485c44884f9b632"
+    ],
+    "src/dawn/native/vulkan/DeviceVk.cpp": [
+      "63979bba34c7e0314d34eb2eb14528ea6e8c7bf908f506aed7ad1f23f2f87fc5",
+      "35e9807f48b5b40d96040df1f3bbda5d1f26e050c2c5599034364e9955bda25f"
+    ],
+    "src/dawn/native/vulkan/PhysicalDeviceVk.cpp": [
+      "aab5dce0052a5dea0931fabfe20c30ca0e6cc890c81d4452b40e5c3cc0825482",
+      "a0becaa1c60b02f52fb25b286a82c2aa36220634453cf5a62c72a2b3ca9507f1"
+    ],
+    "src/dawn/native/vulkan/RenderPassCache.cpp": [
+      "55b89610c1e4f127dfe3fccabddf40ffd059747523b8ab2c6b166798c1ebc193",
+      "a5b28262ad8ca10543de98ce4b2b9fb8890dc62467c11bd68e5ff9066f194e5d"
+    ],
+    "src/dawn/native/vulkan/RenderPassCache.h": [
+      "37e1fc214462786028e31e22af18824fbb0685b2ebb0d616cf03153b06aae60a",
+      "19d7071a55673f27db7aad9e70046a324445b265cc988b7a52f9fbf1f8bbcc6a"
+    ],
+    "src/dawn/native/vulkan/RenderPipelineVk.cpp": [
+      "22a18ba0e3eec1e72991c1441953363e3da9cd89517a1f60cbdb9310a6021fca",
+      "7fd6450173694e5b2aa975ed57de924820a181910268c56b7e21d935b6e8e195"
+    ],
+    "src/dawn/native/vulkan/StreamImplVk.cpp": [
+      "eb261db52b08d901f091d74b1d11034f245926bd42ce875114c18968da61f1c2",
+      "eda70b58130046d6ea87308f35ea7b31c136232d6b73509c858bda1834b01ca6"
+    ],
+    "src/dawn/native/vulkan/UtilsVulkan.cpp": [
+      "1f3e6b1cde7d532c6b38d2d5fb7f8bdb2396ca3f791cf108bda1a662eb232f93",
+      "6a94fc7679dc1b4d7e51ab418b5963be95d58704b4c4034cd6110df06ea7f117"
+    ],
+    "src/dawn/native/vulkan/UtilsVulkan.h": [
+      "7ac6ccf95161f9b93fdfa67de0dbc024bd31877eead411db7aff455b3f851105",
+      "b38332eec1eae9e755750d99de7719c1819254835751342b23d5c60644b759c9"
+    ],
+    "src/dawn/native/vulkan/VulkanInfo.cpp": [
+      "7822a231ad684953fd42778dae7eb8c1274eb86fc20fb065b33d749488f8e16d",
+      "d1e296e5f742cc7a3b00e1452bc0d2b03d50d34338df0d9cc7ecedd29afe826d"
+    ],
+    "src/dawn/native/vulkan/VulkanInfo.h": [
+      "c1438ef56ca191889b31132a8d60c40887126772bd134e6b3262b0e6c81d6f77",
+      "9f06cc4b7fe58657c42325498008c771a07fe3c9ed0caeaef0ea6a8786a4cdc3"
+    ],
+    "src/dawn/node/binding/Converter.cpp": [
+      "3e2979cfbae803aaaa84d1cda8e32eaf682bef4c478c82c8f918d633d47f22aa",
+      "b0716df2fa1d808a923fe1652fa17f99934e798a7e2089d8c46d43a640257adc"
+    ],
+    "src/dawn/tests/BUILD.gn": [
+      "a58fc3dbe6213213d0168d02ec658d4564eaf7c044b0949d2ad56b8f45f2414a",
+      "fed64d68fba3994c1f3b3ec49a9568cedd3193f26c41a932d91030d4ccf6f600"
+    ],
+    "src/dawn/tests/CMakeLists.txt": [
+      "2a4414e11a67b815ee8ffae7009df03e6f27c1aac02ee241d8162995a351e48c",
+      "464119dc89fbe4af589dc06db318c250fbf256237f9f47412146131ae9bb1efa"
+    ],
+    "src/dawn/tests/DawnTest.cpp": [
+      "28c272310b85859451864b62beddf255e304c66c4e1f0c29c690849b8f365389",
+      "c2441540d0a621fd4b08cdea84873a75b51913bfa26708c6e0c2cdb9a330c662"
+    ],
+    "src/dawn/tests/DawnTest.h": [
+      "242faea7fa2083d6f0b983edd22a6989a61ffa961453f09c857978c4abd7b2ef",
+      "2c104f6beca819d3400cb72da101f83eb6baef44f650cc467d2d3d31656b8cf7"
+    ],
+    "src/dawn/tests/end2end/MultisampledSamplingTests.cpp": [
+      "9d80dae8a755f1f1c61a38532f58984bb9f8b9bf35b3423b72a1a5be33c9fe9e",
+      "feeba680892c380dcb0cc6c56bb6d0eef78c6ef626bb3d6a71712b0154d70c62"
+    ],
+    "src/dawn/tests/end2end/ViewInstancingTests.cpp": [
+      null,
+      "63f3e1e13555d90793e723bb249f636c50da13cf0fd523245d3046edb254fa4a"
+    ],
+    "src/dawn/tests/unittests/native/LimitsTests.cpp": [
+      "6e160ce95c12334fb5ac19fd81dccacc5d41ec35901cbd355dce35b99cb55d07",
+      "1c2b402bfdce7e7fa6b7524ced8581324cf9878e9de8fa2571366342ebe9cbab"
+    ],
+    "src/dawn/tests/unittests/validation/BindGroupValidationTests.cpp": [
+      "ad5dc58a102a1b246d828bc9ec621877e9adf3df180c96ff2503178bb1f2f804",
+      "7d47c4ae3b081b2a978f4da1ee4305a54f9a3094080601fa7168e031639a7dfd"
+    ],
+    "src/dawn/tests/unittests/validation/ResourceTableValidationTests.cpp": [
+      "2ee65021eeaff58b7cb1885c63c37b7ae212d672daa9decfc56adc90a2a51187",
+      "9a1c3adaa90c6e023a42a01bf1ee5bd509dee67bfe00ce88e2894ad618b552ad"
+    ],
+    "src/dawn/tests/unittests/validation/ShaderModuleValidationTests.cpp": [
+      "f312555e95873b1566b3acede9819a227811d2e8cebdeeee193d0a99841b1757",
+      "b4063e010f8ae38f1ecd635cef705d71414f087f156788b99f950b117b99c948"
+    ],
+    "src/dawn/tests/unittests/validation/TextureValidationTests.cpp": [
+      "92bd4381b4907d318578eb61c9cd81fcca7c15a0524a6f9a90838467b7210803",
+      "3f1eddc069ce7f5cc47112fbd262447872e3f349ea9fb4b61a61d40e2ac667f1"
+    ],
+    "src/dawn/tests/unittests/validation/ValidationTest.cpp": [
+      "df585a6221de73b820132f22d7ba6a83988e1826f5cc135912f405333548cb81",
+      "6c90a3535b8ce452db37560f2a1d99c9c620546d5733b672a70521ed1210b5d7"
+    ],
+    "src/dawn/tests/unittests/validation/ValidationTest.h": [
+      "4c2c4b63fa0655a8dd6a38ce852682a545cd5c85892df8d4d8478d2c516f0da7",
+      "20c18c3d7747e97c1783cfa4e88287977b181702dfd1c4de0ccf4635eb30c000"
+    ],
+    "src/dawn/tests/unittests/validation/ViewInstancingValidationTests.cpp": [
+      null,
+      "033a7e5f74d39d00578c28c225b133a21182a1c8108de6a4164d7d9704669bee"
+    ],
+    "src/dawn/wire/SupportedFeatures.cpp": [
+      "370b847596af8a909efe8eea9c8ea07f19c078c69d1c455b37519b894e2b93e7",
+      "3a4bc0df03d7ec8c39238ecc8f4df2c72b99955d1c3bf5eaed16c2f7a1886e1a"
+    ],
+    "src/dawn/wire/client/LimitsAndFeatures.cpp": [
+      "8366e3d9407fa088f0e2f757f8fc2d0f856fbc41f233a30421eb33e7d04824a2",
+      "3488182be8e5e32f7b84b8497c4b257841aaec544cd3ef60ceebe183d8456e2c"
+    ],
+    "src/dawn/wire/client/LimitsAndFeatures.h": [
+      "1ecf7581997c9c9ffcb999fe4572ff4c957085fb80fde727ee626e5518bb2f07",
+      "a88dd50546c58b211b4e33607930f82543d630b767ee3cd75cfa6506ad2fa273"
+    ],
+    "src/dawn/wire/server/ServerAdapter.cpp": [
+      "ffbbf8cb996ea2d1bc487ddc9cb94fbfddb80ae176372ee588033ff256b1f758",
+      "566919cf27005bcedc172d7adcd9c7086034bf99da7ded472e3a5932877ca440"
+    ],
+    "src/dawn/wire/server/ServerInstance.cpp": [
+      "f16f790552690c0527281a265bcdec7050dd6ce41072b57ba7066c8fcb86ebfc",
+      "85caa3e9f3360482ae16759e5d92d87e4c037ba5c8f83ace3dd9364c56b736fb"
+    ]
+  },
+  "chromium": {
+    "gpu/command_buffer/service/webgpu_decoder_impl.cc": [
+      "bfe9609721dcd2ad55c4347eb729ece94ef5873a41eeac3023c49494848c154e",
+      "209b8eaeb2b7b6c0875e52f7a5e737fbd5e86a4e9d40815580abc5386c2e9c0b"
+    ],
+    "third_party/blink/renderer/modules/webgpu/dawn_enum_conversions.cc": [
+      "2e7e4c8c04c766622c1e77a1ff88461cbac59461833f6608ff00599a67eae240",
+      "371999074895d931a1ea8054b6e4c2d3fde8459c0764332b1adea6196cfcf0bf"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_adapter.cc": [
+      "adce5605571613435cfe5c3ebe7f27271f0f8feb443138b72a934d13b687b6bf",
+      "3d8c25b9351ddd671838eb6b7c7338907e2358fbafd20c3978090a0ee4e2af7c"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_command_encoder.cc": [
+      "e628d79472199b82b59b767bd62737a632b08f2661b4e389457b5a5a9e4c3d47",
+      "f01e21e13be6c9a5c9691c6d5f6672fa04025e5366c11ef239c8e2b9bde85c91"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder.cc": [
+      "fa82cd30d0ffb3679c78755d71bb0d3866f8f8f45dc6b8bdbbf5ecd5a3dea6e4",
+      "156c14810dcce727c0fd0098d509794f6b0e9f4de45f9edf0c2fc27caee13a31"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder_descriptor.idl": [
+      "9bc2ee7c1cc074483f2ca58eb6b2b5c3d705ae97eaa753e11372b81274499b72",
+      "cb62fa9d4029d560683c38054e51df97ba9d2efd6ccb6689002635dd2764ed61"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_render_pass_descriptor.idl": [
+      "5713dfeebea7941d68e70d1edd63cf9bd3ad0b8c5a7639f15cb0383790d96241",
+      "4ae45c8e9aaff6a5431ed323d34f549e8d50529be35d9522470a6fe1a12d43d5"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.cc": [
+      "a83048da18cd9bfca097842b98cbb5aa0bfeadd9b2ae66475519fa23989ae57a",
+      "4f2758f1a9879a0b8968f2045e4d42b582c85e1975d3f92f21c4d45a4c2c2a1e"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.h": [
+      "cfe516ad06314ca00ca86c2b7657d147be44f944ed9d94c5bddac58a15a315f1",
+      "142b11d3b1f44f2d8987eff7b89e43d65ecaec6cadbe2cbdc85f475a9ea70ace"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_render_pipeline_descriptor.idl": [
+      "5f27921c34a196fb0dd7de5a764d6fc7b951f9cf1d3df80639007df5a8d807ca",
+      "3f7ffb472d747d4dea051ff834a0f10ed25ceb5bb2a9f64f3ccc9c55d7d034f5"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_supported_features.cc": [
+      "c7844ef9787bc590c9b5a44373ce0133e2e3631faca250a3bf50f0b34be547c4",
+      "c107d0270d8a5024f3c65811c91ea829831f77b3c45cd54cc02f1cbf893e2348"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_supported_features.idl": [
+      "f5457af3b2249412c7ec4e45b15a9a77fe4ecce9574d4aa8e49dc0cbb860c73a",
+      "caf94d4e542bc1b36cc7a748acf7c66ecbf9d0d4e91356aaf3f94be539699c21"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc": [
+      "f30c834c775b5a237b81986ef713aefd9cb716a4e2aad77096ff71da65a6478f",
+      "e5f145f2d9afce6f92c03c8efc94f9766c39c6f15bd449911a2e0611bac1128c"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_supported_limits.h": [
+      "bfa7914336fe95cfc4c717d4022eceb62fce8aba4339c269bcb0f8733cca4dad",
+      "622707dc5c156ffbfea89912902e2bad53035fafc74f2944050570695fa009cc"
+    ],
+    "third_party/blink/renderer/modules/webgpu/gpu_supported_limits.idl": [
+      "7a564bbd22c7980eb601f0472251baee88921d1add9857392c36e0e66cbf9b31",
+      "2eb3a91556941402e07c6ad78bf81520cc3e7cea337e087b713d6f5589a0fa2e"
+    ]
+  },
+  "sample": {
+    "js/render/core/renderer-gpu.js": [
+      "af25321a9b22de9ee2a5e0dfd639cf365f52a880d8e1422160540af80be4fe8d",
+      "496bc8090871113d4f71b0dcf792435978d4a237e2b843b9f937ab72f4535b8b"
+    ]
+  }
+}
