@@ -1,5 +1,8 @@
 # ChromePublic 162 with Monado on the Go
 
+See the [follow-up tests](pacific-compatibility.md) for native WebGL multiview,
+original AVC and AAC, Vulkan CTS results and updated performance numbers.
+
 The Android 14 guest can run a Chromium WebXR client against the
 out-of-process Monado compositor. The Android loader discovers the
 runtime through the temporary ODM manifest. The service owns the
