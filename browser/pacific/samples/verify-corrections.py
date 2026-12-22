@@ -55,7 +55,7 @@ def main():
         subprocess.run(["node", "--test", "verify-fixes.mjs", "verify-control.mjs",
                         "packed.test.mjs", "lod.test.mjs", "queue.test.mjs",
                         "gpu-sustain.test.mjs", "gpu-workload.test.mjs", "gpu-pass.test.mjs",
-                        "reuse-draws.test.mjs"],
+                        "reuse-draws.test.mjs", "local-depth.test.mjs"],
                        check=True, cwd=here, env={**os.environ, "SAMPLE_RESPONSES": tmp})
 
 

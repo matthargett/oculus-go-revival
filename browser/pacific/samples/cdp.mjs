@@ -55,6 +55,11 @@ if(queueTiming!==undefined&&(queueTiming!=='1'||packed!=='lod-benchmark'||gpuPas
   throw Error('Use PACIFIC_QUEUE_TIMING=1 on a 10 s combined benchmark without capture');
 const meter=process.env.PACIFIC_OBSERVER;
 const cpu=process.env.PACIFIC_CPU;
+const depth=process.env.PACIFIC_DEPTH;
+if(depth!==undefined&&(depth!=='local'||packed!=='lod-benchmark'||!grid||
+    !['combined','profile-queue'].includes(gpuPass)))
+  throw Error('Use PACIFIC_DEPTH=local with a grid and combined pass');
+const localDepth=depth?await import('./local-depth.mjs'):null;
 if(cpu!==undefined&&(cpu!=='draws'||room!=='lean'))
   throw Error('Use PACIFIC_CPU=draws with PACIFIC_ROOM=lean');
 if(meter!==undefined&&(meter!=='compact'||packed!=='lod-benchmark'||!['combined','profile-queue'].includes(gpuPass)||capture))
@@ -95,6 +100,7 @@ if(lod){
   if(room)(await import('./room.mjs')).configureRoom(lodRun,room);
   if(cpu)(await import('./reuse-draws.mjs')).configureDrawReuse(lodRun);
   if(balanced)(await import('./cull.mjs')).configureCull(lodRun);
+  if(localDepth)localDepth.configureLocalDepth(lodRun);
   if(gpuPass==='no-msaa'||gpuPass==='no-ripple')plan[0].variant=gpuPass;
   if(requestedQueue==='three'){
     (await import('./gpu-three.mjs')).configureThird(lodRun,gpuPass);
@@ -480,7 +486,9 @@ async function run(config){
       startedAt??=elapsed;
       if(elapsed-startedAt<15000&&sample.packed?.frames<30)continue;
     }
-    if(capture&&(elapsed>18000||sample.packed?.errors?.length||await evaluate('self.__gridReads===3')))break;
+    // The separate reads query may see a newer callback than this snapshot.
+    if(capture&&(elapsed>18000||sample.packed?.errors?.length||
+        (sample.packed?.frames>=24&&await evaluate('self.__gridReads===3'))))break;
     if(finished(config,sample,elapsed,activated!=='none'))break;
   }
   sample.variant=projection?'projection-compat-'+variant:sample.variant||variant;
@@ -494,6 +502,11 @@ async function run(config){
     try{
       if(room&&!(await evaluate('self.__roomFrames>0')))throw Error('Room shader not exercised');
       if(balanced&&sample.packed.cullBundles!==sample.packed.frames*2)throw Error('Unexpected culling for capture');
+      if(localDepth){
+        sample.depth=await evaluate('self.__localDepth');
+        if(!localDepth.validDepth(sample.depth,lodRun.aa??4,sample.packed.frames))
+          throw Error('Local depth missing from capture');
+      }
       const {saveCapture}=await import('./quality-capture.mjs');
       const saved=await saveCapture(capture,lodRun,sample,proof,evaluate,proofByScript);
       out('unscored-grid-capture',JSON.stringify(saved));
@@ -543,6 +556,11 @@ async function run(config){
       sample.room={mode:room,frames:await evaluate('self.__roomFrames||0')};
       sample.checks.room=sample.room.frames>=15&&sample.room.frames>=sample.packed.frames*0.8;
       sample.checks.ok=sample.checks.ok&&sample.checks.room;
+    }
+    if(localDepth){
+      sample.depth=await evaluate('self.__localDepth');
+      sample.checks.depth=localDepth.validDepth(sample.depth,lodRun.aa??4,sample.packed.frames);
+      sample.checks.ok=sample.checks.ok&&sample.checks.depth;
     }
     if(queueTiming){
       sample.variant+='-queue-timing';
