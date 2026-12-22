@@ -27,6 +27,14 @@ class Profile(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'activities display lab'):
                 guest(Path('unused'), **{key: False})
 
+    def test_fence_capture(self):
+        self.assertIsNone(guest(None, profile_fences=True))
+        with self.assertRaisesRegex(ValueError, 'owns tracefs'):
+            guest(Path('unused'), profile_fences=True)
+        for key in ('activities', 'composer', 'zygote', 'kgsl', 'framework'):
+            with self.assertRaisesRegex(ValueError, 'activities display lab'):
+                guest(None, profile_fences=True, **{key: False})
+
     def test_fifo_requires_profile(self):
         with self.assertRaisesRegex(ValueError, '--profile-sf-fifo requires --profile-display'):
             guest(None, profile_sf_fifo=True)
