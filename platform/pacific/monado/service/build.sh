@@ -1,0 +1,58 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Rebuild both halves of the Monado service in a disposable checkout.
+set -euo pipefail
+umask 077
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../../.." && pwd)
+: "${MONADO:?Pinned upstream checkout}" "${ANDROID_NDK_HOME:?}" "${EIGEN3_DIR:?Eigen3Config.cmake directory}"
+: "${JAVA_HOME:?}" "${BUILD_TOOLS:?}" "${ANDROID_JAR:?API 34 platform}" "${PACIFIC_MESH:?Local Go v6 calibration}"
+out=${1:?Private build output directory}
+revision=1f117617d2589fe9d6e163f94cca8df5a3df3edd
+tools=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
+export PATH="$JAVA_HOME/bin:$BUILD_TOOLS:$PATH"
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+d=$(mktemp -d "$out/.monado.XXXXXX")
+trap 'rm -rf "$d"' EXIT
+src="$d/src"
+mkdir -p "$src" "$d/lib/arm64-v8a" "$d/classes" "$d/gen"
+git -C "$MONADO" archive "$revision" | tar -xf - -C "$src"
+(cd "$src" && git apply --unidiff-zero "$here/combined-samplers.patch" "$here/guest.patch")
+driver="$src/src/xrt/drivers/android"
+cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
+python3 -B "$repo/openxr/prism14/lens.py" "$PACIFIC_MESH" "$driver/lens.h"
+
+cmake -S "$src" -B "$d/out" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 -DANDROID_STL=c++_static \
+  -DCMAKE_BUILD_TYPE=Release -DEigen3_DIR="$EIGEN3_DIR" \
+  -DXRT_FEATURE_SERVICE=ON -DXRT_ANDROID_PACKAGE=org.freedesktop.monado.openxr_runtime \
+  -DXRT_BUILD_DRIVER_ANDROID=ON -DXRT_BUILD_DRIVER_REMOTE=OFF -DXRT_BUILD_DRIVER_SIMULATED=OFF
+cmake --build "$d/out" --target openxr_monado monado-service -j "${JOBS:-4}"
+targets="$d/out/src/xrt/targets"
+"${tools[0]}/llvm-strip" --strip-unneeded "$targets/openxr/libopenxr_monado.so" -o "$d/libpacificxr.so"
+"${tools[0]}/llvm-strip" --strip-unneeded "$targets/service-lib/libmonado-service.so" -o "$d/lib/arm64-v8a/libmonado-service.so"
+
+ipc="$src/src/xrt/ipc/android/src/main"
+aidl -p"$(dirname "$ANDROID_JAR")/framework.aidl" -I"$ipc/aidl" -o"$d/gen" \
+    "$ipc/aidl/org/freedesktop/monado/ipc/IMonado.aidl"
+# Retain upstream Client, MonadoImpl, MonadoView and NativeCounterpart.
+# Remove build-only AndroidX annotations as no shrinker runs in this lab.
+for j in "$ipc"/java/org/freedesktop/monado/ipc/*.java "$src"/src/xrt/auxiliary/android/src/main/java/org/freedesktop/monado/auxiliary/*.java; do
+  sed -E '/^import androidx.annotation/d; s/@(CheckResult|Keep|NonNull|Nullable|GuardedBy\("[^"]+"\))//g' "$j" > "$d/$(basename "$j")"
+done
+javac --release 11 -cp "$ANDROID_JAR" -d "$d/classes" "$here"/*.java "$d"/*.java "$d/gen/org/freedesktop/monado/ipc/IMonado.java"
+java -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 --min-api 31 --lib "$ANDROID_JAR" \
+    --output "$d" "$d"/classes/org/freedesktop/monado/*/*.class
+aapt2 link -I "$ANDROID_JAR" --manifest "$here/AndroidManifest.xml" -o "$d/base.apk"
+(cd "$d" && zip -q base.apk classes.dex lib/arm64-v8a/libmonado-service.so)
+zipalign -p 4 "$d/base.apk" "$d/aligned.apk"
+if [[ ! -f "$out/guest.keystore" ]]; then
+    keytool -genkeypair -keystore "$out/guest.keystore" -alias service -storepass android \
+        -keypass android -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=RAM guest only"
+fi
+apksigner sign --ks "$out/guest.keystore" --ks-pass pass:android --out "$d/monado-service.apk" "$d/aligned.apk"
+apksigner verify "$d/monado-service.apk"
+mv "$d/monado-service.apk" "$d/libpacificxr.so" "$out/"
+shasum -a 256 "$out/libpacificxr.so" "$out/monado-service.apk"
