@@ -4,9 +4,10 @@ This is an opt-in experiment against ANGLE
 `b8bf89707a24473f414051bf05af884ea788d2dc`, pinned by Chromium
 `b8b3d567f935b5119cf60ac377e3b9cfcc8bc657`. The patch has been applied to
 the pinned sources and its capability expression has a host test. A full
-arm64 build, line correctness and native stereo remain unverified.
-The unmodified browser also hits an earlier ES version check in run 254.
-This experiment addresses only the later multiview restriction.
+arm64 build of this ANGLE patch has not been tested. The old profile
+also hit an earlier ES version check in run 254. The newer
+[driver experiment](#test-the-unmodified-browser) exercises the installed
+browser with native hardware state and requires no ANGLE source changes.
 
 ## Can the installed APK load a substitute?
 
@@ -46,7 +47,7 @@ in separate cold browser launches with all other XR options identical.
    on the original guest. Verify this requirement separately. This patch
    supplies no Vulkan features.
 3. ANGLE [gates OVR_multiview2][gate] on both multiview and Bresenham
-   rasterization. The Go lacks VK_EXT_line_rasterization. Forcing
+   rasterization. The unmodified Pixel HAL lacks VK_EXT_line_rasterization. Forcing
    `bresenhamLineRasterization` would [request unsupported device
    functionality][lines]. ANGLE [disabled shader line emulation on
    Android][disabled] and later [removed the emulation][removed]. This
@@ -89,14 +90,12 @@ readback. No native draws passed. The separate shared-image access
 errors need their own AHB import tests. The ES context error alone
 does not explain those failures.
 
-**Resolve the ES ceiling before trying native.patch on this guest.**
+**The original HAL cannot satisfy a forced ES version.**
 Forcing [provokingVertex][request] would request an unavailable device
 extension. A version override would conceal incorrect flat interpolation.
-A viable Vulkan implementation needs true last-vertex operation or
-equivalent primitive handling. Test per-vertex flat colors on indexed and
-non-indexed triangles, strips, fans and lines with restart. Check
-winding, degenerate primitives, transform feedback and primitive order
-before repeating the browser test. The native GLES path is an independent
+The driver experiment below tests indexed and non-indexed flat
+colors, changes of mode within one render pass and primitive restart.
+Transform feedback remains unavailable in the Vulkan HAL. The native GLES path is an independent
 option, but would require ANGLE to forward OVR framebuffer attachments
 and native view IDs without also multiplying instance counts.
 
@@ -171,7 +170,7 @@ these checks and primitive tests pass.
 
 ## What the A5xx can do
 
-The ES version failure leaves open a driver-level implementation.
+The Pixel HAL and newer Qualcomm HAL use the same A5xx register.
 Mesa's [A5xx register definitions](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+/d9799d64d3deaca8a9898014773746e3aef5e0d4/src/freedreno/registers/adreno/a5xx.xml#2367)
 place PROVOKING_VTX_LAST in bit 10 of PC_PRIMITIVE_CNTL at 0xe384.
 Freedreno [sets it](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+/d9799d64d3deaca8a9898014773746e3aef5e0d4/src/gallium/drivers/freedreno/a5xx/fd5_rasterizer.c#70)
@@ -191,8 +190,95 @@ through the paired store. A search for a contiguous literal misses it.
 
 Neither contains the extension name. The offsets differ even where
 the intended packet is the same. A global bit change would break
-first-vertex pipelines. A backport would have to preserve primitive
-restart, stride, binning and draw state per pipeline, the cache key,
-and Vulkan's specified provoking-vertex behavior for each topology.
-The table identifies candidates for capture, without evidence of which
-paths execute on a particular draw. No command streams were modified.
+first-vertex pipelines. The Pixel-specific adapter preserves primitive
+restart and stride, checks both streams of each newly created pipeline
+and keeps shared shader data untouched. It does not change the newer HAL.
+
+## Test the unmodified browser
+
+Use the private Android 14 RAM guest with
+[per-pipeline provoking vertex support](../../../platform/pacific/graphics/format-lists/PROVOKING.md)
+and the separate [Bresenham option](../../../platform/pacific/graphics/format-lists/BRESENHAM.md).
+The first addresses the ES version check. The second addresses the
+ANGLE Vulkan line requirement. Neither implements WebGPU view
+instancing. Keep the original native GLES and packed stereo controls.
+
+The two guest profiles passed the provoking vertex readbacks and all
+20 applicable CTS cases in runs 262 and 263. Run 264 then rendered
+rectangular and Bresenham lines with the precise expected differences.
+Both default and LAST colors remained correct when alternating
+pipelines. No browser flags were used to override the device features.
+
+In RAM run 265 ChromePublic 162 initialized ANGLE 2.1.29934 on Vulkan
+1.1.87 without the old ES 3.0 context error. Three GPU processes then
+failed Graphite's adapter validation. The subsequent probe identified
+the GLES renderer and reported no WebGL multiview or WebGPU view
+instancing features. A Vulkan initialization line by itself is
+insufficient evidence of a Vulkan-backed WebGL context.
+
+The Android [Graphite callback][callback] obtains the Vulkan adapter
+name, vendor ID and driver version. The [common check][shared] passes
+them to the [Android compatibility policy][android]. Its Qualcomm
+branch qualifies only Adreno 630 with driver newer than 512.444.0.
+This Go reported Adreno 530 and 512.384.0. A separate [automatic ANGLE
+selection check][auto] also excludes older Qualcomm drivers due to
+multi-plane texture copy problems. This distinction matters when
+testing an explicit renderer in an isolated guest.
+
+In RAM run 266 a temporary command line selected ANGLE Vulkan and the
+passthrough decoder with `--use-gl=angle --use-angle=vulkan
+--use-cmd-decoder=passthrough`. The second test also appended
+`SkipVulkanBlocklist` to the existing `--enable-features` list for
+this process, using Chromium's [diagnostic feature][trial].
+The [two-layer test](../samples/multiview-probe.js) identified ANGLE on
+Adreno 530 Vulkan 1.1.87. It reported OVR_multiview2 with four views.
+One draw produced RGBA8 (255, 0, 0, 255) and (0, 255, 0, 255) in the
+two layers. WebGL returned no error. The guest logged the line and LAST
+state changes on both pipeline streams. The WebGPU adapter still
+reported neither of the sample's view-instancing features.
+
+The original projection sample recognized OVR_multiview2 but its
+button remained disabled because it checked only OCULUS_multiview.
+Report the renderer probe separately from immersive presentation and
+label the [gate correction](../samples/fixes.json) when used.
+Keep the compatibility trial out of the ordinary browser command line.
+One passing draw cannot qualify this GPU for general Graphite use.
+
+[trial]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/gl_switches.cc#763
+[callback]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/gpu/ipc/service/gpu_init_2.cc#1169
+[shared]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/gpu/vulkan/vulkan_util.cc#198
+[android]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/gl_switches.cc#832
+[auto]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/gl_switches.cc#607
+
+### Why the WebGL probe passed but immersive entry failed in run 267
+
+ChromePublic 162 repeated the two-layer Vulkan draw. The gate-corrected
+projection page reported `OVR_multiview2` and then `NotSupportedError`
+on immersive entry. Four attempts in the guest log hit the same
+`gl_factory.cc:110` error. The requested pair was
+`(gl=egl-angle,angle=vulkan)` and the only allowed pair was
+`(gl=egl-gles2,angle=none)`.
+
+Chromium's [Android OpenXR binding][xr-init] explicitly calls
+`gl::DisableANGLE()` before `InitializeGLOneOff()` and checks that its
+own EGL context is native. With ANGLE disabled the [decoder check][xr-dec]
+returns false before reading `--use-cmd-decoder`. The [Android GL factory][xr-gl]
+therefore lists only EGL/GLES2. The [implementation selector][xr-selector]
+treats `--use-angle=vulkan` alone as an implicit `--use-gl=angle`, so
+removing just one of these switches still forces a conflicting choice.
+
+To test a Vulkan WebGL renderer alongside native EGL in the XR process,
+omit **both** switches. Keep `--use-cmd-decoder=passthrough` and append
+`DefaultANGLEVulkan,SkipVulkanBlocklist` to the guest's existing
+`--enable-features` list for this isolated experiment. The [feature
+check][xr-default] respects a local ANGLE Vulkan disable. The [display
+initializer][xr-order] puts Vulkan first where ANGLE supports it and a
+backend has not been forced. Verify the actual renderer, immersive
+session and both eye readbacks separately. A default can fall back.
+
+[xr-init]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/device/vr/openxr/android/openxr_graphics_binding_open_gles.cc#97
+[xr-dec]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/gl_utils.cc#108
+[xr-gl]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/init/gl_factory_android.cc#76
+[xr-selector]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/init/gl_factory.cc#37
+[xr-default]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/gl_switches.cc#679
+[xr-order]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/init/gl_display_initializer.cc#101

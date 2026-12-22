@@ -115,3 +115,18 @@ if(process.env.SAMPLE_RESPONSES){
     }
   });
 }
+test('the gate-only observer requires actual two-layer drawing',()=>{
+  const row={err:0,detail:[120,80],eyeSize:[1280,1440],distinct:200};
+  const report={correction:{},sessions:[{mode:'immersive-vr',completed:20,stereo:20}],
+    packed:{frames:18,draws:36,errors:[],reads:[row,{...row}],nativeDraws:36,
+      nativeFrames:18,readSource:'XR multiview array layers'}};
+  const valid=()=>{
+    const checks=assess(report,[],'scene');
+    return checks.ok&&checks.native===true;
+  };
+  assert(valid());
+  report.packed.nativeFrames=17; assert(!valid());
+  report.packed.nativeFrames=18;
+  report.packed.readSource='XR slice copy'; assert(!valid());
+  report.packed.nativeDraws=0; assert(!valid());
+});

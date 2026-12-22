@@ -205,3 +205,21 @@ separate Sponza inspection budget. The RAM deadline still applies.
 This applies after the result is captured. It changes no benchmark frame,
 score or input. A stuck shutdown, replaced page or missing end event still
 fails the run. Check the exit code in addition to the result line.
+
+## Read both eyes after the projection gate correction
+
+In a disposable session with the stock sample archive and the native
+WebGL probe already passing, run
+
+```sh
+PACIFIC_NATIVE_READBACK=1 PACIFIC_SOURCE_CONTROL=1 \
+  node cdp.mjs layers-samples/proj-multiview.html
+```
+
+Only the digest-pinned extension name check changes. The observer
+records draws to a two-view attachment backed by the actual XR texture.
+It reads one row from each layer on frames 7, 14 and 20. The verdict
+requires successful readbacks at 1280 × 1440, image detail, differences
+between eyes, actual two-view draws and advancing stereo callbacks.
+Reading a row does not verify every pixel. Treat this as an instrumented
+source control, outside both the official matrix and timing comparisons.
