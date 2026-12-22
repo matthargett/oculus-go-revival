@@ -58,3 +58,46 @@ stock demand, frequency caps, expiration, stale feedback and update errors.
 Hardware validation still requires matched runs with and without timing
 hints, measuring compositor deadlines, actual clocks, temperatures and
 power on the same scene.
+
+## Reserve time for the foreground workload
+
+`prepare.py --warp-share OCULUS DONOR TARGET` includes the deadline
+patch, then adds an experimental load input. The default build and
+`--warp-deadlines` alone are unchanged. It uses the existing Adreno
+governor sample under its device lock. No additional sysfs writes,
+kernel worker or thermal override are needed.
+
+Average the already normalized busy time over at least 50 ms. Above
+or at 48% of top-OPP capacity, budget a fifth of a scan for the warp
+and let the existing predictor try the smallest sufficient frequency.
+At or below 36%, return to the normal slack-based budget. These are
+experimental thresholds. They describe total GPU demand and cannot
+identify a particular process. A request expires after 1.25 periods.
+A sample over 100 ms clears the load estimate. Stopping the client or
+missing feedback for more than four periods resets the predictor.
+
+Run `python3 -B -m unittest test_warp_deadline test_warp_share`. The
+tests cover sustained and transient work, release hysteresis, long
+gaps, the expiry and stop paths, and a light warp selecting a lower
+OPP even in the shared state. The RAM kernel's 10,162 export and CRC
+entries matched the original reference.
+
+Two ten-second single-sample 1280 × 1440 per eye WebGPU trials used the
+same lean room, animated 40,864-triangle pair, two slots and full shader
+loop. The first used ordinary deadline feedback and the second used
+the share heuristic. Counts cover the final ten seconds ending at first
+use of the last source image. JS scores cover the scored window.
+
+| Metric | Ordinary | Share |
+| --- | ---: | ---: |
+| GPU at 652.8 MHz | 0 of 18 | 19 of 19 |
+| Median warp GPU ms | 3.769 | 3.415 |
+| Missed scan periods | 23 | 11 |
+| Presentations/s | 69.62 | 70.82 |
+| Fresh pairs/s | 32.01 | 30.61 |
+| Browser fps | 32.17 | 30.82 |
+| Highest sampled TSENS °C | 68.8 | 69.1 |
+
+Workload order and preceding profiling differ. The short measurements
+do not establish an energy or throughput benefit. Do not enable this
+mode by default. The faster clock left the browser well below 37 fps.

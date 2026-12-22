@@ -51,7 +51,7 @@ def extract(path, dest):
     subprocess.run(["tar", "-xzf", path, "-C", dest, "--strip-components=1"], check=True)
 
 
-def prepare(oculus, donor, target, *, warp_deadlines=False):
+def prepare(oculus, donor, target, *, warp_deadlines=False, warp_share=False):
     if os.path.lexists(target):
         raise FileExistsError(f"refusing to replace {target}")
     verify(oculus, GO)
@@ -62,7 +62,9 @@ def prepare(oculus, donor, target, *, warp_deadlines=False):
         extract(donor, kernel)
         if (kernel / "makefile").exists():
             raise ValueError("a case-sensitive filesystem is required")
-        series = SERIES + (["warp-deadline.patch"] if warp_deadlines else [])
+        series = SERIES + (["warp-deadline.patch"] if warp_deadlines or warp_share else [])
+        if warp_share:
+            series.append("warp-share.patch")
         for step in series:
             if step.endswith(".py"):
                 subprocess.run([sys.executable, HERE / step, stock, kernel], check=True)
@@ -81,8 +83,11 @@ if __name__ == "__main__":
     parser.add_argument("target", type=Path)
     parser.add_argument("--warp-deadlines", action="store_true",
                         help="add the experimental Adreno warp deadline input")
+    parser.add_argument("--warp-share", action="store_true",
+                        help="budget a share of each scan for timewarp under high GPU load")
     args = parser.parse_args()
     try:
-        prepare(args.oculus, args.donor, args.target, warp_deadlines=args.warp_deadlines)
+        prepare(args.oculus, args.donor, args.target,
+                warp_deadlines=args.warp_deadlines, warp_share=args.warp_share)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
