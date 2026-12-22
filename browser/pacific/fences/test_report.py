@@ -33,3 +33,26 @@ class TestJoin(unittest.TestCase):
                 report(self.events, bad)
         with self.assertRaises(ValueError):
             report([token('b', 0), token('e', 1000)], self.lines)
+
+    def test_merged_fence(self):
+        start = '1.005100: syncpoint_fence: ctx=9 fence=MergeFD 10 & 11 Count 3'
+        end = '1.007500: syncpoint_fence_expire: ctx=9 fence=MergeFD 10 & 11 Count 3'
+        sync = batch('queued', 5500).replace('ts=7', 'ts=0')
+
+        def run(*prefix):
+            return report(self.events, list(prefix) + self.lines)['contexts'][0]
+
+        # Real trace lines include a thread name and whitespace before the time.
+        start, end = 'caller ' + start, 'worker ' + end
+        entry = run(start, sync, end)
+        self.assertEqual(entry['pending_at_queue'], 1)
+        self.assertEqual(entry['queued_pending_ms'], [1.5] * 3)
+        self.assertEqual(entry['after_dependency_ms'], [0.5] * 3)
+        ready = run(start, end.replace('007500', '005200'), sync)
+        self.assertEqual(ready['pending_at_queue'], 0)
+        self.assertEqual(ready['after_dependency_ms'], [2] * 3)
+        for invalid in ((start, sync), (start, end), (start, start, sync, end),
+                        (start, sync, end.replace('ctx=9', 'ctx=8')),
+                        (start, sync, end.replace('007500', '008100')),
+                        (start, sync, sync, end)):
+            self.assertNotIn('merged_fences', run(*invalid))

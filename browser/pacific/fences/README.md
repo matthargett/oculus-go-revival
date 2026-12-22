@@ -45,3 +45,19 @@ all batches retired during the trace window by completed tokens. They
 do not assign a particular Vulkan submission to a particular eye or
 token. Compare with SurfaceFlinger history separately. Do not add
 overlapping CPU, GPU and fence intervals.
+
+## Measure a pending merged fence
+
+KGSL records syncpoint registration and expiry separately from command
+submission. Within a context, require a MergeFD registration, a sync-only
+queue entry (timestamp ID zero), then the payload. Require one matching
+expiry and a unique name over the capture. Skip incomplete or ambiguous
+sequences. A merged fence may include more than one dependency.
+
+The resulting merged_fences subset counts only matched payloads.
+queued_pending_ms measures the part of queue-to-submit before that
+dependency expired, with zero for an already signaled fence.
+after_dependency_ms measures the remainder, which can include scheduling
+and other dependencies. Both use the same cohorts. Their quantiles do
+not add. A timestamp from the Chrome wait call alone cannot distinguish
+these cases.
