@@ -22,6 +22,7 @@ final class SampleServer {
             + "media-src 'self' blob: data:; font-src 'self' data:; "
             + "frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
     interface Events {
+        default long length(String name) throws IOException {throw new FileNotFoundException();}
         InputStream asset(String name) throws IOException;
         void log(String value);
         void ready(String base);
@@ -180,7 +181,11 @@ final class SampleServer {
             source=new FileInputStream(everest);
             size=everest.length();
         } else if (item.equals("probe.html") || item.startsWith("deps/")) {
-            try { source=events.asset(item); }
+            try {
+                if (item.equals("deps/everest-vp9.webm") || item.equals("deps/small-avc.mp4")
+                        || item.equals("deps/small-vp9.mp4")) size=events.length(item);
+                source=events.asset(item);
+            }
             catch (FileNotFoundException e) { events.log("missing:"+item);reject(out);return; }
         } else {events.log("missing:"+item);reject(out);return;}
         try (InputStream data=source) {

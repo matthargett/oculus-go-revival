@@ -13,7 +13,17 @@ public final class SampleServerTest implements SampleServer.Events {
     private final List<String> log = new ArrayList<>();
     private ZipFile zip;
 
+    private boolean mediaFixture;
+    public long length(String name) throws IOException {
+        if (mediaFixture && name.equals("deps/everest-vp9.webm")) return 8388608L;
+        throw new FileNotFoundException();
+    }
     public InputStream asset(String name) throws IOException {
+        if (mediaFixture && name.equals("deps/everest-vp9.webm")) {
+            byte[] clip=new byte[8388608];
+            clip[8388607]=123;
+            return new ByteArrayInputStream(clip);
+        }
         return new FileInputStream(name.equals("probe.html")?"../index.html":"build/"+name);
     }
     public void log(String line) {log.add(line);}
@@ -53,6 +63,13 @@ public final class SampleServerTest implements SampleServer.Events {
         check(data.startsWith("HTTP/1.1 206")&&data.contains("Content-Range: bytes 2-5/")&&
                 data.contains("Content-Length: 4\r\n") && data.length()==data.indexOf("\r\n\r\n")+8,"range");
         check(get("missing.js").startsWith("HTTP/1.1 404"),"unknown file");
+        String path="deps/everest-vp9.webm";
+        check(get(path).startsWith("HTTP/1.1 404"),"missing control must not fall back");
+        mediaFixture=true;
+        String part=raw(server.prefix+path,SampleServer.HOST,"Range: bytes=8388607-\r\n");
+        check(part.startsWith("HTTP/1.1 206") && part.contains("Content-Range: bytes 8388607-8388607/8388608")
+                && part.endsWith("{"),"stream the last byte of an uncompressed large APK asset");
+        mediaFixture=false;
     }
 
     void synthetic() throws Exception {

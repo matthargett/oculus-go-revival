@@ -4,6 +4,8 @@ package org.gorevival.websamples;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.os.Bundle;
 import android.util.Log;
 import android.widget.TextView;
@@ -35,6 +37,34 @@ public final class Main extends Activity implements SampleServer.Events {
         server.stopped=true;
         super.onDestroy();
     }
+    public long length(String name) throws IOException {
+        try (android.content.res.AssetFileDescriptor fd=getAssets().openFd(name)) {
+            return fd.getLength();
+        }
+    }
+    private void reportCodecs() {
+        try {
+            for (MediaCodecInfo c:new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos()) {
+                if (c.isEncoder()) continue;
+                for (String mime:c.getSupportedTypes()) {
+                    if (!mime.equals("video/x-vnd.on2.vp9") && !mime.equals("video/avc")
+                            && !mime.equals("audio/mp4a-latm") && !mime.equals("audio/opus")) continue;
+                    try {
+                        MediaCodecInfo.CodecCapabilities caps=c.getCapabilitiesForType(mime);
+                        MediaCodecInfo.VideoCapabilities v=caps.getVideoCapabilities();
+                        boolean profile0=false;
+                        for (MediaCodecInfo.CodecProfileLevel p:caps.profileLevels)
+                            if (p.profile==MediaCodecInfo.CodecProfileLevel.VP9Profile0) profile0=true;
+                        log("decoder:"+mime+" "+c.getName()+" hw="+c.isHardwareAccelerated()+
+                            " vendor="+c.isVendor()+" software="+c.isSoftwareOnly()+
+                            (mime.endsWith("vp9")?" profile0="+profile0:"")+
+                            (v==null?"":" 1440sq30="+v.areSizeAndRateSupported(1440,1440,30)+
+                            " 4300sq30="+v.areSizeAndRateSupported(4300,4300,30)));
+                    } catch (RuntimeException e) {log("decoder:"+c.getName()+" "+e);}
+                }
+            }
+        } catch (RuntimeException e) {log("decoders:"+e);}
+    }
     public InputStream asset(String name) throws IOException {return getAssets().open(name);}
     public synchronized void log(String value) {
         if (report.length()<32768) report.append("XRSAMPLE ").append(value).append('\n');
@@ -45,6 +75,7 @@ public final class Main extends Activity implements SampleServer.Events {
     }
     public void ready(String base) {
         log("root:"+base);
+        if (server.everest!=null) new Thread(this::reportCodecs,"CodecInventory").start();
         runOnUiThread(() -> {
             if (server.stopped || getIntent().getBooleanExtra("serveOnly",false)) return;
             try {

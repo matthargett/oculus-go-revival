@@ -52,7 +52,10 @@ if(sourceControl){
     throw Error('Corrected source controls must run separately');
   out('CONTROL ONLY: corrected source excluded from the native matrix');
 }
-const videoStats=process.env.PACIFIC_VIDEO_STATS==='1';
+const codecProbeEnabled=process.env.PACIFIC_CODEC_PROBE==='1';
+if(codecProbeEnabled&&plan.some(c=>c.variant!=='everest-vp9'))
+  throw Error('Codec probe requires the explicit Everest transcode control');
+const videoStats=process.env.PACIFIC_VIDEO_STATS==='1'||plan.some(c=>c.variant==='everest-vp9');
 if(videoStats){
   if(plan.some(c=>!c.media&&c.page!=='layers-samples/eqrt-video.html'))
     throw Error('Use video evidence only for video pages');
@@ -130,6 +133,10 @@ async function connect(){
   ws.onmessage=({data})=>{
     const m=JSON.parse(data);
     if(pending.has(m.id)){pending.get(m.id)(m);return;}
+    if(codecProbeEnabled&&m.method==='Media.playerPropertiesChanged'){
+      const p=m.params.properties.filter(x=>/DecoderName|PlatformVideo|PlatformAudio|VideoResolution/.test(x.name));
+      if(p.length)out('decoder',JSON.stringify(p));
+    }
     reader?.event(m.method,m.params);
     if(sourceControl&&m.method==='Fetch.requestPaused'){
       const asset=m.params.request.url.slice(root.href.length);
@@ -241,6 +248,14 @@ async function run(config){
       state=await evaluate(info);
       if(state?.hidden){await checkSite(url);await ensureVisible();continue;}
       if(state&&!configured){
+        // The legacy sample sets disabled=readyState>2 when its asynchronous
+        // XR support check resolves. Let that check settle before selecting
+        // the transcode so the page's own canplaythrough can enable entry.
+        if(config.variant==='everest-vp9'&&page==='layers-samples/media-layer-sample.html'){
+          if(!await evaluate("document.readyState==='complete'&&navigator.xr?.isSessionSupported('immersive-vr')")){
+            await wait(140);continue;
+          }
+        }
         configured=await evaluate(serialized(configurePage,config));
         await wait(200);continue;
       }
@@ -346,6 +361,14 @@ async function run(config){
       sample.menuCorrection=menuProof;
     }
     out('control-only',page,JSON.stringify(sample));
+  }else if(variant==='everest-vp9'){
+    const {assessMedia}=await import('./codec-probe.mjs');
+    sample.checks=assessMedia(sample);
+    out('control-only',page,JSON.stringify(sample));
+    if(!sample.checks.pass){
+      out('media-failure',page,sample.checks.failures.join(', '));
+      process.exitCode=1;
+    }
   }else out('result',page,JSON.stringify(sample));
   if(sample.sessions?.some(x=>x.mode==='immersive-vr' && x.status==='requested'))
     throw Error('Unresolved immersive request');
@@ -354,6 +377,16 @@ async function run(config){
 }
 try{
   await connect();
+  if(codecProbeEnabled){
+    const {codecProbe}=await import('./codec-probe.mjs');
+    await call('Media.enable').catch(e=>out('Media.enable',e.message));
+    await ensureVisible();
+    for(const item of [null,'everest.mp4','deps/small-avc.mp4','deps/small-vp9.mp4','deps/everest-vp9.webm']){
+      budget();
+      await checkSite();
+      out('codec-probe',JSON.stringify(await evaluate(serialized(codecProbe,root.href,item))));
+    }
+  }
   if(probeMV){
     await checkSite();
     const expression=fs.readFileSync(new URL('./multiview-probe.js',import.meta.url),'utf8');
