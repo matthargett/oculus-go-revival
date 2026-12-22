@@ -113,6 +113,8 @@ DISPLAY_AUDITS = {
 
 def display_profile(args):
     path = getattr(args, "profile_display", None)
+    require(not getattr(args, "webxr_wake_idle", False) or getattr(args, "profile_fences", False),
+            "--webxr-wake-idle requires --profile-fences")
     if getattr(args, "profile_fences", False):
         require(path is None, "fence tracing owns tracefs and conflicts with --profile-display")
         require(args.activities and args.composer and args.zygote and args.kgsl and
@@ -404,6 +406,7 @@ class Lineage:
                                 f"-DTEST_IMU_CALIBRATE={int(self.args.imu_calibrate)}",
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
                                 f"-DTEST_PACIFIC_FENCES={int(getattr(self.args, 'profile_fences', False))}",
+                                f"-DTEST_WEBXR_WAKE_IDLE={int(getattr(self.args, 'webxr_wake_idle', False))}",
                                 f"-DTEST_PACIFIC_CPU={int(self.args.interactive_cpu)}",
                                 f"-DTEST_KGSL_MIN={int(self.args.kgsl_min_trial or self.args.direct_ahb_trial)}",
                                 f"-DTEST_KGSL_AHB={int(self.args.direct_ahb_trial)}",
@@ -601,6 +604,8 @@ if __name__ == "__main__":
     cli.add_argument("--software-audio", action="store_true", help="use the RAM-only 32-bit default audio HAL")
     cli.add_argument("--software-media", action="store_true", help="start media.player and the software codec store")
     cli.add_argument("--profile-fences", action="store_true", help="record bounded Pacific thermal and GPU events in RAM")
+    cli.add_argument("--webxr-wake-idle", action="store_true",
+                     help="enable the marker-controlled WebXR HMP trial in the RAM pulse worker")
     cli.add_argument("--kgsl-min-trial", action="store_true",
                      help="try the 510 MHz KGSL minimum for uptime 158 to 292 seconds")
     cli.add_argument("--direct-ahb-trial", action="store_true",

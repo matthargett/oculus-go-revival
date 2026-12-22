@@ -35,6 +35,13 @@ class Profile(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'activities display lab'):
                 guest(None, profile_fences=True, **{key: False})
 
+    def test_wake_idle_requires_fences(self):
+        self.assertIsNone(guest(None, profile_fences=True, webxr_wake_idle=True))
+        with self.assertRaisesRegex(ValueError, '--webxr-wake-idle requires --profile-fences'):
+            guest(None, webxr_wake_idle=True)
+        with self.assertRaisesRegex(ValueError, 'owns tracefs'):
+            guest(Path('unused'), profile_fences=True, webxr_wake_idle=True)
+
     def test_fifo_requires_profile(self):
         with self.assertRaisesRegex(ValueError, '--profile-sf-fifo requires --profile-display'):
             guest(None, profile_sf_fifo=True)
