@@ -25,6 +25,14 @@ case ${PACIFIC_MONADO_PROFILE:-0} in
         ;;
     *) echo 'PACIFIC_MONADO_PROFILE must be 0 or 1' >&2; exit 2 ;;
 esac
+case ${PACIFIC_MONADO_SENSORS:-0} in
+    0) ;;
+    1)
+        [[ "$apk" == profile.apk ]] || { echo "Sensor queue probe requires PACIFIC_MONADO_PROFILE=1" >&2; exit 2; }
+        extra+=(-DPACIFIC_MONADO_SENSORS=1)
+        ;;
+    *) echo 'PACIFIC_MONADO_SENSORS must be 0 or 1' >&2; exit 2 ;;
+esac
 "$bin/aarch64-linux-android34-clang++" -std=c++17 -O2 -Wall -Werror -fvisibility=hidden \
     -fno-exceptions -fno-rtti -static-libstdc++ -shared -fPIC -I"$d" layers.cpp ${extra[@]+"${extra[@]}"} \
     -landroid -lvulkan -llog -Wl,--no-undefined,-s,-soname,liblayers.so \

@@ -2,7 +2,7 @@
 
 **Recommendation** — prototype Monado's out-of-process Android runtime
 with a Pacific device driver. Keep the Android graphics compositor path.
-The Go has no phone-style sensors visible in this guest. Keep the actual
+Boot 228 had no phone-style sensors visible in the guest. Keep the actual
 BMI055 service and private RGB lens calibration. A Cardboard QR profile
 cannot supply either of those.
 
@@ -201,10 +201,73 @@ directly and keep sensor transport out of app processes.
 
 The optional APK repeats the original graphics check, then exercises
 the callbacks. Inspect GoMonado and GoProfile records separately. The
-live check requires a system-UID peer, 96 complete packets and multiple
+live check requires a system-UID peer, 576 complete packets and multiple
 advancing gyro timestamps. It then withholds samples locally for 35 ms.
 Expected held flags are 3 (orientation and position valid, neither
 tracked). The motion service itself continues running.
 
 [mesh]: https://gitlab.freedesktop.org/monado/monado/-/blob/1f117617d2589fe9d6e163f94cca8df5a3df3edd/src/xrt/auxiliary/util/u_distortion_mesh.c#L35-124
 [meshshader]: https://gitlab.freedesktop.org/monado/monado/-/blob/1f117617d2589fe9d6e163f94cca8df5a3df3edd/src/xrt/auxiliary/render/shaders/mesh.vert
+
+### Distinguish stale tracking from a repeated timestamp
+
+The original run's 95 tracked responses had 95 distinct, increasing
+gyro timestamps. The remaining response failed the tracking gate.
+That version only recorded ages of successful responses. During the
+96 requests in boot 229, the two surrounding producer records show
+continuous TRACK, zero resets and no IRQ gaps over 1.5 ms. Maximum
+receipt lag in that interval was 16.298 ms for acceleration and
+15.953 ms for gyro. A preceding 29.6 ms spike predates the connection.
+A 25 ms freshness rejection during client scheduling is plausible.
+The log cannot identify the rejected packet or its precise delay.
+
+For repeated trials, enable `IMU_ARRIVALS=1` to log per-second sensor
+gap counts and delays from IRQ to reader. Each diagnostic APK now
+reports age for both sensors, round-trip latency, local processing
+time, and reasons for tracking loss separately from repeat timestamps.
+The `advancing` metric refers to the source timestamp. An unchanged
+orientation when stationary is valid. A deliberate 35 ms withholding
+test runs outside the sample counts.
+
+For the optional [Android sensor adapter](../linux44/ram-sensors/),
+enable `IMU_SENSOR_HAL=1` and `IMU_MONADO_PROBE=1` in the reader build.
+Then build with `PACIFIC_MONADO_PROFILE=1 PACIFIC_MONADO_SENSORS=1`.
+The foreground app runs a two-second public NDK queue concurrently
+with the private profile loop. It requests 5 ms intervals and reports
+measured frequency, mean axes and magnitude, maximum gap and age,
+changed values, invalid timestamps and invalid samples independently
+for each sensor.
+
+Boot 242 reproduced a single missed response at index 25. Gyro and
+accelerometer ages were 43.219 and 43.258 ms. Request to receipt took
+40.135 ms and the local check took 8 µs. The producer stayed in TRACK
+with zero resets and a maximum IRQ-to-read delay of 16.091 ms in the
+same one-second interval. This isolates late delivery of a queued pose
+as the immediate failure. A raw sensor dropout would have left a gap
+in IRQ timestamps. All 575 tracked responses advanced.
+
+The follow-up probe records socket enqueue timestamps when available
+and thread CPU and runnable wait deltas. The first attempt always
+counts. After a freshness rejection in TRACK, the client can ask for
+one new packet with a 5 ms poll timeout. It never relabels the rejected
+packet as tracked. A timeout stops this test so that late packets cannot
+be attributed to the next request. A separate control waits 35 ms
+between socket readability and receive, checks that the old pose
+fails, then requests a fresh one. The profile's live count excludes
+both deliberate delays. This requery is an app probe, separate from
+the runtime's nonblocking callbacks.
+
+On boot 244 all 576 initial replies were tracked and advancing with
+zero natural retries. Peak gyro age was 13.242 ms, acceleration age
+12.989 ms and request-to-receipt time 11.452 ms. In the separate
+delayed-consumer control, 35.191 of 35.291 ms elapsed after the
+kernel enqueued the packet. The old packet was rejected. Requery
+took 147 µs and the replacement gyro sample was 461 µs old.
+This validates recovery under controlled delay. The original missed
+request has no socket or scheduling timestamp of its own.
+
+PackageManager reported both sensor features. The concurrent NDK
+queue received 402 accelerometer and 401 gyroscope samples at 199.98
+and 200.01 Hz respectively, with zero invalid readings. Maximum ages
+were 13.189 and 15.748 ms. Acceleration averaged 9.8107 m/s² in
+magnitude and gyro magnitude averaged 0.0059 rad/s.
