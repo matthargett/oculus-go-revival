@@ -1,5 +1,8 @@
 # Monado, Android sensors and browser timing on Pacific
 
+For subsequent browser tests using the separate service, see
+[ChromePublic 162 with Monado on the Go](pacific-chromium-ipc.md).
+
 All measurements here use a single unattended Go running temporary
 Android 14 userspace on Linux 4.4.302. The guest uses disposable data
 and a read-only host root. The production requirements for trusted
