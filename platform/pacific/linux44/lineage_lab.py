@@ -405,7 +405,8 @@ class Lineage:
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
                                 f"-DTEST_PACIFIC_FENCES={int(getattr(self.args, 'profile_fences', False))}",
                                 f"-DTEST_PACIFIC_CPU={int(self.args.interactive_cpu)}",
-                                f"-DTEST_KGSL_MIN={int(self.args.kgsl_min_trial)}",
+                                f"-DTEST_KGSL_MIN={int(self.args.kgsl_min_trial or self.args.direct_ahb_trial)}",
+                                f"-DTEST_KGSL_AHB={int(self.args.direct_ahb_trial)}",
                                 f"-DTEST_MONADO={int(bool(self.monado))}",
                                 f"-DTEST_ACTIVITIES={int(self.args.activities)}",
                                 f"-DTEST_SOFTWARE_KEYMINT={int(bool(self.args.software_keymint))}",
@@ -602,6 +603,8 @@ if __name__ == "__main__":
     cli.add_argument("--profile-fences", action="store_true", help="record bounded Pacific thermal and GPU events in RAM")
     cli.add_argument("--kgsl-min-trial", action="store_true",
                      help="try the 510 MHz KGSL minimum for uptime 158 to 292 seconds")
+    cli.add_argument("--direct-ahb-trial", action="store_true",
+                     help="guard a 315 MHz KGSL minimum during the same-boot direct AHB transport check")
     cli.add_argument("--interactive-cpu", action="store_true", help="use interactive scaling with reduced CPU ceilings")
     cli.add_argument("--compact-activities", action="store_true", help="require repack-activities.sh output")
     cli.add_argument("--activities", action="store_true", help="use the offline metadata volume and disable phone-only settings")
@@ -618,6 +621,10 @@ if __name__ == "__main__":
     require(not args.trim_loop_cache or args.activities, "--trim-loop-cache requires --activities")
     require(not args.stereo or args.composer, "stereo proof requires composer")
     require(not args.software_media or args.software_audio, "software media requires --software-audio")
+    require(not args.direct_ahb_trial or not args.kgsl_min_trial,
+            "choose one KGSL experiment")
+    require(not args.direct_ahb_trial or (args.interactive_cpu and args.monado_dir and args.hold >= 224),
+            "--direct-ahb-trial requires --interactive-cpu, --monado-dir and --hold >= 224")
     require(not args.kgsl_min_trial or args.interactive_cpu,
             "--kgsl-min-trial requires --interactive-cpu")
     require(not args.interactive_cpu or args.activities, "--interactive-cpu requires --activities")

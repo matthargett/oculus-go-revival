@@ -63,3 +63,28 @@ table parsing, writes, readbacks, restoration and guard conditions
 against private host fixtures. Collect comparable page scores separately
 from actual display timing. Temperature and frequency samples do not
 measure total board power.
+
+## Same-boot hardware buffer comparison
+
+A less expensive producer can leave the GPU in a lower operating point
+for the shared compositor. To compare the two producers at a matched
+clock, use `--direct-ahb-trial` on a temporary Monado guest with
+`--activities --interactive-cpu`, a pinned Monado pair and at least
+224 seconds of guest lifetime. This option is mutually exclusive with
+`--kgsl-min-trial`. Both remain off by default.
+
+The worker waits for the direct AHB test script's start marker in the
+guest's temporary test directory between 125 and 166 seconds uptime.
+It verifies the existing power guards and requests the 315 MHz minimum.
+It polls every 250 ms, restoring the previous minimum on the final
+test's stop marker, any guard failure or 223 seconds uptime, whichever
+comes first. It also records the sampled frequency and readbacks.
+Missing start, stale stop and absent or invalid operating points skip
+the request. As with the 510 MHz trial, worker failure can leave the
+minimum applied until RAM boot exit.
+
+Use the [direct probe instructions](../../../openxr/direct-ahb/README.md).
+A floor is not a fixed frequency. Accept a matched-clock comparison
+only when every poll in the scored windows reports 315 MHz, ceilings
+remain unchanged and the worker confirms restoration. The device can
+still change frequency between samples.
