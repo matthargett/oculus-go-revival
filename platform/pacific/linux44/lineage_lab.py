@@ -153,6 +153,45 @@ def display_profile(args):
     return data
 
 
+def monado_pair(args):
+    directory = getattr(args, "monado_dir", None)
+    digests = getattr(args, "monado_sha256", None)
+    if directory is None and digests is None:
+        return None
+    require(directory is not None and digests and len(digests) == 2,
+            "--monado-dir and --monado-sha256 CLIENT APK must be supplied together")
+    require(args.activities and args.imu_calibrate and args.imu_reader_sha256,
+            "Monado needs the activity guest and a pinned calibrated IMU reader")
+
+    def read(name, digest):
+        require(re.fullmatch(r"[0-9a-fA-F]{64}", digest), "invalid Monado digest")
+        fd = os.open(directory/name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode), "expected a regular Monado artifact")
+            data = stream.read()
+        require(hashlib.sha256(data).hexdigest() == digest.lower(), "unexpected " + name)
+        return data
+
+    client = read("libpacificxr.so", digests[0])
+    apk = read("monado-service.apk", digests[1])
+    require(client.startswith(b"\x7fELF\x02\x01\x01") and client[16:20] == struct.pack("<HH", 3, 183),
+            "expected an arm64 Monado IPC client")
+    require(apk.startswith(b"PK\x03\x04"), "expected a Monado service APK")
+    return client, apk
+
+
+def stage_monado(pair, spec, add):
+    client, apk = pair
+    for name in ("activity-etc/openxr", "activity-etc/openxr/1", "pacific-openxr"):
+        spec.append("dir /framework-ld/" + name + " 0755 0 0")
+    add("framework-ld/activity-etc/openxr/1/active_runtime.aarch64.json",
+        b'{"file_format_version":"1.0.0","runtime":{"library_path":"/data/pacific-openxr/libpacificxr.so"}}\n',
+        0o444)
+    add("framework-ld/pacific-openxr/libpacificxr.so", client, 0o444)
+    add("framework-ld/pacific-openxr/base.apk", apk, 0o444)
+
+
 def public_key(path):
     key = path.read_bytes().split()[0]
     require(len(base64.b64decode(key, validate=True)) == 524, "expected adbkey.pub")
@@ -166,6 +205,7 @@ class Lineage:
     def __init__(self, args):
         self.args = args
         self.profile = display_profile(args)
+        self.monado = monado_pair(args)
         require(not args.imu_calibrate or args.imu_reader,
                 "--imu-calibrate requires --imu-reader")
         pin = getattr(args, "imu_reader_sha256", None)
@@ -326,6 +366,7 @@ class Lineage:
                                 f"-DTEST_IMU_CALIBRATE={int(self.args.imu_calibrate)}",
                                 f"-DTEST_RAM_VOLD={int(bool(self.args.ram_vold))}",
                                 f"-DTEST_PACIFIC_CPU={int(self.args.interactive_cpu)}",
+                                f"-DTEST_MONADO={int(bool(self.monado))}",
                                 f"-DTEST_ACTIVITIES={int(self.args.activities)}",
                                 f"-DTEST_SOFTWARE_KEYMINT={int(bool(self.args.software_keymint))}",
                                 f"-DTEST_SOFTWARE_AUDIO={int(self.args.software_audio)}",
@@ -336,6 +377,8 @@ class Lineage:
                 if self.args.activities:
                     for component in ("","/permissions","/vintf"):
                         spec.append("dir /framework-ld/activity-etc"+component+" 0755 0 0")
+                    if self.monado:
+                        stage_monado(self.monado, spec, add)
                     if self.sensors:
                         add("framework-ld/activity-etc/permissions/pacific-sensors.xml",
                             b'<permissions><feature name="android.hardware.sensor.accelerometer"/>'
@@ -501,6 +544,10 @@ if __name__ == "__main__":
     cli.add_argument("--activities", action="store_true", help="use the offline metadata volume and disable phone-only settings")
     cli.add_argument("--software-keymint", type=Path, metavar="REGISTRAR",
                      help="register the donor's software-only KeyMint in the RAM guest")
+    cli.add_argument("--monado-dir", type=Path, metavar="DIR",
+                     help="stage the private arm64 IPC client and service APK together")
+    cli.add_argument("--monado-sha256", nargs=2, metavar=("CLIENT", "APK"),
+                     help="pin the trusted local Monado build in client, service order")
     cli.add_argument("--sensor-hal", type=Path, metavar="DIR",
                      help="add the optional verified HIDL bridge and Pacific BMI055 service")
     args = cli.parse_args()
