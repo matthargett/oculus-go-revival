@@ -38,3 +38,44 @@ The optional frequency check rejects mixed samples, nonzero power or
 thermal limits and gaps greater than one second, including the edges.
 A constant sample series cannot rule out transitions between polls.
 A 72 Hz refresh vote alone does not establish timewarp cadence.
+
+## Two-minute deadline comparison
+
+Use a new lab boot for each arm. Keep the service APK, runtime, display
+driver, kernel, app, 72 Hz vote and sensor calibration identical. Do not
+start a fixed clock trial. Set the `trial` assignment in a disposable copy
+of `run.sh` to `deadline-off` or `deadline-on`. Run only that copy after
+installing the service. The timed run starts after two seconds of warm-up.
+The existing correctness mode still uses five seconds and readback.
+
+Alongside the clock capture above, poll the kernel from the RAM shell.
+Save lines of this form in `hints.txt`.
+
+```sh
+cd /sys/class/kgsl/kgsl-3d0 || exit 1
+while read -r t rest </proc/uptime; do
+    read -r min <min_pwrlevel || exit 1
+    read -r status <devfreq/warp_deadline || exit 1
+    echo "$t $min $status"
+    sleep .5
+done
+```
+
+Keep the independent thermal abort monitor running. Save its output in
+`heat.txt` with one row every 2–3 seconds. Each row begins with guest
+uptime in seconds, then `temp=582 online=0-3` for a 58.2 °C maximum
+across TSENS and all four cores online. The script rejects early
+returns. Use the producer log and SurfaceFlinger poll output from
+the same boot.
+
+```sh
+python3 -B sustained.py direct-vk-time.log sf-vk.txt clocks.txt heat.txt hints.txt
+```
+
+Check that both arms retain the original min_pwrlevel, only the enabled
+run has hints, actual clocks follow requests, and requests expire or
+clear on teardown. Sampled counters are deltas between the first and
+last kernel reads inside each window. A sample histogram cannot measure
+energy. Adjacent display fence pairs crossing a block boundary are
+counted only in the full run. This transport fixture does little work
+in the client and cannot predict complex scene throughput.
