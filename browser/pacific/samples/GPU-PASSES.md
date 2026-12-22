@@ -173,3 +173,30 @@ a full minute. Prefix either unsplit control with `profile-` for GPU
 timings. Use `node --test gpu-workload.test.mjs` to expand the strips
 back to triangle triples, check winding and detect a restart collision.
 Check actual output on the target driver before enabling by default.
+
+## Diagnosing a session that stops making progress
+
+The minute control reports XR callback requests, entries, normal returns,
+submission promises, completions, document and XR visibility, and the
+first 16 document lifecycle events. Its normal 300 ms host poll emits
+one `xr-gap` record per stalled callback after 1.5 s of page clock time.
+Absence of this record does not rule out a blocked renderer. The host
+must still be able to run a page evaluation. Neither observer schedules
+an extra frame, resets the pose, injects input or makes a failed window
+count toward the minute.
+
+In RAM trial 273, 1,572 callbacks completed and the queue reported
+1,572 resolutions at teardown. Five complete intervals averaged
+27.13 fps, then no frame arrived for 32 seconds. Monado had already
+started frame 1,586, continued to track and warp, and waited for the
+browser. Ending the session allowed the browser to release the image.
+The 60-second idle timer for hidden, silent Android documents deserves
+a separate check. An immersive Android activity can cover its own page.
+A hidden document alone is insufficient to diagnose a freeze.
+
+For an isolated comparison only, add `--disable-features=stop-in-background`
+to the temporary guest Chrome command line before browser startup.
+Restore it when the test ends. Do not ship this flag across unrelated
+tabs. Require a complete minute plus runtime and display evidence, and
+compare the lifecycle records to an untreated session before assigning
+causality.

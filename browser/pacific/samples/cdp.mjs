@@ -378,10 +378,18 @@ async function run(config){
   }
   const begin=performance.now();
   let sample,frameRate,startedAt;
+  const observeGap=sustained?(await import('./gpu-sustain.mjs')).watch():null;
+  const stalls=[];
+  const query=serialized(snapshot,config);
   for(;;){
     await wait(300);
     await checkSite(url);
-    sample=await evaluate(serialized(snapshot,config));
+    sample=await evaluate(sustained?
+      `Object.assign((${query}),{flight:self.__xrFlight?.()})`:query);
+    if(observeGap){
+      const gap=observeGap(sample.flight);
+      if(gap&&stalls.length<8){stalls.push(gap);out('xr-gap',JSON.stringify(gap));}
+    }
     if(original)sample.original=await evaluate('self.__xrOriginal');
     if(config.bench){
       if(sample.frameRate>0)frameRate=sample.frameRate;
@@ -435,6 +443,7 @@ async function run(config){
     sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue,gpuPass);
     if(sustained){
       sample.variant+='-60s';
+      sample.stalls=stalls;
       sample.minute=await evaluate('self.__xrSustain?.()');
       const first=sample.sessions?.find(s=>s.mode==='immersive-vr')?.firstLoad;
       const w=sample.minute?.windows[0];
