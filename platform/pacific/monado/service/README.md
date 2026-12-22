@@ -31,6 +31,22 @@ requests. beyondTwo counts successful predictions beyond the original
 two-period cutoff. Neither this test nor fixed-head captures measure
 dynamic tracking accuracy or motion-to-photon latency.
 
+## Pose socket recovery
+
+The reader keeps a single request outstanding. An interrupted poll
+continues with the remaining time in the original 50 ms budget.
+A lost connection clears prediction history. After a live stream,
+the reader waits 2 ms to reconnect and doubles that delay for
+consecutive failures up to 200 ms. It starts at 200 ms if the
+service has never supplied a fresh pose. The 25 ms freshness gate
+is independent of the time spent waiting.
+
+Inspect the PacificHMD reconnect reason and counters in the service
+log. The errno value can be stale on timeout, hangup or a short
+read. Use the reason first. Compare the number of tracked calls
+with the total at successive snapshots. A fresh packet count alone
+does not show whether a caller waited too long between packets.
+
 ## Private build
 
 Use the pinned [Monado source](https://gitlab.freedesktop.org/monado/monado/-/commit/1f117617d2589fe9d6e163f94cca8df5a3df3edd).
