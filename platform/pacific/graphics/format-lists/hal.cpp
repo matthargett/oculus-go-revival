@@ -8,6 +8,9 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#ifdef PACIFIC_PROVOKING_VERTEX
+#include "provoking-state.h"
+#endif
 
 // The NDK omits libhardware. Mirror the LP64 prefixes in hardware/{hardware,hwvulkan}.h.
 struct Module;
@@ -40,6 +43,9 @@ Device wrapped;
 // Only one pinned Qualcomm ICD, with one implementation of each entry point.
 std::atomic<PFN_vkEnumerateDeviceExtensionProperties> enumerate;
 std::atomic<PFN_vkCreateDevice> create;
+#ifdef PACIFIC_PROVOKING_VERTEX
+#include "provoking.h"
+#endif
 
 VkResult VKAPI_CALL extensions(VkPhysicalDevice gpu,const char *layer,uint32_t *count,
                                 VkExtensionProperties *out) {
@@ -56,6 +62,18 @@ VkResult VKAPI_CALL extensions(VkPhysicalDevice gpu,const char *layer,uint32_t *
         e.specVersion=VK_KHR_IMAGE_FORMAT_LIST_SPEC_VERSION;
     }
     ++*count;
+#ifdef PACIFIC_PROVOKING_VERTEX
+    if(ready(gpu)) {
+        if(out) {
+            if(*count>=room) return VK_INCOMPLETE;
+            auto &e=out[*count];
+            e={};
+            strcpy(e.extensionName,provoking);
+            e.specVersion=VK_EXT_PROVOKING_VERTEX_SPEC_VERSION;
+        }
+        ++*count;
+    }
+#endif
     return VK_SUCCESS;
 }
 
@@ -65,6 +83,31 @@ VkResult VKAPI_CALL extensions(VkPhysicalDevice gpu,const char *layer,uint32_t *
 VkResult VKAPI_CALL make(VkPhysicalDevice gpu,const VkDeviceCreateInfo *ci,
                          const VkAllocationCallbacks *allocator,VkDevice *out) {
     auto original=create.load();
+#ifdef PACIFIC_PROVOKING_VERTEX
+    bool requested=false;
+    for(uint32_t i=0;i<ci->enabledExtensionCount;++i)
+        if(!strcmp(ci->ppEnabledExtensionNames[i],provoking)) requested=true;
+    if(requested) {
+        if(!ready(gpu))return VK_ERROR_EXTENSION_NOT_PRESENT;
+        auto *pv=findIn<VkPhysicalDeviceProvokingVertexFeaturesEXT>(
+            ci->pNext,VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT);
+        if(pv && pv->transformFeedbackPreservesProvokingVertex)return VK_ERROR_FEATURE_NOT_PRESENT;
+        auto copy=*ci;
+        copy.enabledExtensionCount=0;
+        auto names=static_cast<const char **>(calloc(ci->enabledExtensionCount,sizeof(char *)));
+        if(!names)return VK_ERROR_OUT_OF_HOST_MEMORY;
+        for(uint32_t i=0;i<ci->enabledExtensionCount;++i) {
+            auto *name=ci->ppEnabledExtensionNames[i];
+            if(strcmp(name,list)&&strcmp(name,provoking))names[copy.enabledExtensionCount++]=name;
+        }
+        copy.ppEnabledExtensionNames=names;
+        auto status=original(gpu,&copy,allocator,out);
+        free(names);
+        __android_log_print(ANDROID_LOG_INFO,"PacificProvoking","device last=%u status=%d",
+                            pv?pv->provokingVertexLast:0,status);
+        return status;
+    }
+#endif
     for(uint32_t i=0;i<ci->enabledExtensionCount;++i) {
         if(strcmp(ci->ppEnabledExtensionNames[i],list)) continue;
         auto copy=*ci;
@@ -83,6 +126,9 @@ VkResult VKAPI_CALL make(VkPhysicalDevice gpu,const VkDeviceCreateInfo *ci,
 PFN_vkVoidFunction VKAPI_CALL proc(VkInstance instance,const char *name) {
     auto fn=real->proc(instance,name);
     if (!fn || !instance) return fn;
+#ifdef PACIFIC_PROVOKING_VERTEX
+    fn=customProc(instance,name,fn);
+#endif
     if (!strcmp(name,"vkEnumerateDeviceExtensionProperties")) {
         enumerate.store(reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(fn));
         return reinterpret_cast<PFN_vkVoidFunction>(extensions);
@@ -110,6 +156,9 @@ int openDevice(const Module *module,const char *id,Device **out) {
     }
     auto *hal=static_cast<Module *>(dlsym(lib,"HMI"));
     if (!hal || hal==module || hal->tag!=module->tag || strcmp(hal->id,"vulkan")) return -EINVAL;
+#ifdef PACIFIC_PROVOKING_VERTEX
+    identify(hal);
+#endif
     hal->dso=lib;
     int err=hal->methods->open(hal,id,&real);
     if(err) return err;

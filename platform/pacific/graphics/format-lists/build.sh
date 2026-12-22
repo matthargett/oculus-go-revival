@@ -5,6 +5,13 @@ umask 077
 base="$(cd "$(dirname "$0")" && pwd)"
 src=$1
 out=$2
+extra=()
+if [[ "${3:-}" == "--provoking-vertex" ]]; then
+    extra=(-DPACIFIC_PROVOKING_VERTEX)
+elif [[ $# != 2 ]]; then
+    echo 'Expected input, output and optional --provoking-vertex' >&2
+    exit 2
+fi
 tools=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
 sha() { shasum -a 256 "$1"|cut -c1-64; }
 test "$(sha "$src")" = 4cd09a91c74917d743c53b5df7d0cd7df6e5a6db82bf5d024e65175b37146269
@@ -13,7 +20,7 @@ d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 export LC_ALL=C
 export HAL="$d/hal.so"
-"${tools[0]}/aarch64-linux-android34-clang++" -std=c++17 -O2 -Wall -Werror -fvisibility=hidden \
+"${tools[0]}/aarch64-linux-android34-clang++" ${extra[@]+"${extra[@]}"} -std=c++17 -O2 -Wall -Werror -fvisibility=hidden \
   -fno-exceptions -fno-rtti -static-libstdc++ -shared -fPIC "$base/hal.cpp" -llog -ldl \
   -Wl,--no-undefined,-s,-soname,libpacific_formats.so -o "$HAL"
 unsquashfs -processors 2 -pf "$d/old" "$src"

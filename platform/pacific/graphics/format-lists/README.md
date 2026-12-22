@@ -143,3 +143,7 @@ Run 255 passed all 464 Vulkan rays across six faces and both eyes
 on direct import. Direct GLES import crashed inside libGLESv2_adreno.so
 at offsets 0x1bec64 and 0x12cbd0 on cube storage import. Keep the GLES
 face copy. Neither finding suggests changing shader instructions.
+
+A separate [provoking vertex experiment](PROVOKING.md) uses this adapter
+to select last-vertex flat shading on the exact Pixel driver. The normal
+format-list build does not enable that code.
