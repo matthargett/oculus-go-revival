@@ -7,6 +7,9 @@ struct Fd {
 };
 
 struct Vulkan {
+#if PACIFIC_SUBMIT_GUARD
+    SubmitGuard guard;
+#endif
     static constexpr auto format=VK_FORMAT_R8G8B8A8_UNORM;
     static constexpr auto sync=VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
     static constexpr VkImageSubresourceRange all={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
@@ -196,7 +199,15 @@ struct Vulkan {
         s.waitSemaphoreCount=1;s.pWaitSemaphores=&t.ready;s.pWaitDstStageMask=&stage;
         s.commandBufferCount=1;s.pCommandBuffers=&t.cmd;
         s.signalSemaphoreCount=1;s.pSignalSemaphores=&t.done;
+#if PACIFIC_SUBMIT_GUARD
+        guard.defer(now,[](const timespec *at){
+            return clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,at,nullptr);
+        });
+#endif
         VK(vkQueueSubmit(queue,1,&s,t.complete));
+#if PACIFIC_SUBMIT_GUARD
+        if(guard.resume)guard.submitted=now();
+#endif
         t.pending=true;
         VkSemaphoreGetFdInfoKHR signal{VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR};
         signal.semaphore=t.done;signal.handleType=sync;
@@ -208,6 +219,9 @@ struct Vulkan {
     }
 
     void close(){
+#if PACIFIC_SUBMIT_GUARD
+        LOG("guard considered=%u deferred=%u errors=%u",guard.considered,guard.deferred,guard.errors);
+#endif
         LOG("vulkan reuses=%u stalled=%u already_signaled=%u",reuses,late,completed);
         if(device){
             for(auto &t:targets)if(t.pending)

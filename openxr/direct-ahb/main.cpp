@@ -16,6 +16,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#if PACIFIC_SUBMIT_GUARD
+#define XR_USE_TIMESPEC
+#include "guard.h"
+#endif
 #define XR_USE_GRAPHICS_API_OPENGL_ES
 #define XR_USE_PLATFORM_ANDROID
 #include <openxr/openxr.h>
@@ -68,6 +72,9 @@ struct App {
     XrSwapchainImageOpenGLESKHR names[8];
     Slot slots[8];
     GetBuffer get;
+#if PACIFIC_SUBMIT_GUARD
+    PFN_xrConvertTimeToTimespecTimeKHR convert;
+#endif
     bool running,quit,inspect;
     unsigned frames,verified,transfers,beginFrame;
     int64_t first,start;
@@ -113,14 +120,29 @@ struct App {
         XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
         android.applicationVM=activity->vm;
         android.applicationActivity=activity->clazz;
-        const char *ext[]={XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,extension};
+        const char *ext[4]={XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,extension};
         XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
         ci.next=&android;
         strcpy(ci.applicationInfo.applicationName,"DirectAHB");
         ci.applicationInfo.apiVersion=XR_MAKE_VERSION(1,0,0);
         ci.enabledExtensionNames=ext;
         ci.enabledExtensionCount=3;
+#if PACIFIC_SUBMIT_GUARD
+        if(useVulkan && !inspect){
+            for(uint32_t i=0;i<n;i++)
+                if(!strcmp(properties[i].extensionName,XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME)){
+                    ext[ci.enabledExtensionCount++]=XR_KHR_CONVERT_TIMESPEC_TIME_EXTENSION_NAME;
+                    break;
+                }
+        }
+#endif
         XR(xrCreateInstance(&ci,&instance));
+#if PACIFIC_SUBMIT_GUARD
+        if(ci.enabledExtensionCount==4 &&
+           XR_FAILED(xrGetInstanceProcAddr(instance,"xrConvertTimeToTimespecTimeKHR",
+                                           reinterpret_cast<PFN_xrVoidFunction*>(&convert))))
+            convert=nullptr;
+#endif
         XR(xrGetInstanceProcAddr(instance,command,reinterpret_cast<PFN_xrVoidFunction*>(&get)));
         CHECK(get);
         XrSystemGetInfo sys{XR_TYPE_SYSTEM_GET_INFO};
@@ -385,6 +407,18 @@ struct App {
             uint32_t n;
             XR(xrLocateViews(session,&loc,&vs,2,&n,views));
             CHECK(n==2 && (vs.viewStateFlags&XR_VIEW_STATE_ORIENTATION_VALID_BIT));
+#if PACIFIC_SUBMIT_GUARD
+            // The OpenXR epoch is runtime-defined. Never assume a direct cast.
+            v.guard.display=0;
+            if(start && convert){
+                timespec t{};
+                if(XR_SUCCEEDED(convert(instance,state.predictedDisplayTime,&t)) &&
+                   t.tv_sec>=0 && t.tv_sec<INT64_MAX/1000000000LL && t.tv_nsec>=0 && t.tv_nsec<1000000000LL){
+                    v.guard.display=t.tv_sec*1000000000LL+t.tv_nsec;
+                    v.guard.period=state.predictedDisplayPeriod;
+                }else ++v.guard.errors;
+            }
+#endif
             CHECK(paint());
             for(int eye=0;eye<2;++eye){
                 out[eye].type=XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
@@ -398,6 +432,10 @@ struct App {
         }
         XR(xrEndFrame(session,&end));
         if(!state.shouldRender)return true;
+#if PACIFIC_SUBMIT_GUARD
+        const auto &g=v.guard;
+        if(g.resume)LOG("deferred=%ld,%ld,%ld,%ld,%ld,%ld",g.display,g.period,g.before,g.resume,g.after,g.submitted);
+#endif
         ++frames;
         auto t=now();
         if(!first)first=t;
