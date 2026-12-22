@@ -179,3 +179,11 @@ aged at most 25 ms can enable orientation tracking. Verify yaw, pitch and
 roll in the headset, checking that the scene stays still as the viewer
 moves. The existing `result.py` checks rendering and window submission
 independently of tracking.
+
+### Temporary Monado service
+
+Use `IMU_MONADO_SERVICE=1` only in a disposable guest after verifying
+the local Monado runtime APK and signer. This admits the UID owning
+`org.freedesktop.monado.openxr_runtime` to the fused pose endpoint.
+Service access is independent of the Monado profile test and hello_xr.
+Directory ownership by itself cannot authenticate a production service.

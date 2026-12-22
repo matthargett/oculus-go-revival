@@ -11,6 +11,11 @@ case ${IMU_MONADO_PROBE:-0} in
     1) flags+=(-DPACIFIC_IMU_MONADO_PROBE=1) ;;
     *) echo 'IMU_MONADO_PROBE must be 0 or 1' >&2; exit 2 ;;
 esac
+case ${IMU_MONADO_SERVICE:-0} in
+    0) ;;
+    1) flags+=(-DPACIFIC_IMU_MONADO_SERVICE=1) ;;
+    *) echo 'IMU_MONADO_SERVICE must be 0 or 1' >&2; exit 2 ;;
+esac
 case ${IMU_HELLO_XR:-0} in
     0) ;;
     1) flags+=(-DPACIFIC_IMU_HELLO_XR=1) ;;
