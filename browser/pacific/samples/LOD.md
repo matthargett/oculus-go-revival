@@ -50,3 +50,5 @@ official score. Neither measures scanout or physical input latency.
 
 [Measure callback and submission latency at native size](QUEUE.md) with
 controlled mesh and queue-depth settings.
+
+See [quality controls](QUALITY.md) for per-axis grid, pattern and eye texture comparisons.
