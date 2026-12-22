@@ -57,6 +57,22 @@ class TimingTest(unittest.TestCase):
             self.assertEqual(r['sf_via_desired'], int(slop == 500000))
             self.assertEqual(r['presented'], int(slop == 500000))
 
+    def test_pacing(self):
+        w = event(1, 4, 3)
+        n = w.pose
+        msg = f'PacificM T {n} 2000000\n'
+        times = [n+1000000*i for i in range(7)]
+        msg += 'PacificM P 1 ' + ' '.join(map(str, times)) + '\n'
+        msg += row(w) + row(event(2, 5, 3))
+        r, = timing.report(msg, sf(w), sf_only=True)
+        self.assertEqual(r['corrected'], 1)
+        self.assertEqual(r['presented'], 1)
+        self.assertEqual(r['app_work'], 1)
+        self.assertEqual(r['timing_ms']['planned_sleep'], [1, 1, 1])
+        self.assertEqual(r['timing_ms']['corrected_error'], [-2, -2, -2])
+        with self.assertRaises(ValueError):
+            list(timing.report(msg + f'PacificM T {n} 2000000\n'))
+
     def test_mixed_sessions(self):
         w = event(1, 3)
         line = row(w)
