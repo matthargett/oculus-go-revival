@@ -183,3 +183,25 @@ to remain. This control cannot prevent submission in the current frame,
 directly free compositor resources or establish optical disappearance. Those require
 a browser fix and device verification against the
 [WebXR Layers lifecycle](https://immersive-web.github.io/layers/#dom-xrcompositionlayer-destroy).
+
+## Wait for XR shutdown on a busy RAM guest
+
+Run 256 printed 32 completed WebGPU stereo callbacks and three successful
+eye readbacks, then timed out exactly 4.8 seconds later while awaiting
+XRSession.end(). The Monado surface remained in the guest's SurfaceFlinger
+listing for about another nine seconds. The next navigation timed out even
+though the server later received it. The media trial also timed out 4.8
+seconds after logging its sample result.
+
+Set `PACIFIC_XR_SETTLE=1` for consecutive immersive trials under load.
+The runner sends at most one shutdown request, waits for the observer's
+end event and checks that the original page is visible. An `xr-exit` line
+reports host elapsed milliseconds to the end acknowledgement and to the
+visibility check. It cannot establish that every native surface has been
+released. Shutdown shares an 18-second limit across all checks. Navigation
+and initial page inspection get up to 12 seconds per call, retaining the
+separate Sponza inspection budget. The RAM deadline still applies.
+
+This applies after the result is captured. It changes no benchmark frame,
+score or input. A stuck shutdown, replaced page or missing end event still
+fails the run. Check the exit code in addition to the result line.
