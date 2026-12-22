@@ -6,8 +6,8 @@ The native GLES driver can use the last vertex of a primitive for flat
 shading. The public [Freedreno A5xx description][a5xx] specifies bit 10
 of PC_PRIMITIVE_CNTL (register 0xe384) for this operation.
 
-This opt-in arm64 HAL experiment programs that hardware bit at graphics
-pipeline creation. It leaves the default format-list volume, loader,
+The arm64 format-list HAL programs that hardware bit at graphics
+pipeline creation. It leaves the ordinary guest, loader,
 shader compiler and Qualcomm library unchanged. There is no per-draw
 callback, index rewriting or extra GPU pass.
 
@@ -20,7 +20,7 @@ printed SHA-256 with the tested output before staging the guest.
 
 ```sh
 bash test.sh
-bash build.sh "$PRIVATE/sdm/display.sqfs" "$PRIVATE/pv/display.sqfs" --provoking-vertex
+bash build.sh "$PRIVATE/sdm/display.sqfs" "$PRIVATE/pv/display.sqfs"
 ```
 
 | Input or output | SHA-256 |
@@ -29,12 +29,16 @@ bash build.sh "$PRIVATE/sdm/display.sqfs" "$PRIVATE/pv/display.sqfs" --provoking
 | Pixel Vulkan ICD | `f6458b294b40e0d60cb89b831207969896e7082d074b357b9705543526997075` |
 | Format lists alone | `fec7838d665cd478aad02fbcd2da2f8232d44e0d522e141a85c4e4f015551a56` |
 | Format lists with provoking vertex | `b30484bd300d1b3080a7da67911c95c6cde04afcee2ad23d8d95e6bd4741d278` |
+| Format lists and mapper probe | `eaec520a77c220a7533f37c2b988f57d735d16e0f22c6ea9a7f2b8ad99c7d9df` |
+| Provoking vertex and mapper probe | `082be7339221a6375c8b1d8e343a8d6e852ba13612b93d4752dae0e40667e2a4` |
 
-The regular RAM profile expects its original digest. Use the experimental
-digest only in a separate test profile. The mapper experiment also pins its
-own input. Do not disable those checks or distribute the volume.
+Only the `--format-lists` profile includes this support by default.
+Use `--no-provoking-vertex` with both build.sh and lineage_lab.py
+to reproduce the original format-list profile. The separate
+`--mapper-cube-probe` experiment accepts either input and checks
+the corresponding output. Do not distribute any of these volumes.
 
-The opt-in build checks the driver's HMI offset, GNU build ID, two dispatch
+The adapter checks the driver's HMI offset, GNU build ID, two dispatch
 addresses, vendor 0x5143, device 0x05030004 and driver 0x80180000. The
 adapter reports last-vertex and per-pipeline support through both core and
 KHR physical-device queries. It leaves both transform-feedback preservation
@@ -87,8 +91,8 @@ Host mocks cover enumeration with truncated arrays, both feature and
 property aliases, caller-owned inputs, an unsupported device, unsupported
 transform feedback, batches, partial failure, single and dual streams,
 preservation of neighboring bits and every refusal stage. Rebuilding
-without the switch reproduced the original format-list digest. Two
-opt-in builds produced identical bytes.
+with the opt-out reproduced both original digests. Repeat builds of the
+new profiles produced identical bytes.
 
 RAM run 262 on Android 14 passed all six readbacks from the
 [separate sample](../provoking-test/README.md). Linked, instance and
@@ -97,8 +101,13 @@ indexed draws. The test alternated three modes in one render pass across
 144 draws. None of 147,456 pixels differed. Both streams logged 0x408
 and 0x508, preserving restart when enabled.
 
-The Android 14 r10 CTS group dEQP-VK.rasterization.provoking_vertex.*
-produced all 63 case results. All 20 supported combinations passed
+Run 263 repeated all six readbacks with the cube mapper profile on
+the same Go. The combined volume reproduced the same six results.
+The regression covers provoking vertex with the cube mapper. New cube
+image formats would require separate tests.
+
+On both runs, the Android 14 r10 CTS group dEQP-VK.rasterization.provoking_vertex.*
+produced all 63 case results per run. All 20 supported combinations passed
 without warnings or waivers. The four modes were default, first, last
 and per_pipeline. Each ran line lists and strips and triangle lists,
 strips and fans. Of the remaining cases, 28 required geometry shaders

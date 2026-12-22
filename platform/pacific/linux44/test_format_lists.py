@@ -32,6 +32,18 @@ class TestFormatLists(TestCase):
                           '--ram-vold', 'vold', '--activities', '--sdm-extension',
                           '--format-lists')
         self.assertTrue(opts.format_lists)
+        self.assertFalse(opts.no_provoking_vertex)
+
+    def test_provoking_opt_out(self):
+        with self.assertRaisesRegex(ValueError, '--no-provoking-vertex requires --format-lists'):
+            self.parse('--no-provoking-vertex')
+        opts = self.parse('--framework', 'services', '--kgsl', 'gpu',
+                          '--allocator', 'allocator', '--suspend-service', 'suspend',
+                          '--zygote', '--composer', '--health', '--software-audio',
+                          '--ram-vold', 'vold', '--activities', '--sdm-extension',
+                          '--format-lists', '--no-provoking-vertex', '--mapper-cube-probe')
+        self.assertTrue(opts.no_provoking_vertex)
+        self.assertTrue(opts.mapper_cube_probe)
 
     def test_cube_requires_format_volume(self):
         self.assertFalse(self.parse().mapper_cube_probe)

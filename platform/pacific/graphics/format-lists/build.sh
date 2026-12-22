@@ -6,10 +6,10 @@ base="$(cd "$(dirname "$0")" && pwd)"
 src=$1
 out=$2
 extra=()
-if [[ "${3:-}" == "--provoking-vertex" ]]; then
+if [[ $# == 2 || ( $# == 3 && "$3" == "--provoking-vertex" ) ]]; then
     extra=(-DPACIFIC_PROVOKING_VERTEX)
-elif [[ $# != 2 ]]; then
-    echo 'Expected input, output and optional --provoking-vertex' >&2
+elif [[ $# != 3 || "$3" != "--no-provoking-vertex" ]]; then
+    echo 'Expected input, output and optional --no-provoking-vertex' >&2
     exit 2
 fi
 tools=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
