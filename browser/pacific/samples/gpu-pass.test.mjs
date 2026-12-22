@@ -9,7 +9,7 @@ import {setup} from './lod.mjs';
 import {spec} from './controls.mjs';
 
 const page='webgpu/input-selection-benchmark.html';
-for(const [mode,support] of [['profile',false],['profile',true],['profile-resolve',true],['profile-layers',true]]){
+for(const [mode,support] of [['profile',false],['profile',true],['profile-resolve',true],['profile-combined-resolve',true],['profile-layers',true]]){
   test(mode+' timestamp support '+support,async()=>{
     const calls=[],writes=[],copied=[];
     class GPUQueue {
@@ -84,7 +84,7 @@ for(const [mode,support] of [['profile',false],['profile',true],['profile-resolv
     assert.equal(report.enabled,support);
     assert.equal(report.resolvePasses,34);
     assert.equal(report.samples,support?2:0);
-    assert.equal(calls.length,mode==='profile-layers'?38:mode==='profile-resolve'?36:34);
+    assert.equal(calls.length,mode==='profile-layers'?38:mode.endsWith('-resolve')?36:34);
     if(support){
       assert.equal(report.ms.ripple.p50,1);
       assert.equal(report.ms.leftResolveAndDraw.p50,27);
@@ -101,7 +101,7 @@ for(const [mode,support] of [['profile',false],['profile',true],['profile-resolv
       assert.deepEqual(copies.map(p=>p.d.colorAttachments[0].resolveTarget.baseArrayLayer),copied);
       assert(copies.every(p=>p.b===bundles[1]));
     }
-    if(mode==='profile-resolve'){
+    if(mode.endsWith('-resolve')){
       assert.equal(report.ms.rightEndToReplayBegin.p50,1);
       assert.equal(report.ms.pairedResolveDelta.p50,11);
       const copies=calls.filter(p=>!p.d.colorAttachments[0].resolveTarget);
