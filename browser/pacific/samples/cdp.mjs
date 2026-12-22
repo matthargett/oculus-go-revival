@@ -74,6 +74,7 @@ const deadline=performance.now()+(298-uptime)*1000;
 const port=adb('forward','tcp:0','localabstract:chrome_devtools_remote');
 let controlID;
 let ws,seq=0,root,pg,granted=false,polyfill=false,crashed=false;
+const settleXR=process.env.PACIFIC_XR_SETTLE==='1';
 const pending=new Map();
 function call(method,params={},limit=4800) {
   const id=++seq;
@@ -91,11 +92,45 @@ function budget(){
   if(crashed)throw Error('Tab crashed');
   if(performance.now()>=deadline)throw Error('RAM deadline');
 }
-async function evaluate(expression,userGesture=false){
+function remaining(until){
+  budget();
+  const ms=until-performance.now();
+  if(ms<=0)throw Error('XR teardown deadline');
+  return Math.ceil(ms);
+}
+function transitionLimit(){
+  return settleXR?Math.min(12000,remaining(deadline)):undefined;
+}
+async function evaluate(expression,userGesture=false,limit){
   const response=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture},
-    packed&&pg==='tests/sponza.html'?Math.min(40000,Math.max(1,deadline-performance.now())):4800);
+    packed&&pg==='tests/sponza.html'&&limit===undefined?
+      Math.min(40000,Math.max(1,deadline-performance.now())):limit);
   if(response.exceptionDetails)throw Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
   return response.result.value;
+}
+// One end() request only. Never replay an input or navigate on a timeout.
+// On a busy guest the browser and XrHostActivity resume asynchronously.
+async function awaitExit(url){
+  const start=performance.now(),until=Math.min(deadline,start+18000);
+  await evaluate(serialized(endSession),false,remaining(until));
+  const ended=Math.round(performance.now()-start);
+  let focused=false;
+  for(;;){
+    const state=await evaluate(`({
+      url:location.href.split('#')[0],
+      ended:!window.__xrSession && window.__xrprobe?.sessions?.findLast(
+          s=>s.mode==='immersive-vr')?.status==='ended',
+      visible:document.visibilityState==='visible'
+    })`,false,remaining(until));
+    if(state?.url!==url)throw Error('Unexpected sample URL during XR teardown');
+    if(state.ended&&state.visible)break;
+    if(state.ended&&!focused){
+      await call('Page.bringToFront',{},remaining(until));
+      focused=true;
+    }
+    await wait(Math.min(150,remaining(until)));
+  }
+  out('xr-exit',pg,JSON.stringify({endMs:ended,visibleMs:Math.round(performance.now()-start)}));
 }
 async function checkSite(href){
   const url=await evaluate('location.href');
@@ -220,7 +255,7 @@ async function run(config){
     // Same-URL reloads on the Android host can retain disabled benchmark
     // controls. Leave the document first. Do not force-enable any input.
     const reset=new URL('vr-barebones.html',root).href;
-    const nav=await call('Page.navigate',{url:reset});
+    const nav=await call('Page.navigate',{url:reset},transitionLimit());
     if(nav.errorText)throw Error(nav.errorText);
     await wait(700);
     await checkSite(reset);
@@ -228,7 +263,7 @@ async function run(config){
   }
   // A fresh document lets the observer see inline sessions and early JS errors.
   polyfill=false;
-  const r=await call('Page.navigate',{url});
+  const r=await call('Page.navigate',{url},transitionLimit());
   if(r.errorText)throw Error(r.errorText);
   await wait(340);
   if(failed)throw failed;
@@ -238,7 +273,7 @@ async function run(config){
   for(let i=0;i<65;i++){
     budget();
     try{
-      state=await evaluate(info);
+      state=await evaluate(info,false,packed&&page==='tests/sponza.html'?undefined:transitionLimit());
       if(state?.hidden){await checkSite(url);await ensureVisible();continue;}
       if(state&&!configured){
         configured=await evaluate(serialized(configurePage,config));
@@ -349,7 +384,9 @@ async function run(config){
   }else out('result',page,JSON.stringify(sample));
   if(sample.sessions?.some(x=>x.mode==='immersive-vr' && x.status==='requested'))
     throw Error('Unresolved immersive request');
-  await evaluate(serialized(endSession));
+  if(settleXR&&sample.sessions?.some(x=>x.mode==='immersive-vr'&&['started','ended'].includes(x.status)))
+    await awaitExit(url);
+  else await evaluate(serialized(endSession));
   await wait(130);
 }
 try{
