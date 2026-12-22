@@ -47,3 +47,15 @@ expected relative brightness, white edges, tile count and eye markers.
 The test uses VIEW space, three 256×256 swapchains and one release per
 swapchain. It does not exercise rapidly changing layer textures,
 compositor release timing, optical comfort or Vulkan images.
+
+### Testing a compositor without cube support
+
+Build with `bash build.sh gles arcs` or `bash build.sh vulkan arcs` to
+use two-layer static arrays, cylinders and equirect2 without requesting
+XR_KHR_composition_layer_cube. The projection in slot zero stays in
+place. The original `curved` mode still replaces it with a cube.
+
+The automatic 17-layer rejection probe runs only when the runtime
+advertises a limit of 16. Monado advertises 32. The atlas submits
+its usual 16 distinct layers in that case and makes no inference
+about the runtime's upper limit.
