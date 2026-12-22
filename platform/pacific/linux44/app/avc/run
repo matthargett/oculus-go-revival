@@ -1,0 +1,21 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+export PATH=/system/bin
+t=/system/bin/toybox
+test "$($t id -u)" = 2000
+test "$($t uname -r)" = 4.4.302-pacific
+test "$(getprop ro.build.version.sdk)" = 34
+test -d /data/local/tmp/apptest
+test ! -e /dev/block/bootdevice
+cd /data/local/tmp/apks
+test -r everest.mp4
+pkg=org.gorevival.originalmedia
+$t timeout -s KILL 15 cmd package install -r --user 0 "$PWD/OriginalMedia.apk"
+cmd activity start --user 0 -n "$pkg/.Main"
+trap 'cmd activity force-stop --user 0 "$pkg"' EXIT
+for i in $($t seq 1 24);do
+    $t sleep 1
+    if $t timeout -s KILL 2 dumpsys activity "$pkg/.Main" | $t grep -q 'DONE failures='; then break;fi
+done
+$t timeout -s KILL 3 dumpsys activity "$pkg/.Main"
