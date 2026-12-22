@@ -91,3 +91,67 @@ in the initialized animation buffer, avoiding a redundant 16-byte store
 per updated vertex. The original mesh layout, view matrices, dynamic
 ripple, per-fragment shading and pattern iterations remain active.
 Roundoff may shift coverage along shared edges.
+
+## Allocate triangles to the length of the knot
+
+`PACIFIC_GEOMETRY=balanced` is an opt-in change to the grid and winding
+state. The knot's centerline is long relative to its tube circumference.
+Allocate up to 512 columns to the path before adding more rows around
+the tube. Keep approximately the same pair triangle budget at each
+`PACIFIC_GRID`, rounding each dimension to a whole cell. For the sphere,
+use the sample's back-face culling option. Its minimum radius stays above
+168 mm even at maximum ripple. The knot can invert because the peak 58 mm
+displacement exceeds the 29–41 mm tube radius, so it stays two-sided.
+`checks.cull` verifies both draw pipeline states on every replay.
+
+### Predict silhouette coverage offline
+
+Use Node and unzip with the original archive from `sources.lock`. To
+reproduce the integer sweep and the unchanged grid-70 baseline, run
+
+```sh
+node projected.mjs build/samples.zip $(seq 25 45) 48 50 70 > coverage.jsonl
+```
+
+The test verifies the archive and runs the sample's indexed mesh builders.
+It applies the ripple equations and X/Y rotations at 0, 1.25, 3.5 seconds,
+then 39 phases spaced by √2/3 seconds from zero. Each projected pixel
+gets one center sample and four rotated-grid samples. The reference is
+the original two-sided grid at four samples. Compare fractional coverage
+by accumulating absolute per-pixel differences and dividing by reference
+coverage over all 42 phases. `worstPhase4Pct` and `worstPhase1Pct` give
+the maximum of the individual phase errors. The winding check compares
+nearest front and back depths with a 1 µm tolerance. This model omits
+GPU rounding, exact hardware sample locations, color, the room and lens
+distortion. It cannot measure a frame rate.
+
+| Grid | Sphere cells | Knot cells | Triangles per eye | 4× coverage error, sphere / knot | 1× coverage error, sphere / knot |
+| --- | --- | --- | ---: | --- | --- |
+| 25 | 82 × 40 | 208 × 14 | 12,384 | 6.50% / 8.20% | 6.55% / 8.36% |
+| 35 | 115 × 56 | 296 × 20 | 24,720 | 3.92% / 3.95% | 4.02% / 4.26% |
+| 40 | 131 × 64 | 336 × 23 | 32,224 | 3.07% / 3.00% | 3.19% / 3.38% |
+| 41 | 134 × 66 | 344 × 23 | 33,512 | 2.93% / 2.91% | 3.05% / 3.31% |
+| 43 | 141 × 69 | 360 × 25 | 37,458 | 2.68% / 2.56% | 2.81% / 3.00% |
+| 45 | 148 × 72 | 376 × 26 | 40,864 | 2.41% / 2.30% | 2.57% / 2.76% |
+| 70 | 230 × 112 | 512 × 46 | 98,624 | 0.88% / 0.43% | 1.23% / 1.42% |
+
+For context, scaling both axes uniformly to 70% gave 0.91% and 1.60%
+coverage error at 4×. At balanced grid 41 with 4×, the worst individual
+phase errors were 3.63% and 4.08%. Grid 45 with 4× reduced those maxima
+to 2.97% and 2.82%. An aggregate threshold can hide visible outliers.
+
+### Validate the actual device textures
+
+Use the environment from the first example and run the captures separately
+from all timing. Keep the same queue depth and `combined` in every run.
+
+```sh
+out=$(mktemp -d)
+PACIFIC_GRID=100 PACIFIC_CAPTURE="$out/ref" node cdp.mjs "$page"
+PACIFIC_GRID=41 PACIFIC_GEOMETRY=balanced PACIFIC_ROOM=lean PACIFIC_AA=4 \
+    PACIFIC_CAPTURE="$out/g41" node cdp.mjs "$page"
+PACIFIC_GRID=45 PACIFIC_GEOMETRY=balanced PACIFIC_ROOM=lean PACIFIC_AA=1 \
+    PACIFIC_CAPTURE="$out/g45" node cdp.mjs "$page"
+node quality-compare.mjs "$out/ref" "$out/g41"
+node quality-compare.mjs "$out/ref" "$out/g45"
+```

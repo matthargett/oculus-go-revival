@@ -5,17 +5,23 @@
 const input='webgpu/input-selection-benchmark.html';
 const shapes=[['RuffledSphere',320,160],['TorusKnot',512,96]];
 
-export function quality(grid='100',alu='6'){
+export function quality(grid='100',alu='6',geometry){
   if(!/^(?:2[5-9]|[3-9]\d|100)$/.test(grid)||!/^[1-6]$/.test(alu))
     throw Error('PACIFIC_GRID must be 25..100 and PACIFIC_ALU 1..6');
   const scale=n=>Math.round(n*Number(grid)/100);
+  if(geometry!==undefined&&geometry!=='balanced')throw Error('Unknown geometry allocation');
+  // Keep the total cell budget close to the chosen percentage squared.
+  // Spend more samples on the length of the knot than its tube circumference.
+  const x0=Math.min(320,scale(328)),y0=scale(160);
+  const x1=Math.min(512,8*scale(105));
+  const y1=Math.min(96,Math.round((100352*(grid/100)**2-x0*y0)/x1));
   const meshes=shapes.map(([name,x,y])=>{
-    const columns=scale(x),rows=scale(y);
+    const [columns,rows]=geometry?(name==='TorusKnot'?[x1,y1]:[x0,y0]):[scale(x),scale(y)];
     const vertices=(columns+1)*(rows+1),triangles=2*columns*rows;
     return {name,columns,rows,vertices,triangles,workgroups:Math.ceil(vertices/128)};
   });
   const triangles=meshes[0].triangles+meshes[1].triangles;
-  return {grid:Number(grid),iterations:Number(alu),meshes,trianglesPerEye:triangles,
+  return {grid:Number(grid),iterations:Number(alu),...(geometry?{geometry}:{}),meshes,trianglesPerEye:triangles,
     workgroups:meshes[0].workgroups+meshes[1].workgroups,
     triangleReduction:1-triangles/200704,loopReduction:1-Number(alu)/6};
 }
@@ -41,13 +47,14 @@ function patch(text,settings){
   return body;
 }
 
-export function configureQuality(run,grid,alu,pass){
+export function configureQuality(run,grid,alu,pass,geometry){
   if(run.variant!=='diagnostic-lod-benchmark-1-bundle-original-two'||
       run.assets[0]!==input||pass?.includes('strip'))
     throw Error('Use native two-slot indexed-list benchmark with quality controls');
-  const settings=quality(grid,alu);
+  const settings=quality(grid,alu,geometry);
   run.catalog[input].quality=text=>patch(text,settings);
   run.variant+='-grid'+settings.grid+'-alu'+settings.iterations;
+  if(geometry)run.variant+='-'+geometry;
   run.quality=settings;
   const counts=settings.meshes.map(m=>3*m.triangles);
   // Record both indexed draws when the bundle is built. On replay require
