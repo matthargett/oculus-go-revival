@@ -173,6 +173,10 @@ class Lineage:
             require(args.imu_reader, "--imu-reader-sha256 requires --imu-reader")
             require(re.fullmatch(r"[0-9a-fA-F]{64}", pin),
                     "--imu-reader-sha256 requires 64 hexadecimal digits")
+        self.sensors = getattr(args, "sensor_hal", None)
+        if self.sensors:
+            require(args.imu_calibrate and args.software_keymint and pin,
+                    "--sensor-hal needs a pinned calibrated IMU and software KeyMint")
         self.reader = None
         if args.imu_reader:
             require(args.zygote, "--imu-reader requires --zygote")
@@ -332,6 +336,10 @@ class Lineage:
                 if self.args.activities:
                     for component in ("","/permissions","/vintf"):
                         spec.append("dir /framework-ld/activity-etc"+component+" 0755 0 0")
+                    if self.sensors:
+                        add("framework-ld/activity-etc/permissions/pacific-sensors.xml",
+                            b'<permissions><feature name="android.hardware.sensor.accelerometer"/>'
+                            b'<feature name="android.hardware.sensor.gyroscope"/></permissions>\n',0o444)
                     add("framework-ld/activity-etc/permissions/pacific-widgets.xml",
                         b'<permissions><feature name="android.software.app_widgets"/></permissions>\n',0o444)
                 ld = (HERE/"framework-ld.config.txt").read_bytes()
@@ -367,6 +375,15 @@ class Lineage:
                     ld=b"dir.framework = /linkerconfig\n"+ld
                 if self.reader:
                     add("framework-ld/pacific-imu", self.reader, 0o755)
+                if self.sensors:
+                    for name, mode, digest in (
+                            ("pacific-sensors", 0o755,
+                             "ac197b62a0a230eb8ad452a4dd0559fbd18b457df559b780c3782a6d463d9144"),
+                            ("android.hardware.sensors@1.0-impl.so", 0o644,
+                             "bc79b4dde35a4a025d6fe8a3f506dd34c96e32508975bc15152d12eaa0f890c2")):
+                        blob = (self.sensors / name).read_bytes()
+                        require(hashlib.sha256(blob).hexdigest() == digest, "unexpected " + name)
+                        add("framework-ld/" + name, blob, mode)
                 if self.args.ram_vold:
                     ram_vold = self.args.ram_vold.read_bytes()
                     require(hashlib.sha256(ram_vold).hexdigest() ==
@@ -383,6 +400,14 @@ class Lineage:
                              "0f3be1ab3f11ad5f90f24783231d362e2e3babb2953721440802ba1d72001189")]:
                         blob = src.read_bytes()
                         require(hashlib.sha256(blob).hexdigest() == digest, "unexpected " + name)
+                        if self.sensors and name == "keymint.xml":
+                            # The pinned ODM manifest is mounted before hwservicemanager starts.
+                            blob = blob.replace(b"</manifest>", b"""    <hal format="hidl">
+        <name>android.hardware.sensors</name>
+        <transport>hwbinder</transport>
+        <fqname>@1.0::ISensors/default</fqname>
+    </hal>
+</manifest>""")
                         add("framework-ld/" + name, blob, mode)
                 if self.args.software_audio:
                     ld = b"dir.sound32 = /odm/bin/hw\n" + ld + b"\n" + (HERE/"sound-ld.config.txt").read_bytes()
@@ -476,6 +501,8 @@ if __name__ == "__main__":
     cli.add_argument("--activities", action="store_true", help="use the offline metadata volume and disable phone-only settings")
     cli.add_argument("--software-keymint", type=Path, metavar="REGISTRAR",
                      help="register the donor's software-only KeyMint in the RAM guest")
+    cli.add_argument("--sensor-hal", type=Path, metavar="DIR",
+                     help="add the optional verified HIDL bridge and Pacific BMI055 service")
     args = cli.parse_args()
     require(not args.host_framework or args.activities, "--host-framework requires --activities")
     require(not args.trim_loop_cache or args.activities, "--trim-loop-cache requires --activities")
