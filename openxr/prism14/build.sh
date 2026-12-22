@@ -130,6 +130,12 @@ case ${PACIFIC_GL_SCAN:-0} in
        files+=(-DPACIFIC_GL_SCAN=1) ;;
     *) exit 2 ;;
 esac
+case ${PACIFIC_GL_ROLLING:-0} in
+    0) ;;
+    1) [[ ${PACIFIC_GL_SCAN:-0} = 1 ]] || exit 2
+       files+=(-DPACIFIC_GL_ROLLING=1) ;;
+    *) exit 2 ;;
+esac
 case ${PACIFIC_WARP_HANDOFF:-0} in
     0) ;;
     1) [[ ${PACIFIC_GRID:-0} = 1 && $USE_VK = 1 ]] || exit 2
