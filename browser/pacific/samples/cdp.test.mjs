@@ -11,6 +11,12 @@ import {fileURLToPath} from 'node:url';
 
 function fakeDevTools() {
   const control=process.env.CASE==='control';
+  const teardown=process.env.CASE.startsWith('exit-');
+  let polls=0;
+  // Shorten just the CDP deadlines. A simulated 7 s reply misses the
+  // default 4.8 s limit but should fit a bounded XR transition.
+  const timer=globalThis.setTimeout;
+  if(teardown)globalThis.setTimeout=(fn,ms)=>timer(fn,ms/100);
   const page=process.env.CASE==='repeat'?'webgpu/input-selection-benchmark.html':control?'layers-samples/destroy-layer.html':'vr-barebones.html';
   let url='http://127.0.0.1:37919/ab56ab56-ab56-4744-ab56-ab56a926abc0/'+page;
   const tab={url,type:'page',webSocketDebuggerUrl:'ws://127.0.0.1:4567/devtools/page/PAGE'};
@@ -23,6 +29,7 @@ function fakeDevTools() {
     send(request){
       const {id,method,params}=JSON.parse(request);
       const response={id,result:{}};
+      let delayed=false;
       console.log('cdp',method,method==='Browser.grantPermissions'?JSON.stringify(params):'');
       if(method==='Page.navigate'){
         url=params.url;
@@ -39,10 +46,25 @@ function fakeDevTools() {
         if(expr.startsWith('(function snapshot')){
           value={sessions:[{mode:'immersive-vr',status:'rejected'}],activations:1};
         }
+        if(teardown&&expr.startsWith('(function snapshot')){
+          value={sessions:[{mode:'immersive-vr',status:'started',stereo:30,completed:30}],activations:1};
+        }
+        if(teardown&&expr.startsWith('(async function endSession')){
+          console.log('end-request');
+          if(process.env.CASE==='exit-stuck')return;
+          delayed=true;
+        }
+        if(teardown&&expr.includes('ended:!window.__xrSession')){
+          ++polls;
+          value={url:process.env.CASE==='exit-away'?'https://example.com/':url,
+            ended:polls>=2,visible:polls>=3};
+        }
         response.result={result:{value}};
       }
       if(method==='Page.navigate'&&process.env.CASE==='abort')response.error={message:'navigation failed'};
-      queueMicrotask(()=>this.onmessage({data:JSON.stringify(response)}));
+      const reply=()=>this.onmessage({data:JSON.stringify(response)});
+      if(delayed||method==='Page.navigate'&&process.env.CASE==='exit-slow')timer(reply,70);
+      else queueMicrotask(reply);
     }
   };
 }
@@ -64,8 +86,10 @@ esac
     const runner=fileURLToPath(new URL('./cdp.mjs',import.meta.url));
     const control=scenario==='control';
     const page=scenario==='repeat'?'webgpu/input-selection-benchmark.html':control?'layers-samples/destroy-layer.html':'vr-barebones.html';
-    const child=spawnSync(process.execPath,['--import',prelude,runner,page],{
+    const pages=scenario==='exit-slow'?[page,'webgpu/vr-barebones.html']:[page];
+    const child=spawnSync(process.execPath,['--import',prelude,runner,...pages],{
       env:{PATH:tmp,CASE:scenario,
+        PACIFIC_XR_SETTLE:scenario.startsWith('exit-')&&scenario!=='exit-default'?'1':'0',
         CURRENT_SAMPLE_ROOT:scenario==='stale'?'http://127.0.0.1:37919/ab56ab56-ab56-4744-ab56-ab56a926abc0/':'',
         PACIFIC_DESTROY_CONTROL:control?'1':'0'},timeout:5000,encoding:'utf8'});
     assert.equal(child.stderr,'');
@@ -138,4 +162,25 @@ test('select the exact fixture root when Chrome restores an old tab',()=>{
   assert.equal(status,0,stdout);
   assert.match(stdout,/result vr-barebones.html/);
   assert.match(stdout,/permissions reset/);
+});
+
+test('allow slow XR exit once, wait for end and visibility before the second page',()=>{
+  const {status,stdout}=exercise('exit-slow');
+  assert.equal(status,0,stdout);
+  assert.equal(stdout.match(/end-request/g).length,2);
+  assert.equal(stdout.match(/^navigate /gm).length,2);
+  assert.match(stdout,/xr-exit vr-barebones.html .*visibleMs.*\n[\s\S]*navigate webgpu\/vr-barebones.html/);
+  assert.match(stdout,/cdp Page.bringToFront/);
+  assert.match(stdout,/permissions reset/);
+});
+
+test('preserve the default timeout and fail closed on a stalled or replaced XR page',()=>{
+  for(const scenario of ['exit-default','exit-stuck','exit-away']){
+    const {status,stdout}=exercise(scenario);
+    assert.equal(status,1,stdout);
+    assert.equal(stdout.match(/end-request/g).length,1);
+    assert.match(stdout,scenario==='exit-away'?/Unexpected sample URL/:/timeout Runtime.evaluate/);
+    assert.match(stdout,/permissions reset/);
+    assert.doesNotMatch(stdout,/xr-exit/);
+  }
 });
