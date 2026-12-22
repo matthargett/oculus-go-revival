@@ -12,7 +12,7 @@ export function readCapture(folder){
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   if(!same(m.crop,[192,672,640,384])||!same(m.times,[0,1.25,3.5])||
      !same(m.target,[1280,1440,2])||m.format!=='rgba8unorm'||m.frames<24||
-     !same(m.quality,quality(m.quality.grid,m.quality.iterations))||m.images.length!==6)
+     !same(m.quality,quality(m.quality.grid,m.quality.iterations,m.quality.geometry))||m.images.length!==6)
     throw Error('Unexpected capture format');
   const pixels=m.images.map(({name,sha256},i)=>{
     if(name!=='phase'+(i>>1)+'-eye'+(i&1)+'.rgba')throw Error('Unexpected image name');
@@ -75,7 +75,7 @@ export function compareShape(a,b,w,h,channel){
 
 export function compare(reference,candidate){
   const a=readCapture(reference),b=readCapture(candidate);
-  if(a.m.samples===1||a.m.quality.grid!==100||a.m.quality.iterations!==6||
+  if(a.m.quality.geometry||a.m.samples===1||a.m.quality.grid!==100||a.m.quality.iterations!==6||
      a.m.proof.base!==b.m.proof.base||a.m.proof.original!==b.m.proof.original)
     throw Error('Use an unscaled six-iteration reference and the same base patch');
   const [, ,w,h]=a.m.crop;
