@@ -19,6 +19,11 @@ src="$d/src"
 mkdir -p "$src" "$d/lib/arm64-v8a" "$d/classes" "$d/gen"
 git -C "$MONADO" archive "$revision" | tar -xf - -C "$src"
 (cd "$src" && git apply --unidiff-zero "$here/combined-samplers.patch" "$here/guest.patch")
+cube=OFF
+if [[ ${PACIFIC_CUBE:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/cube.patch")
+    cube=ON
+fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
 python3 -B "$repo/openxr/prism14/lens.py" "$PACIFIC_MESH" "$driver/lens.h"
@@ -27,7 +32,7 @@ cmake -S "$src" -B "$d/out" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 -DANDROID_STL=c++_static \
   -DCMAKE_BUILD_TYPE=Release -DEigen3_DIR="$EIGEN3_DIR" \
-  -DXRT_FEATURE_SERVICE=ON -DXRT_ANDROID_PACKAGE=org.freedesktop.monado.openxr_runtime \
+  -DXRT_FEATURE_SERVICE=ON -DXRT_FEATURE_OPENXR_LAYER_CUBE="$cube" -DXRT_ANDROID_PACKAGE=org.freedesktop.monado.openxr_runtime \
   -DXRT_BUILD_DRIVER_ANDROID=ON -DXRT_BUILD_DRIVER_REMOTE=OFF -DXRT_BUILD_DRIVER_SIMULATED=OFF
 cmake --build "$d/out" --target openxr_monado monado-service -j "${JOBS:-4}"
 targets="$d/out/src/xrt/targets"
