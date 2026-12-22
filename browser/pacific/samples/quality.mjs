@@ -64,6 +64,13 @@ export function configureQuality(run,grid,alu,pass,geometry){
         const counts=r.gridCounts??=(new Map());
         counts.set(args[0],(counts.get(args[0])||0)+(args[1]??1));
       }`).replace('// OPTIONAL_GRID_BUNDLE',`
-      if (r && ${JSON.stringify(counts)}.every((n,i,a)=>
-          r.gridCounts?.get(n)>=(a[0]===a[1]?2:1))) p.gridBundles=(p.gridBundles||0)+1;`);
+      if (r) {
+        // A finished GPU render bundle cannot change its indexed draws.
+        if(compact) {
+          const ok=r.gridComplete??=(r.gridCounts?.get(${counts[0]})>=${counts[0]===counts[1]?2:1} &&
+              r.gridCounts?.get(${counts[1]})>=${counts[0]===counts[1]?2:1});
+          if(ok)p.gridBundles=(p.gridBundles||0)+1;
+        } else if(${JSON.stringify(counts)}.every((n,i,a)=>
+            r.gridCounts?.get(n)>=(a[0]===a[1]?2:1)))p.gridBundles=(p.gridBundles||0)+1;
+      }`);
 }

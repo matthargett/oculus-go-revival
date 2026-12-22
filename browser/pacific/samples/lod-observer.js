@@ -5,6 +5,8 @@
   if (self !== top || !self.__xrprobe) return;
   performance.setResourceTimingBufferSize(1024);
   const p=self.__xrprobe.packed={draws:0,frames:0,reads:[],errors:[]};
+  const compact=typeof pacificCompactObserver!=='undefined'&&pacificCompactObserver;
+  const wrappers=compact?new WeakMap():null;
   const issue=e=>{ if(p.errors.length<5)p.errors.push(String(e).slice(0,220)); };
   const observe=(proto,name,fn)=>{
     const native=proto?.[name];
@@ -47,6 +49,10 @@
   let device,color,now,mask;
   p.totals=empty();p.both=0;
   const totals=p.totals;
+  // Rotate two rows so a callback without draws never resets the last report.
+  const keys=compact?Object.keys(totals):null;
+  const first=compact?empty():null,second=compact?empty():null;
+  const immersive=s=>s.mode==='immersive-vr';
   function count(cls,fn,key){
     observe(self[cls]?.prototype,fn,(ctx,native,args)=>{
       if(now)now[key]++;
@@ -102,9 +108,17 @@
   observe(self.XRSession?.prototype,'requestAnimationFrame',(session,native,args)=>{
     if(session===self.__xrSession && typeof args[0]==='function'){
       const callback=args[0];
-      args[0]=function(...params){
-        now=empty();mask=0;
-        const load=self.__xrprobe.sessions.find(s=>s.mode==='immersive-vr')?.firstLoad;
+      const cached=wrappers?.get(session);
+      if(cached?.callback===callback)args[0]=cached.wrapper;
+      else args[0]=function(...params){
+        if(compact){
+          now=p.last===first?second:first;
+          for(let i=0;i<keys.length;i++)now[keys[i]]=0;
+        }else{
+          now=empty();
+        }
+        mask=0;
+        const load=self.__xrprobe.sessions.find(immersive)?.firstLoad;
         measure=load?.start!==undefined&&load.fps===undefined;
         const start=performance.now();
         // OPTIONAL_MINUTE_MARK
@@ -123,9 +137,9 @@
           if(mask===3)p.both++;
           p.firstDispatch??=frame.dispatches;
           p.firstWorkgroups??=frame.groups;
-          p.first??=frame;
+          p.first??=compact?{...frame}:frame;
           p.last=frame;
-          for(const k of Object.keys(frame))totals[k]+=frame[k];
+          for(const k of keys??Object.keys(frame))totals[k]+=frame[k];
           if(p.frames>10){
             p.callbackMs=(p.callbackMs||0)+ms;
             p.maxMs=Math.max(ms,p.maxMs||0);
@@ -136,6 +150,7 @@
         }
         return result;
       };
+      if(wrappers&&cached?.callback!==callback)wrappers.set(session,{callback,wrapper:args[0]});
     }
     const id=native.apply(session,args);
     // OPTIONAL_MINUTE_REQUEST
