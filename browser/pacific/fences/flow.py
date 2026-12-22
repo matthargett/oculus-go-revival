@@ -67,6 +67,35 @@ def cycles(events):
                 p50_p95_max=quantiles(x/1000 for x in v)) for k, v in segments.items()}}
 
 
+def thread_costs(events):
+    """Whole spans between first and last frame start, per candidate cycle."""
+    starts = sorted(e['ts'] for e in events if e['name'] == 'xrWaitFrame')
+    if len(starts) < 2:
+        raise ValueError('Need consecutive frame starts')
+    threads = {(e['pid'], e['tid']): e['args']['name'] for e in events
+               if e['name'] == 'thread_name'}
+    stages = {'WebGPU', 'Scheduler::RunTask', 'CommandBuffer::Flush', 'OnFrame',
+              'GpuChannelHost::VerifyFlush', 'ExecuteRAFCallbacks', 'requestAnimationFrame',
+              'BeginFrame', 'xrEndFrame', 'GraphicsBinding Render', 'GetInputState'}
+    groups = defaultdict(list)
+    for e in events:
+        if e['name'] not in stages or 'tdur' not in e or 'dur' not in e:
+            continue
+        if e['ts'] < starts[0] or e['ts'] + e['dur'] > starts[-1]:
+            continue
+        thread = threads.get((e['pid'], e['tid']))
+        if thread in ('CrRendererMain', 'CrGpuMain', 'OpenXrRenderLoop'):
+            groups[thread, e['name']].append((e['dur'], e['tdur']))
+    result = []
+    divisor = 1000 * (len(starts)-1)
+    for (thread, stage), rows in sorted(groups.items()):
+        wall, cpu = map(sum, zip(*rows))
+        result.append(dict(thread=thread, stage=stage, count=len(rows),
+                           wall_ms=round(wall/divisor, 3), cpu_ms=round(cpu/divisor, 3),
+                           off_cpu_ms=round((wall-cpu)/divisor, 3)))
+    return result
+
+
 def nested(lines, window, tokens):
     # Require containment on both clocks. GPU ticks can reset during idle.
     # A CPU retirement timestamp alone is insufficient to join distant work.
@@ -125,5 +154,6 @@ if __name__ == '__main__':
     kernel = args.kernel.read_text().splitlines()
     result = report(events, kernel)
     result['flow'] = cycles(events)
+    result['thread_costs'] = thread_costs(events)
     result['hardware'] = nested(kernel, result['window_us'], result['completed_tokens'])
     print(json.dumps(result, indent=2))
