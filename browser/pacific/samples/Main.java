@@ -26,6 +26,16 @@ public final class Main extends Activity implements SampleServer.Events {
         if (getIntent().getBooleanExtra("everest",false))
             server.everest=new File("/data/local/tmp/apks/everest.mp4");
         server.substitute=getIntent().getBooleanExtra("substitute",false);
+        server.originalMedia=getIntent().getBooleanExtra("originalMedia",false);
+        if(server.originalMedia){
+            server.referenceMedia=getIntent().getBooleanExtra("referenceMedia",false);
+            server.mediaThreads=getIntent().getIntExtra("mediaThreads",3);
+            if(server.mediaThreads<1||server.mediaThreads>4){log("invalid mediaThreads");return;}
+            if(server.everest==null){log("originalMedia requires everest");return;}
+            try {System.loadLibrary("originalstream");}
+            catch(UnsatisfiedLinkError e){log("original media library unavailable");return;}
+            server.fullDigest=getIntent().getStringExtra("slothsSha256");
+        }
         new Thread(() -> {
             try {
                 server.run(new File("/data/local/tmp/apks/samples.zip"));
