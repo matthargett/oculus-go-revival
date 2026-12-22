@@ -4,6 +4,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -22,6 +23,17 @@ def main():
     fixes = json.loads((here / "fixes.json").read_text())
     prefix = "webxr-samples-6d548461574f733e2d0578deb32b6f0387735dab/"
     with zipfile.ZipFile(source) as archive, tempfile.TemporaryDirectory() as tmp:
+        inventory = {name for name in (here / "pages.txt").read_text().splitlines()
+                     if re.search(br"multiview|view[-_ ]?instanc", archive.read(prefix + name), re.I)}
+        if inventory != {"tests/sponza.html", "layers-samples/proj-multiview.html",
+                         "layers-samples/input-selection-spacewarp.html",
+                         "webgpu/input-selection-benchmark.html"}:
+            raise ValueError("Unexpected multiview sample inventory")
+        for name in ("js/render/core/renderer.js", "js/render/core/renderer-gpu.js",
+                     "js/webxr-sample-app.js", "tests/sponza.html",
+                     "layers-samples/input-selection-spacewarp.html",
+                     "webgpu/input-selection-benchmark.html"):
+            (Path(tmp) / Path(name).name).write_bytes(archive.read(prefix + name))
         for name, correction in fixes.items():
             body = archive.read(prefix + name)
             if hashlib.sha256(body).hexdigest() != correction["before"]:
@@ -39,7 +51,7 @@ def main():
                        check=True, cwd=here)
         subprocess.run(["java", "-cp", tmp, "org.gorevival.websamples.FixSource", tmp],
                        check=True, cwd=here)
-        subprocess.run(["node", "--test", "verify-fixes.mjs", "verify-control.mjs"],
+        subprocess.run(["node", "--test", "verify-fixes.mjs", "verify-control.mjs", "packed.test.mjs"],
                        check=True, cwd=here, env={**os.environ, "SAMPLE_RESPONSES": tmp})
 
 
