@@ -29,9 +29,17 @@ int main() {
         assert(g>=now && g<now+scan);
         assert((g-offset-w)%scan==0);
         assert(glProducer(g+1000,g)==g+scan);
+#if PACIFIC_GL_ROLLING
+        assert(glProducer(g+scan-1,g)==g+scan);
+        assert(glProducer(g+scan+1,g)==g+scan+1);
+        int64_t stall=g+11*scan+scan/2;
+        assert(glProducer(stall,g)==stall);
+        assert(glProducer(stall+1000,stall)==stall+scan);
+#else
         assert(glProducer(g+scan+scan/4,g)==g+scan);
         assert(glProducer(g+scan+scan/4+1,g)==g+2*scan);
         assert(glProducer(g+11*scan+scan/2,g)==g+12*scan);
+#endif
         assert(next(w+1000,w,scan,0)==w+scan);
     }
     assert(!anchor(0,0) && phaseNs()==0);

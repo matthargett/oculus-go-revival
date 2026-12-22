@@ -69,6 +69,11 @@ inline int64_t next(int64_t now,int64_t last,int64_t step,int64_t phase) {
 // One GLES producer opportunity per physical scan. Keep the same
 // offset from warp as the 2:1 schedule. No catch-up after a stall.
 inline int64_t glProducer(int64_t now,int64_t last) {
+#if PACIFIC_GL_ROLLING
+    // Start aligned. A late browser callback already missed its slot.
+    // Avoid an additional sleep to the following scan, with no catch-up.
+    if(last) return now-last>=scan ? now : last+scan;
+#endif
     return next(now,last,scan,offset);
 }
 #if PACIFIC_PUBLISH_GUARD
