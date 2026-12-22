@@ -22,6 +22,7 @@ git -C "$MONADO" archive "$revision" | tar -xf - -C "$src"
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
 python3 -B "$repo/openxr/prism14/lens.py" "$PACIFIC_MESH" "$driver/lens.h"
+cp "$here/prediction.hpp" "$driver/"
 
 cmake -S "$src" -B "$d/out" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \

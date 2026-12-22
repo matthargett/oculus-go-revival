@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Android guest HMD. Keep Binder and IMU I/O out of pose callbacks.
 #include "pacific.hpp"
+#include "prediction.hpp"
 #include "util/u_device.h"
 #include "util/u_distortion_mesh.h"
 #include "util/u_tracking_origin.h"
@@ -36,12 +37,22 @@ struct Pacific final : xrt_tracking_origin {
     decltype(xrt_device::get_tracked_pose) originalPose = dev.get_tracked_pose;
     decltype(xrt_device::get_view_poses) originalViews = dev.get_view_poses;
     std::atomic<unsigned> total{0}, tracked{0}, positioned{0}, views{0}, future{0};
-    void observe(const xrt_space_relation *out, int64_t t) {
+    PacificPrediction prediction;
+    bool checked=pacificPredictionCheck();
+    std::atomic<unsigned> predicted{0}, extended{0}, outside{0};
+    void observe(xrt_space_relation *out, int64_t t) {
+        const int64_t now=monotonic();
+        const bool beyond=t>now+2*PacificPrediction::period;
+        if (checked && prediction.predict(now,t,out)) {
+            ++predicted;
+            if (beyond) ++extended;
+        }
+        if (t>now+PacificPrediction::horizon) ++outside;
         ++total;
         unsigned flags=out->relation_flags;
         if (flags & XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT) ++tracked;
         if (flags & XRT_SPACE_RELATION_POSITION_TRACKED_BIT) ++positioned;
-        if (t > monotonic()+2*13888889LL) ++future;
+        if (beyond) ++future;
     }
     Pacific() {
         u_tracking_origin_init(this, XRT_TRACKING_TYPE_OTHER, "Pacific IMU");
@@ -68,6 +79,7 @@ struct Pacific final : xrt_tracking_origin {
         snprintf(dev.serial, sizeof(dev.serial), "Pacific-HMD");
         u_distortion_mesh_fill_in_compute(&dev);
         NOTE("3DoF 72Hz 2x1280x1440 v6 optics, pid=%d",getpid());
+        NOTE("prediction test=%d rate=1rad/s lead=40ms freshness=25ms guard=4_periods",checked);
         worker = std::thread([this]{ run(); });
     }
     ~Pacific() {
@@ -95,6 +107,7 @@ struct Pacific final : xrt_tracking_origin {
                 recv(fd,&sample,sizeof(sample),MSG_TRUNC)!=sizeof(sample)) return;
             ++packets;
             bool fresh = dev.push(sample);
+            prediction.append(sample,fresh);
             if (fresh) {
                 ++good;
                 if (sample.gyroNs>last) ++advancing; else ++repeated;
@@ -107,6 +120,8 @@ struct Pacific final : xrt_tracking_origin {
                      packets, good, advancing, repeated, (long long)ageMax/1000, (long long)delayMax/1000, sample.phase);
                 NOTE("calls=%u stereo=%u tracked=%u positioned=%u beyondWindow=%u retries=%u",
                      total.load(),views.load(),tracked.load(),positioned.load(),future.load(),retries);
+                NOTE("prediction total=%u beyondTwo=%u outsideFour=%u",
+                     predicted.load(),extended.load(),outside.load());
                 ageMax=delayMax=0;
             }
             // A late consumer wakeup can leave a stale response queued. Fetch
@@ -126,6 +141,7 @@ struct Pacific final : xrt_tracking_origin {
             int fd=socket(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC|SOCK_NONBLOCK,0);
             if (fd>=0) {
                 session(fd);
+                prediction.append({},false);
                 close(fd);
             }
             if (!stop) {
