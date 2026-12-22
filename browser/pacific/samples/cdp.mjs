@@ -42,6 +42,13 @@ let catalog,assets,lodRun;
 const proofByScript={};
 const gpuPass=process.env.PACIFIC_GPU_PASS;
 const sustained=process.env.PACIFIC_SUSTAIN;
+const prime=process.env.PACIFIC_XR_PRIME;
+if(prime!==undefined){
+  if(prime!=='2'||packed!=='lod-benchmark'||input.length!==1||
+     input[0]!=='webgpu/input-selection-benchmark.html')
+    throw Error('Use PACIFIC_XR_PRIME=2 on the isolated WebGPU lod-benchmark');
+  observer=fs.readFileSync(new URL('./xr-prime.js',import.meta.url),'utf8')+'\n'+observer;
+}
 if(sustained&&sustained!=='60')throw Error('The sustained control is fixed at 60 seconds');
 if((gpuPass||sustained)&&(packed!=='lod-benchmark'||mesh!=='original'||
     queue!=='two'||lodScale!=='1'||lodEncoder!=='bundle'))
@@ -453,6 +460,12 @@ async function run(config){
       if(gpuPass.startsWith('profile'))sample.gpuPass=await evaluate('self.__xrGPU?.()');
     }
     sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue,gpuPass);
+    if(prime){
+      sample.variant+='-prime2';
+      sample.prime=await evaluate('self.__xrPrime');
+      sample.checks.prime=sample.prime?.complete===true&&sample.prime.delivered===2;
+      sample.checks.ok=sample.checks.ok&&sample.checks.prime;
+    }
     if(sustained){
       sample.variant+='-60s';
       sample.stalls=stalls;
