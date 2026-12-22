@@ -57,3 +57,119 @@ Run 269 timed out at DevTools and supplies no valid pass measurements.
 
 Test the observer with `node --test gpu-pass.test.mjs`. Optional
 SAMPLE_RESPONSES fixtures exercise the real hash-checked inputs.
+
+## Index ordering control
+
+`tile` visits 7 × 16 patches of the existing grids. The existing
+renderer walked rows of 321 or 513 vertices. Narrow bands bring the
+next use of each vertex closer. Position, UV and normal data, winding,
+triangle membership and the number of indices are unchanged. Changing
+order can still affect exact depth ties. The host test compares every
+triangle of the supported grids. `profile-tile` adds the GPU timestamps.
+
+## MSAA allocation control
+
+`reuse` keeps both per-eye resolves but directs two ordered clear and
+discard passes to the same multisampled color and depth buffers at equal
+extents. Mismatched extents retain separate allocations. At 1280 × 1440
+the removed pair would occupy 56.25 MiB for 4-byte color and 4-byte depth
+at 4× in ordinary memory. Transient backing, compression or other layout
+decisions may make the physical difference much smaller. Compare system
+and GPU memory before claiming savings. `profile-reuse` adds timestamps.
+
+## Buffer binding and upload controls
+
+`compact` combines three attributes backed by one interleaved vertex
+buffer into a single slot, without changing strides, formats, offsets
+or shader locations. It checks all frame constants once per destination
+and skips only identical uploads. Changing either eye or the lights
+updates its buffer as before. `combined` adds MSAA reuse. `clustered`
+adds both MSAA reuse and tiled index ordering. Prefix any of these with
+`profile-` for timestamps. Keep scores from uninstrumented runs separate.
+Run `node --test gpu-workload.test.mjs` with SAMPLE_RESPONSES to check each
+layout variant against pinned sample files, including simulated per-eye
+attachment and upload checks.
+
+## One minute at native resolution
+
+Add `PACIFIC_SUSTAIN=60` to the uninstrumented run. Start early in
+the RAM lab with normal thermal and battery limits. The driver refuses
+to start past 195 seconds of guest uptime. Keep the normal guest watchdog
+and leave time to exit. Do not combine this option with timestamp
+profiling or quality reductions.
+
+The pinned page change extends its first measurement period from 10
+seconds to 60. Warmup remains five seconds. Use the ordinary first-load
+score and the separate `minute` report. Both observers must count exactly
+the same first 10 seconds. Six non-overlapping intervals end on the first
+frame at or after each successive 10-second boundary. The report includes
+callback intervals from XR timestamps and from performance.now(), plus
+the p95 and worst arrival gap. It can distinguish a long stall from a
+steady rate. A truncated or unordered measurement fails the minute check.
+`minute.all37` requires all six windows to reach 37 fps on both clocks.
+
+These are application measurements. Match compositor and display samples
+separately before claiming presentation cadence. Check the entire interval,
+including the slowest section, when comparing thermal behavior.
+
+## Split the two GPU submissions
+
+Try `PACIFIC_GPU_PASS=split` to let the GPU start the first eye while
+Dawn translates the second. Both commands share one XR frame, one pose,
+one animation update and the same queue. Both array layers resolve before
+handoff in queue order. JavaScript submits before returning from the same
+synchronous callback. The existing frame-completion promise covers both
+submissions. This can increase submission overhead.
+
+Use `split-combined` or `split-clustered` for the corresponding full
+quality variants. All three support the one-minute run. Keep timestamp
+instrumentation on the original unsplit submit. Check two submissions
+and two rendered passes per completed stereo frame and one promise
+per pair. The host test verifies command and pose order. Examine actual
+compositor handoff and both eyes separately to exclude display skew.
+
+In `profile-resolve`, `rightEndToReplayBegin` measures the GPU timestamp
+gap after the real right render ends and before the diagnostic replay
+begins. This can reveal work emitted between passes. A small value says
+nothing about a copy inside the render timestamps or asynchronous work
+finishing later. This is not a standalone copy timer.
+
+## Compare resolve destinations
+
+Use `PACIFIC_GPU_PASS=profile-layers` to test whether a nonzero array
+layer makes an otherwise identical resolve more expensive. This is a
+timing diagnostic, excluded from sustained runs. One 1280×1440 two-layer
+RGBA8 or BGRA8 texture adds about 14 MiB before driver temporaries.
+
+Each sampled frame first renders the normal stereo pair. Replay the
+same right-eye render bundle twice on the original cleared and discarded
+MSAA surfaces. Each replay resolves to one scratch layer, and order
+reverses on successive valid samples. The live XR output is untouched.
+A one-pixel copy from each destination and an empty, timestamped compute
+pass follow each replay. Use the timestamp delta through the marker to
+look for work outside the render-pass timestamps.
+
+* `pairedLayerDelta` is layer 1 minus layer 0 within the render stamps.
+* `pairedLayerWithMarkerDelta` also covers the pixel copy and marker.
+* Compare `layer0FirstDelta` with `layer1FirstDelta` before drawing
+  conclusions. The sign remains layer 1 minus layer 0 for both orders.
+
+A delay is evidence of extra cost on this path. The pass and marker
+times may include other work, preemption and layout transitions. They
+cannot prove an internal copy occurred or replace a driver capture.
+
+## Reduce grid index bandwidth
+
+Use `PACIFIC_GPU_PASS=strip` for one restart-delimited triangle strip
+per grid row within the existing draw call. The active 320×160 and
+512×96 surfaces need 201,472 uint16 indices per eye instead of 602,112.
+Both still process all 200,704 grid triangles in their original order.
+The same vertices, animation, WGSL, depth, 4× MSAA, view selection and
+per-eye resolves apply. Other objects use triangle lists as before.
+
+`strip-combined` adds compact bindings and reuses discardable surfaces.
+`split-strip` additionally splits the stereo submission. Each supports
+a full minute. Prefix either unsplit control with `profile-` for GPU
+timings. Use `node --test gpu-workload.test.mjs` to expand the strips
+back to triangle triples, check winding and detect a restart collision.
+Check actual output on the target driver before enabling by default.
