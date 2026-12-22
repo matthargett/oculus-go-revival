@@ -10,6 +10,7 @@
     const native=proto?.[name];
     if(typeof native==='function')proto[name]=function(...args){return fn(this,native,args);};
   };
+  // OPTIONAL_MINUTE_SETUP
   // OPTIONAL_GPU_ORIGINALS
   // Timing uses the exact 5 s warmup and first 10 s workload recorded by
   // observe.js. No readback or queue wait occurs unless the page requests it.
@@ -104,6 +105,7 @@
         const load=self.__xrprobe.sessions.find(s=>s.mode==='immersive-vr')?.firstLoad;
         measure=load?.start!==undefined&&load.fps===undefined;
         const start=performance.now();
+        // OPTIONAL_MINUTE_MARK
         if(measure&&last)interval.push(start-last);
         last=start;
         const result=callback.apply(this,params);

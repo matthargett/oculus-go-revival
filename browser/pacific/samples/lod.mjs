@@ -225,7 +225,7 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='l
     verified:!!sample.correction&&modules.every(key=>sample.modules.includes(key)),
     resolution:p?.target?.[0]===1280*scale&&p.target[1]===1440*scale&&p.target[2]===2,
     drawn:p?.frames>=15&&p.both===p.frames&&p.frames===xr?.completed&&p.draws>=p.frames*4,
-    commands:p?.frames>=15&&p.totals.submits===p.frames&&p.totals.passes===2*p.frames&&
+    commands:p?.frames>=15&&p.totals.submits===(gpuPass?.startsWith('split')?2:1)*p.frames&&p.totals.passes===2*p.frames&&
       p.totals.bundles===(variant==='bundle'?2*p.frames:0),
     ripples:p?.firstDispatch===(mode==='lod-scene'?9:2)&&p.firstWorkgroups===(mode==='lod-scene'?(mesh==='lod'?456:3646):(mesh==='lod'?97:793)),
   };
@@ -240,6 +240,7 @@ export function assess(sample,modules,mode,scale='0.75',variant='bundle',mesh='l
       const g=sample.gpuPass;
       checks.timestamps=g?.enabled===true&&g.samples>0&&g.invalid===0&&
           g.resolvePasses===p?.frames*2&&g.ms?.firstToLast?.n===g.samples&&
+          (gpuPass!=='profile-layers'||g.ms.pairedLayerWithMarkerDelta?.n===g.samples)&&
           (gpuPass!=='profile-resolve'||g.ms.pairedResolveDelta?.n===g.samples);
     }
   }

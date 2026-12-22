@@ -41,7 +41,9 @@ if((mesh||queue)&&!lod)throw Error('Select lod-scene or lod-benchmark for mesh a
 let catalog,assets,lodRun;
 const proofByScript={};
 const gpuPass=process.env.PACIFIC_GPU_PASS;
-if(gpuPass&&(packed!=='lod-benchmark'||mesh!=='original'||
+const sustained=process.env.PACIFIC_SUSTAIN;
+if(sustained&&sustained!=='60')throw Error('The sustained control is fixed at 60 seconds');
+if((gpuPass||sustained)&&(packed!=='lod-benchmark'||mesh!=='original'||
     queue!=='two'||lodScale!=='1'||lodEncoder!=='bundle'))
   throw Error('Pass profiling requires the full native two-slot bundle workload');
 if(lod){
@@ -49,6 +51,7 @@ if(lod){
   lodRun=setup(plan[0],packed,spec('vr-barebones.html').selector,lodScale,lodEncoder,mesh,queue);
   ({catalog,assets}=lodRun);
   if(gpuPass)(await import('./gpu-workload.mjs')).configureGPU(lodRun,gpuPass);
+  if(sustained)(await import('./gpu-sustain.mjs')).configureMinute(lodRun,gpuPass);
   if(gpuPass==='no-msaa'||gpuPass==='no-ripple')plan[0].variant=gpuPass;
   observer+='\n'+lodRun.observer;
 }else if(packed){
@@ -104,6 +107,7 @@ if(typeof WebSocket!=='function')throw Error('Use Node.js 22.4 or newer');
 if(adb('shell','uname -r')!=='4.4.302-pacific')throw Error('No Pacific RAM lab');
 const uptime=Number(adb('shell','cat /proc/uptime').split(' ')[0]);
 if(!Number.isFinite(uptime) || uptime<=0 || uptime>=298)throw Error('Outside RAM run window');
+if(sustained&&uptime>195)throw Error('Insufficient time left in RAM trial');
 const deadline=performance.now()+(298-uptime)*1000;
 const port=adb('forward','tcp:0','localabstract:chrome_devtools_remote');
 let controlID;
@@ -138,7 +142,7 @@ function transitionLimit(){
 async function evaluate(expression,userGesture=false,limit){
   const response=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture},
     limit??(packed&&pg==='tests/sponza.html'?Math.min(40000,Math.max(1,deadline-performance.now())):
-        gpuPass&&settleXR?transitionLimit():undefined));
+        (gpuPass||sustained)&&settleXR?transitionLimit():undefined));
   if(response.exceptionDetails)throw Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text);
   return response.result.value;
 }
@@ -429,6 +433,14 @@ async function run(config){
       if(gpuPass.startsWith('profile'))sample.gpuPass=await evaluate('self.__xrGPU?.()');
     }
     sample.checks=assess(sample,assets.slice(1),packed,lodScale,lodEncoder,mesh,queue,gpuPass);
+    if(sustained){
+      sample.variant+='-60s';
+      sample.minute=await evaluate('self.__xrSustain?.()');
+      const first=sample.sessions?.find(s=>s.mode==='immersive-vr')?.firstLoad;
+      const w=sample.minute?.windows[0];
+      sample.checks.minute=!!sample.minute?.complete&&w.frames===first?.frames&&w.ms===first?.ms;
+      sample.checks.ok=sample.checks.ok&&sample.checks.minute;
+    }
     out('control-only',page,JSON.stringify(sample));
     if(!sample.checks.ok)process.exitCode=1;
   }else if(sourceControl){
