@@ -7,6 +7,7 @@
 #include "util/u_tracking_origin.h"
 
 #include <android/log.h>
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -88,23 +89,35 @@ struct Pacific final : xrt_tracking_origin {
         free(dev.hmd->distortion.mesh.vertices);
         free(dev.hmd->distortion.mesh.indices);
     }
-    void session(int fd) {
+    const char *session(int fd) {
         static_assert(sizeof(PosePacket)==48);
         sockaddr_un addr{};
         addr.sun_family = AF_UNIX;
         memcpy(addr.sun_path+1, POSE_SOCKET, sizeof(POSE_SOCKET)-1);
-        if (connect(fd,reinterpret_cast<sockaddr*>(&addr),offsetof(sockaddr_un,sun_path)+sizeof(POSE_SOCKET))) return;
+        if (connect(fd,reinterpret_cast<sockaddr*>(&addr),offsetof(sockaddr_un,sun_path)+sizeof(POSE_SOCKET))) return "connect";
         ucred cred{};
         socklen_t length = sizeof(cred);
-        if (getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&cred,&length) || length!=sizeof(cred) || cred.uid!=1000) return;
+        if (getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&cred,&length) || length!=sizeof(cred) || cred.uid!=1000) return "peer";
         bool retry = false;
         while (!stop) {
             int64_t start=monotonic();
-            if (send(fd,"P",1,MSG_NOSIGNAL)!=1) return;
+            if (send(fd,"P",1,MSG_NOSIGNAL)!=1) return "send";
             pollfd p{fd,POLLIN,0};
             PosePacket sample{};
-            if (poll(&p,1,50)!=1 || !(p.revents&POLLIN) ||
-                recv(fd,&sample,sizeof(sample),MSG_TRUNC)!=sizeof(sample)) return;
+            // Keep waiting for the same reply across signals. Never enqueue
+            // another request on a socket with an outstanding response.
+            const int64_t deadline=start+50000000;
+            for (;;) {
+                const int64_t remaining=deadline-monotonic();
+                if (remaining<=0) return "timeout";
+                int n=poll(&p,1,int((remaining+999999)/1000000));
+                if (n==0) return "timeout";
+                if (n<0 && errno==EINTR && !stop) continue;
+                if (n<0) return "poll";
+                if (!(p.revents&POLLIN)) return "hangup";
+                break;
+            }
+            if (recv(fd,&sample,sizeof(sample),MSG_TRUNC)!=sizeof(sample)) return "receive";
             ++packets;
             bool fresh = dev.push(sample);
             prediction.append(sample,fresh);
@@ -134,19 +147,31 @@ struct Pacific final : xrt_tracking_origin {
             retry=false;
             usleep(4000);
         }
+        return "stop";
     }
     void run() {
         pthread_setname_np(pthread_self(),"pacific-pose");
+        unsigned delayUs=200000;
         while (!stop) {
+            const unsigned before=good;
+            const char *reason="socket";
+            errno=0;
             int fd=socket(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC|SOCK_NONBLOCK,0);
             if (fd>=0) {
-                session(fd);
+                reason=session(fd);
+                int saved=errno;
                 prediction.append({},false);
                 close(fd);
+                errno=saved;
             }
             if (!stop) {
-                NOTE("pose socket unavailable, retrying (errno=%d)",errno);
-                usleep(200000);
+                // A single timeout after a live stream used to cost a
+                // further 200 ms. Back off when the peer remains absent.
+                if (good!=before) delayUs=2000;
+                NOTE("pose reconnect reason=%s errno=%d packets=%u delayUs=%u calls=%u tracked=%u",
+                     reason,errno,packets,delayUs,total.load(),tracked.load());
+                usleep(delayUs);
+                delayUs=std::min(2*delayUs,200000u);
             }
         }
     }
