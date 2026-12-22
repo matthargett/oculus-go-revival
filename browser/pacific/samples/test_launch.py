@@ -13,7 +13,11 @@ class LaunchTest(unittest.TestCase):
             with self.subTest(case=scenario, previous=previous), tempfile.TemporaryDirectory() as tmp:
                 self.exercise(Path(tmp), scenario, previous)
 
-    def exercise(self, root, scenario, previous):
+    def test_angle_xr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.exercise(Path(tmp), "normal", "1", angle=True)
+
+    def exercise(self, root, scenario, previous, angle=False):
         (root / "apptest").mkdir()
         (root / "apks").mkdir()
         for name in ("WebSamples.apk", "samples.zip", "everest.mp4"):
@@ -63,7 +67,7 @@ esac
                          ("/proc/uptime", root / "uptime"), ("/proc/self/mounts", root / "mounts")):
             source = source.replace(old, str(new))
         script("check", source)
-        result = subprocess.run(["/bin/sh", "check", "--layers", "--everest", "--substitute",
+        result = subprocess.run(["/bin/sh", "check", *(["--angle-xr"] if angle else []), "--layers", "--everest", "--substitute",
                                  "--media-binding", "--frame-rate"],
                                 cwd=root, env={"CASE": scenario}, capture_output=True, timeout=10)
         self.assertEqual(result.returncode == 0, scenario == "normal", result.stderr)
@@ -73,7 +77,13 @@ esac
             self.assertFalse(flags.exists())
         if scenario in ("normal", "fail"):
             self.assertEqual((root / "previous").read_text(), "1")
-            self.assertIn("WebXRLayers", (root / "flags").read_text())
+            options = (root / "flags").read_text().split()
+            self.assertFalse(any(f.startswith(("--use-angle=", "--use-gl=")) for f in options))
+            self.assertEqual("--use-cmd-decoder=passthrough" in options, angle)
+            features = "--enable-features=OpenXR,WebXRWebGPUBinding,WebXRLayers"
+            if angle:
+                features += ",DefaultANGLEVulkan,SkipVulkanBlocklist"
+            self.assertEqual([f for f in options if f.startswith("--enable-features=")], [features])
             self.assertIn("--enable-blink-features=WebXRMediaBinding,WebXRFrameRate",
                           (root / "flags").read_text())
             self.assertIn("--ez everest true --ez substitute true", (root / "calls").read_text())

@@ -282,3 +282,20 @@ session and both eye readbacks separately. A default can fall back.
 [xr-selector]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/init/gl_factory.cc#37
 [xr-default]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/gl_switches.cc#679
 [xr-order]: https://chromium.googlesource.com/chromium/src/+/b8b3d567f935b5119cf60ac377e3b9cfcc8bc657/ui/gl/init/gl_display_initializer.cc#101
+
+### Native multiview in an immersive session
+
+Run 268 used the combined feature selection above, the optional line
+adapter and cube profile. The Vulkan probe still returned exact red and
+green. With only the entry gate changed in the projection sample,
+ChromePublic entered immersive VR and completed 31 stereo callbacks with
+62 native multiview draws. In the actual 1280 × 1440 XR array, the
+sampled rows on frames 7, 14 and 20 differed in 913, 769 and 914 pixels
+between eyes. Both eyes had detail and all three GL reads succeeded.
+
+Use `launch.sh --angle-xr` in the disposable lab to request these
+renderer features and WebXR layers. Run the [readback control](../samples/AUTOMATION.md#read-both-eyes-after-the-projection-gate-correction).
+The launch option opts into a Chromium Vulkan blocklist exception for
+this guest only. Leave it off outside this test. This covers a WebGL
+projection layer and sampled rows, with no claim about the full field,
+general Graphite stability or native WebGPU view instancing.
