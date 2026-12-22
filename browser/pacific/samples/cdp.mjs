@@ -49,6 +49,9 @@ const tune=grid!==undefined||alu!==undefined;
 const capture=process.env.PACIFIC_CAPTURE;
 const room=process.env.PACIFIC_ROOM;
 const aa=process.env.PACIFIC_AA;
+const balanced=process.env.PACIFIC_GEOMETRY;
+if(balanced!==undefined&&(balanced!=='balanced'||!grid||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
+  throw Error('PACIFIC_GEOMETRY=balanced requires combined plus a grid');
 if(aa!==undefined&&(aa==='1'&&gpuPass!=='combined'||!['1','4'].includes(aa)||!tune||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
   throw Error('PACIFIC_AA=1 or 4 requires a grid and combined pass');
 if(room!==undefined&&(!['analytic','lean'].includes(room)||room==='lean'&&!tune||!['combined','profile-combined','profile-combined-resolve','profile-queue'].includes(gpuPass)))
@@ -72,7 +75,7 @@ if(lod){
   ({catalog,assets}=lodRun);
   if(gpuPass)(await import('./gpu-workload.mjs')).configureGPU(lodRun,gpuPass);
   if(sustained)(await import('./gpu-sustain.mjs')).configureMinute(lodRun,gpuPass);
-  if(tune)(await import('./quality.mjs')).configureQuality(lodRun,grid,alu,gpuPass);
+  if(tune)(await import('./quality.mjs')).configureQuality(lodRun,grid,alu,gpuPass,balanced);
   if(aa==='1'){
     plan[0].variant='no-msaa';
     lodRun.aa=1;
@@ -80,6 +83,7 @@ if(lod){
   }
   if(capture)(await import('./quality-capture.mjs')).configureCapture(lodRun,capture);
   if(room)(await import('./room.mjs')).configureRoom(lodRun,room);
+  if(balanced)(await import('./cull.mjs')).configureCull(lodRun);
   if(gpuPass==='no-msaa'||gpuPass==='no-ripple')plan[0].variant=gpuPass;
   if(requestedQueue==='three'){
     (await import('./gpu-three.mjs')).configureThird(lodRun,gpuPass);
@@ -473,6 +477,7 @@ async function run(config){
   if(capture){
     try{
       if(room&&!(await evaluate('self.__roomFrames>0')))throw Error('Room shader not exercised');
+      if(balanced&&sample.packed.cullBundles!==sample.packed.frames*2)throw Error('Unexpected culling for capture');
       const {saveCapture}=await import('./quality-capture.mjs');
       const saved=await saveCapture(capture,lodRun,sample,proof,evaluate,proofByScript);
       out('unscored-grid-capture',JSON.stringify(saved));
@@ -512,6 +517,10 @@ async function run(config){
       sample.prime=await evaluate('self.__xrPrime');
       sample.checks.prime=sample.prime?.complete===true&&sample.prime.delivered===2;
       sample.checks.ok=sample.checks.ok&&sample.checks.prime;
+    }
+    if(balanced){
+      sample.checks.cull=sample.packed.cullBundles===sample.packed.frames*2;
+      sample.checks.ok=sample.checks.ok&&sample.checks.cull;
     }
     if(room){
       sample.variant+='-room-'+room;
