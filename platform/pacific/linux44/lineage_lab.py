@@ -391,6 +391,7 @@ class Lineage:
                                 f"-DTEST_HEALTH={int(self.args.health)}",
                                 f"-DTEST_COMPOSER_DFPS={int(self.args.composer_dfps)}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
+                                f"-DTEST_BRESENHAM={int(self.args.bresenham_test)}",
                                 f"-DTEST_PROVOKING_VERTEX={int(self.args.format_lists and not self.args.no_provoking_vertex)}",
                                 f"-DTEST_FORMAT_LISTS={int(self.args.format_lists)}",
                                 f"-DTEST_MAPPER_CUBE_PROBE={int(self.args.mapper_cube_probe)}",
@@ -443,6 +444,10 @@ class Lineage:
                         expected = ("eaec520a77c220a7533f37c2b988f57d735d16e0f22c6ea9a7f2b8ad99c7d9df"
                                     if self.args.no_provoking_vertex else
                                     "082be7339221a6375c8b1d8e343a8d6e852ba13612b93d4752dae0e40667e2a4")
+                    if self.args.bresenham_test:
+                        expected = ("a6adac249766d041f06fb036dede5b8da51ed27c3a99af0c10f6fabcd64119e7"
+                                    if self.args.mapper_cube_probe else
+                                    "2e922b2417901aafe72b0c89208d1c2c7787cb0508b6e449391c1043b2425d68")
                     require(hashlib.sha256(data).hexdigest() == expected, "wrong display bundle")
                     from framework_sphal import framework_sphal
                     ld = framework_sphal(ld)
@@ -574,6 +579,7 @@ if __name__ == "__main__":
     cli.add_argument("--composer-dfps", action="store_true",
                      help="allow SDM to change the rate on a validated 60–72 Hz panel in the activity guest")
     cli.add_argument("--format-lists", action="store_true", help="use the pinned Vulkan format-list display bundle")
+    cli.add_argument("--bresenham-test", action="store_true", help="isolate A5xx Bresenham line rasterization")
     cli.add_argument("--no-provoking-vertex", action="store_true", help="use the original format-list HAL")
     cli.add_argument("--mapper-cube-probe", action="store_true", help="test mapper cube requests in the private display bundle")
     cli.add_argument("--sdm-extension", action="store_true", help="require the display strategy plugin in the health volume")
@@ -623,6 +629,8 @@ if __name__ == "__main__":
     require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
     require(not args.health or args.composer, "health test requires composer")
     require(not args.format_lists or args.sdm_extension, "--format-lists requires --sdm-extension")
+    require(not args.bresenham_test or (args.format_lists and not args.no_provoking_vertex),
+            "--bresenham-test needs --format-lists with provoking vertex")
     require(not args.no_provoking_vertex or args.format_lists, "--no-provoking-vertex requires --format-lists")
     require(not args.mapper_cube_probe or args.format_lists, "--mapper-cube-probe requires --format-lists")
     require(not args.sdm_extension or args.health, "--sdm-extension requires --health")
