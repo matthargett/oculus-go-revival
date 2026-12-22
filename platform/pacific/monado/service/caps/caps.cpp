@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Isolate the Vulkan features needed by the Monado IPC client.
 #include <android/log.h>
+#include <android/hardware_buffer.h>
 #include <jni.h>
 #include <vulkan/vulkan.h>
 #include <algorithm>
@@ -97,6 +98,24 @@ void exercise(unsigned minor, bool surface) {
 }
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_org_gorevival_xr14_monadocaps_Probe_probe(JNIEnv *,jclass) {
+    for (unsigned n : {1u,2u,6u}) {
+        for (unsigned flags : {0x100u, 0x200u, 0x300u, 0x2000100u, 0x2000300u}) {
+            if (n!=6 && (flags & AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP)) continue;
+            AHardwareBuffer_Desc d{}, got{};
+            d.width=d.height=256;
+            d.layers=n;
+            d.format=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+            d.usage=flags;
+            int support=AHardwareBuffer_isSupported(&d);
+            AHardwareBuffer *buffer=nullptr;
+            int result=AHardwareBuffer_allocate(&d,&buffer);
+            if (result==0 && buffer) {
+                AHardwareBuffer_describe(buffer,&got);
+                AHardwareBuffer_release(buffer);
+            }
+            LOG("AHB requestedLayers=%u flags=0x%x supported=%d result=%d actualLayers=%u stride=%u", n,flags,support,result,got.layers,got.stride);
+        }
+    }
     for (auto surface:{false,true}) for (unsigned minor:{0u,1u}) exercise(minor,surface);
     LOG("finished");
     return JNI_TRUE;
