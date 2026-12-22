@@ -78,3 +78,33 @@ additional formats are synthesized. Use `bash test.sh` to check both
 dispatch slots, unchanged inputs, external-memory ordering and negative
 results against the host mock. Use the capability app to test actual
 render output and the Android hardware-buffer path separately.
+
+## Isolate the Android cube allocation rejection
+
+Android 14's [Gralloc1 mapper adapter](https://github.com/LineageOS/android_hardware_interfaces/blob/lineage-21.0/graphics/mapper/2.1/utils/passthrough/include/mapper-passthrough/2.1/Gralloc1Hal.h)
+rejects GPU_CUBE_MAP and GPU_MIPMAP_COMPLETE before calling the allocator.
+The guest mapper mirrors that logic. AArch64 address 0x3980 loads usage,
+0x3984 tests mask 0x06000000 and 0x398c returns BAD_DESCRIPTOR (1).
+This explains why six-layer RGBA8 succeeded with usage 0x300 but failed
+with 0x2000300. No Adreno shader opcode is involved in that decision.
+
+For a private RAM trial only, build the format-list volume above and run
+
+```sh
+python3 mapper-test.py "$PRIVATE/formats/display.sqfs" "$PRIVATE/cube/display.sqfs"
+```
+
+The output directory must exist. The tool checks both input digests,
+changes the single mask to 0x04000000 and verifies both mapper and
+volume readbacks. Use the new display.sqfs at build and upload time and
+add `--mapper-cube-probe` alongside `--format-lists`. Leave it off for
+other activities. The change applies to every client of this temporary
+mapper. Do not install this volume or assume arbitrary cube requests
+are safe on the legacy allocator.
+
+In run 254, both sampling and sampling plus color attachment succeeded
+for a 256-square six-layer RGBA8 cube. Both reported stride 256 and
+six layers. The external query reported the same usage 0x10000300
+with and without the Vulkan cube flag. An allocation alone cannot prove
+addressing, valid image contents or agreement between APIs. Check all
+six faces on both bindings before considering an allocator implementation.

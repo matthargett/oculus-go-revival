@@ -362,6 +362,7 @@ class Lineage:
                                 f"-DTEST_COMPOSER_DFPS={int(self.args.composer_dfps)}",
                                 f"-DTEST_COMPOSER={int(self.args.composer)}",
                                 f"-DTEST_FORMAT_LISTS={int(self.args.format_lists)}",
+                                f"-DTEST_MAPPER_CUBE_PROBE={int(self.args.mapper_cube_probe)}",
                                 f"-DTEST_SDM_EXTENSION={int(self.args.sdm_extension)}",
                                 f"-DTEST_DISPLAY_NICE={int(self.args.display_nice)}",
                                 f"-DTEST_DISPLAY_RTPRIO={int(self.args.display_rtprio)}",
@@ -403,6 +404,8 @@ class Lineage:
                         expected = "4cd09a91c74917d743c53b5df7d0cd7df6e5a6db82bf5d024e65175b37146269"
                     if self.args.format_lists:
                         expected = "fec7838d665cd478aad02fbcd2da2f8232d44e0d522e141a85c4e4f015551a56"
+                    if self.args.mapper_cube_probe:
+                        expected = "eaec520a77c220a7533f37c2b988f57d735d16e0f22c6ea9a7f2b8ad99c7d9df"
                     require(hashlib.sha256(data).hexdigest() == expected, "wrong display bundle")
                     from framework_sphal import framework_sphal
                     ld = framework_sphal(ld)
@@ -531,6 +534,7 @@ if __name__ == "__main__":
     cli.add_argument("--composer-dfps", action="store_true",
                      help="allow SDM to change the rate on a validated 60–72 Hz panel in the activity guest")
     cli.add_argument("--format-lists", action="store_true", help="use the pinned Vulkan format-list display bundle")
+    cli.add_argument("--mapper-cube-probe", action="store_true", help="test mapper cube requests in the private display bundle")
     cli.add_argument("--sdm-extension", action="store_true", help="require the display strategy plugin in the health volume")
     cli.add_argument("--display-nice", action="store_true",
                      help="start SurfaceFlinger and HWC with niceness -10 in the activity guest")
@@ -574,6 +578,7 @@ if __name__ == "__main__":
     require(not args.ram_vold or args.framework=="services", "RAM volume needs the services profile")
     require(not args.health or args.composer, "health test requires composer")
     require(not args.format_lists or args.sdm_extension, "--format-lists requires --sdm-extension")
+    require(not args.mapper_cube_probe or args.format_lists, "--mapper-cube-probe requires --format-lists")
     require(not args.sdm_extension or args.health, "--sdm-extension requires --health")
     require(not args.composer_dfps or (args.activities and args.composer),
             "--composer-dfps requires --activities and --composer")
