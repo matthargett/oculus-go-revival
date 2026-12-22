@@ -39,3 +39,94 @@ also be caused by lost log lines. Restrict to a benchmark using monotonic
   when available after queue idle. Host-side submission to idle includes other
   queue work and scheduling. All timing triples are median, p95 and maximum
   in milliseconds. Missed periods use the measured 13.9038 ms scan interval.
+
+## Experimental pacing
+
+`PACIFIC_PACING=1` includes the probe, reads native history four presents
+back to avoid expiration on the Go, and defaults to mode 3. Leave the property
+unset when building this variant on the stripped guest. This is a measured
+experiment for the RAM image. Production builds remain unchanged.
+
+When the estimated work exceeds a refresh period, select the first display
+slot after the work budget and remove at most one period of extra sleep.
+Keep asynchronous fence ownership and the compositor's existing scheduled
+frame eligibility test. The application can still request poses beyond the
+four-period horizon. Such requests retain their real tracking status.
+
+Monado's fallback timing predicts the render slot. To estimate the later
+panel presentation, add a quarter-weight moving average of the observed
+difference between presentation and target to compositor view lookups only.
+The correction uses a verified native frame history number with positive
+display timestamp, <=40 ms after pose and 0–32 ms after the render target.
+It starts at zero on a new window. No position tracking is introduced.
+
+P reports the app prediction mark, planned wakeup, observed wakeup, begin,
+layer delivery, GPU completion observation and requested display time. Each
+T gives the pose mark and applied correction. The corrected error is present
+minus target minus correction. With `--sf-only`, require an exact SF match
+for every presented frame. Use this for comparisons with the initial probe
+when the eight-frame lookup had expired. Compare identical workload windows.
+
+## Display phase experiment
+
+The nominal 13,888,889 ns render clock drifts by a scan about every
+13 seconds against the measured 13,903,800 ns panel. In two matched
+Android 14 Chromium benchmark traces, 21/71 and 18/70 warps submitted
+with their pose lookup 3–4 ms before a panel edge were absent from
+the display history. At 7–8 ms that fell to 2/72 and 0/72.
+
+Set `PACIFIC_PHASE=1` at build time to include the probe and experimental
+app pacing. Mode 4 is the default in this build. Normal builds do not
+change. The compositor uses already available presentation timestamps
+from the native window or VK_GOOGLE_display_timing. It keeps mode 3
+scheduling if feedback is stale or unavailable. It never waits for an
+estimate. The clock accepts a period near 72 Hz, handles missed scans,
+targets a wakeup 7.75 ms ahead of the next panel edge, and adjusts by
+at most 100 µs per scan. The window generally presents on a later edge.
+This changes neither the client synchronization contract nor the sensor
+prediction guard.
+
+Use `python3 -B audit.py LOG LATENCY_LOG --phase-bins` to check the
+result. Capture the exact Monado BLAST layer every 1.2 seconds with the
+format described above. The default trim is three seconds from the first
+projection. Select a different trim with `--trim-ms`.
+
+* The audit includes pairs of consecutive display records in a single
+  poll, including those with intermediate submissions. Deduplicate
+  overlapping polls. Reject incomplete renderer logs between endpoints.
+  The timing.py cadence has a narrower requirement for consecutive
+  renderer IDs and can omit missed presentations.
+* Missing scans use the elapsed time between actual display fences.
+  Unpresented warps are successful submissions absent between adjacent
+  display records. Skipped render slots are gaps in the predicted
+  compositor schedule. These quantities can overlap and should never
+  be added. Each phase bin gives [submissions, unpresented warps].
+* C logs the render deadline, wake, anchor, period, adjustment and
+  clock source. Source 0 is fallback, 1 is native history and 2 is WSI.
+  G gives WSI desired and actual time. Inspect the exact and conflicting
+  timestamp counts. Error is presentation minus the requested pose time.
+
+Run `python3 -B -m unittest test_timing test_audit` and
+`cc -std=c11 -Wall -Wextra -Werror test_phase.c -o /tmp/check-phase && /tmp/check-phase`
+from this directory to exercise the parsers and the scheduler.
+
+## Bound prediction after an upload stall
+
+A 5,228.649 ms Sponza draw drove the next app prediction 1,084.012 ms
+into the future. The wait worker then spent up to 817.649 ms trying to
+advance to the next scheduled frame. The GPU fence itself took at most
+85.12 ms. An earlier 880.8 ms draw showed the same effect.
+
+Build with `PACIFIC_BOUNDED=1` for the phase trial plus mode 5. Limit a
+single upward sample in each predictor to its previous estimate plus two
+scan intervals, before Monado's 0.2 filter. The raw P marks remain intact.
+Limit requested work lookahead to 2.5 periods to reserve one period for
+slot rounding and half a period for transport and sensor age. Allow the
+next prediction at each hardware interval. For persistently slow apps,
+an image can complete later than its requested display time. The worker
+still waits for the actual fence and scheduled slot. Sensor freshness and
+the four-period motion extrapolation guard are unchanged.
+
+Run `cc -std=c11 -Wall -Wextra -Werror test_budget.c -o /tmp/check-budget && /tmp/check-budget`
+from this directory. Compare prediction lead, planned sleep, app fence
+wait and time to advance after that wait under the same workload.

@@ -1,0 +1,76 @@
+diff --git a/src/xrt/compositor/pacific_timing.h b/src/xrt/compositor/pacific_timing.h
+index f97b561..0b99096 100644
+--- a/src/xrt/compositor/pacific_timing.h
++++ b/src/xrt/compositor/pacific_timing.h
+@@ -16 +16 @@ pacific_mode(void)
+-	return prop[0] >= '0' && prop[0] <= '4' && !prop[1] ? prop[0] - '0' : 4;
++	return prop[0] >= '0' && prop[0] <= '5' && !prop[1] ? prop[0] - '0' : 5;
+@@ -100 +100 @@ pacific_record(struct pacific_probe *probe, struct pacific_frame frame, struct p
+-		if (f.mode == 4 && status == 0 && f.ok && f.pose > 0 && t[6] > f.pose) {
++		if (f.mode >= 4 && status == 0 && f.ok && f.pose > 0 && t[6] > f.pose) {
+diff --git a/src/xrt/compositor/main/comp_renderer.c b/src/xrt/compositor/main/comp_renderer.c
+index 678cab7..4529d69 100644
+--- a/src/xrt/compositor/main/comp_renderer.c
++++ b/src/xrt/compositor/main/comp_renderer.c
+@@ -349 +349 @@ calc_pose_data(struct comp_renderer *r,
+-		if (r->timing.mode == 4 && !r->timing.correction && clock->locked) {
++		if (r->timing.mode >= 4 && !r->timing.correction && clock->locked) {
+diff --git a/src/xrt/auxiliary/util/u_pacing_app.c b/src/xrt/auxiliary/util/u_pacing_app.c
+index 053417b..7ee87b7 100644
+--- a/src/xrt/auxiliary/util/u_pacing_app.c
++++ b/src/xrt/auxiliary/util/u_pacing_app.c
+@@ -20,0 +21 @@
++#include "pacific_budget.h"
+@@ -323 +324,5 @@ static int64_t
+-predict_display_time(const struct pacing_app *pa, int64_t now_ns, int64_t display_period_ns, int64_t app_period_ns)
++predict_display_time(const struct pacing_app *pa,
++                     int64_t now_ns,
++                     int64_t display_period_ns,
++                     int64_t app_period_ns,
++                     int64_t app_and_compositor_time_ns)
+@@ -325,4 +329,0 @@ predict_display_time(const struct pacing_app *pa, int64_t now_ns, int64_t displa
+-
+-	// Total app and compositor time to produce a frame
+-	int64_t app_and_compositor_time_ns = total_app_and_compositor_time_ns(pa);
+-
+@@ -498 +499,8 @@ pa_predict(struct u_pacing_app *upa,
+-	int64_t app_period_ns = calc_app_period(pa, display_period_ns);
++	int mode = pacific_mode();
++	bool bounded = mode == 5;
++	// Same cadence policy as U_PACING_APP_USE_MIN_FRAME_PERIOD.
++	int64_t app_period_ns = bounded ? display_period_ns : calc_app_period(pa, display_period_ns);
++	int64_t budget_ns = total_app_and_compositor_time_ns(pa);
++	if (bounded) {
++		budget_ns = pacific_budget(budget_ns, display_period_ns);
++	}
+@@ -503 +511 @@ pa_predict(struct u_pacing_app *upa,
+-	bool overlap = pacific_mode() >= 3 && total_app_time_ns(pa) > display_period_ns;
++	bool overlap = mode >= 3 && total_app_time_ns(pa) > display_period_ns;
+@@ -505 +513 @@ pa_predict(struct u_pacing_app *upa,
+-	                                          overlap ? display_period_ns : app_period_ns);
++	                                          overlap ? display_period_ns : app_period_ns, budget_ns);
+@@ -520 +528 @@ pa_predict(struct u_pacing_app *upa,
+-		wake_up_time_ns = predict_ns - total_app_and_compositor_time_ns(pa);
++		wake_up_time_ns = predict_ns - budget_ns;
+@@ -684,0 +693,7 @@ pa_mark_gpu_done(struct u_pacing_app *upa, int64_t frame_id, int64_t when_ns)
++	if (pacific_mode() == 5) {
++		const int64_t period = display_period(pa);
++		diff_cpu_ns = pacific_stage(pa->app.cpu_time_ns, diff_cpu_ns, period);
++		diff_draw_ns = pacific_stage(pa->app.draw_time_ns, diff_draw_ns, period);
++		diff_gpu_ns = pacific_stage(pa->app.gpu_time_ns, diff_gpu_ns, period);
++	}
++
+diff --git a/src/xrt/compositor/main/comp_compositor.c b/src/xrt/compositor/main/comp_compositor.c
+index 7e8d404..3560c8e 100644
+--- a/src/xrt/compositor/main/comp_compositor.c
++++ b/src/xrt/compositor/main/comp_compositor.c
+@@ -235 +235 @@ compositor_predict_frame(struct xrt_compositor *xc,
+-	if (pacific_mode() == 4) {
++	if (pacific_mode() >= 4) {
+diff --git a/src/xrt/compositor/main/comp_target_swapchain.c b/src/xrt/compositor/main/comp_target_swapchain.c
+index cb66082..7b431f0 100644
+--- a/src/xrt/compositor/main/comp_target_swapchain.c
++++ b/src/xrt/compositor/main/comp_target_swapchain.c
+@@ -439 +439 @@ do_update_timings_google_display_timing(struct comp_target_swapchain *cts)
+-		if (pacific_mode() == 4 && timings[i].desiredPresentTime > 0 &&
++		if (pacific_mode() >= 4 && timings[i].desiredPresentTime > 0 &&
