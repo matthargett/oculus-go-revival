@@ -108,3 +108,42 @@ only when formats, color space, orientation, protection and opacity
 match and overlays are absent. Preserve acquisition and release fences,
 discard semantics and the two separate eyes. Keep the existing path
 for all other cases.
+
+## Is the app waiting to request its next frame?
+
+```sh
+python3 -m unittest test_dawn_overlap
+python3 dawn_overlap.py chrome.jsonl kernel.kgsl --trim-ms 700
+```
+
+Match intervals between consecutive `ExecuteRAFCallbacks` starts on one
+renderer. Require exactly one request, end, wait, frame-data send and
+OpenXR queue event. The common unsplit workload contains three Dawn
+wire calls queuing two, zero and one batches in order. Reject ambiguous
+or clipped cycles. Join retirement against the next cycle only across
+adjacent accepted intervals. A negative delta means the first event
+preceded the second. Quantiles use the same lower ranks as flow.py.
+
+In this capture all 79 complete cycles met these criteria. All 79
+requests preceded return from `xrEndFrame` by a median 16.966 ms.
+The XR thread queued its batch inside that call every time. The next
+`xrWaitFrame` always started afterwards, a median 0.850 ms later.
+75 of 79 requests showed a matched `DelayedGetFrameData` interval,
+median 16.634 ms. In the pinned Chromium `openxr_render_loop.cc`,
+`ShouldDelayGetFrameData` can defer the next pose while one is
+outstanding. `ClearPendingFrame` serves a deferred request after ending
+the frame. The trace does not encode the exact reason for each deferral.
+
+| Next event relative to previous XR batch retirement | Earlier | Median ms |
+| --- | ---: | ---: |
+| Callback entry | 53/78 | −7.028 |
+| Callback return | 37/78 | +0.244 |
+| First Dawn wire call | 34/78 | +2.057 |
+| Second batch queued from that call | 9/78 | +12.034 |
+
+The callback overlaps prior XR work more often than the main draw does.
+An extra frame slot cannot make these already-issued requests arrive
+earlier at the app. Test overlapping command translation with prior work
+and reducing image transfers while preserving each acquire/release fence.
+Retirement here is a driver event, not display time or completion of
+all contexts. Do not add these signed offsets to the GPU budget.
