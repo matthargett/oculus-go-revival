@@ -23,9 +23,15 @@ function edit(text,changes){
   }
   return text;
 }
-export function correction(page,root,bytes){
-  if(!pages.has(page)||!/^http:\/\/127\.0\.0\.1:37919\/[a-f0-9-]{36}\/$/.test(root))throw Error('Unknown correction');
-  const fix=fixes[page],changes=page===video?substitutions(root):[];
+export function correction(page,root,bytes,catalog=fixes){
+  if(!Object.hasOwn(catalog,page)||!/^http:\/\/127\.0\.0\.1:37919\/[a-f0-9-]{36}\/$/.test(root))throw Error('Unknown correction');
+  const fix=catalog[page];
+  // Undo the sample server's two local imports before hashing, then
+  // restore them after editing so the browser never requests the CDN.
+  const changes=page===video?substitutions(root):page==='webgpu/input-selection-benchmark.html'?[
+    ['https://cdn.jsdelivr.net/npm/@webxr-input-profiles/motion-controllers@1.0/dist/motion-controllers.module.js',root+'deps/motion.js'],
+    ['https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0/dist/profiles',root+'deps/profiles'],
+  ]:[];
   const text=bytes.toString('utf8');
   if(!Buffer.from(text).equals(bytes))throw Error('Page was not UTF-8');
   const original=edit(text,changes.map(([a,b])=>[b,a]));
@@ -35,12 +41,12 @@ export function correction(page,root,bytes){
   const body=Buffer.from(edit(patched,changes));
   return {body,proof:{original:fix.before,corrected:fix.after,received:digest(bytes),served:digest(body)}};
 }
-export async function intercept(call,params,page,root){
+export async function intercept(call,params,page,root,catalog=fixes){
   const {requestId,request,responseStatusCode,responseHeaders,resourceType}=params;
-  if(!pages.has(page)||request.method!=='GET'||resourceType!==(page===menu?'Script':'Document')||
+  if(!Object.hasOwn(catalog,page)||request.method!=='GET'||resourceType!==(page.endsWith('.js')?'Script':'Document')||
      request.url!==root+page||responseStatusCode!==200)throw Error('Unexpected document response');
   const {body,base64Encoded}=await call('Fetch.getResponseBody',{requestId});
-  const result=correction(page,root,Buffer.from(body,base64Encoded?'base64':'utf8'));
+  const result=correction(page,root,Buffer.from(body,base64Encoded?'base64':'utf8'),catalog);
   const headers=responseHeaders.filter(h=>!(/^(content-length|transfer-encoding|content-encoding)$/i.test(h.name)));
   headers.push({name:'Content-Length',value:String(result.body.length)});
   await call('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:headers,body:result.body.toString('base64')});

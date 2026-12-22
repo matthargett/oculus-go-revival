@@ -8,7 +8,8 @@ The ordinary browser process and the same OpenXR runtime used by native
 clients handle every request. No mock XR provider is bundled in the APK.
 
 For automated entry, temporary VR permissions and results across boots,
-see the [CDP runner](AUTOMATION.md).
+see the [CDP runner](AUTOMATION.md). For native feature probes and
+per-eye readbacks see the [stereo controls](MULTIVIEW.md).
 
 ## Prepare a disposable guest
 
