@@ -1,0 +1,27 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Run only inside the fresh 4.4 guest shell runner while Prism is active.
+set -eu
+export PATH=/system/bin
+t=/system/bin/toybox
+test "$($t id -u)" = 2000
+test "$($t uname -r)" = 4.4.302-pacific
+test "$(getprop ro.build.version.sdk)" = 34
+window() {
+    $t timeout -s KILL 3 dumpsys window displays | $t grep 'mCurrentFocus=' | $t head -1
+}
+focus=$(window)
+case "$focus" in
+    *" org.gorevival.xr14.gles/org.gorevival.xr14.PrismSurface}"*) backend=gles;;
+    *" org.gorevival.xr14.vulkan/org.gorevival.xr14.PrismSurface}"*) backend=vulkan;;
+    *" org.gorevival.xr14.dawn/org.gorevival.xr14.PrismSurface}"*) backend=dawn;;
+    *) echo 'Prism is not focused'; exit 2;;
+esac
+echo "$focus"
+umask 077
+file=/data/local/tmp/capture-$backend.raw
+test ! -e "$file"
+$t timeout -s KILL 5 screencap "$file"
+after=$(window)
+echo "$after"
+test "$focus" = "$after"

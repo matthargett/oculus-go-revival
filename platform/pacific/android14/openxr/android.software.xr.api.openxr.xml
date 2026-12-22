@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lab fixture. 1.0 uses (major << 16) | minor, in decimal for SystemConfig. -->
+<permissions>
+    <feature name="android.software.xr.api.openxr" version="65536" />
+</permissions>

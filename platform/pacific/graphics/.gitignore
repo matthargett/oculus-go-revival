@@ -1,0 +1,4 @@
+capabilities.apk*
+inventory.keystore
+.inventory.*/
+/__pycache__/

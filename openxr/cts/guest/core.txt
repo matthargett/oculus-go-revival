@@ -1,0 +1,1 @@
+xrEnumerateApiLayerProperties,xrEnumerateInstanceExtensionProperties,xrGetSystem,xrGetInstanceProperties,xrCreateInstance,xrGetInstanceProcAddr,xrStringToPath,xrPathToString

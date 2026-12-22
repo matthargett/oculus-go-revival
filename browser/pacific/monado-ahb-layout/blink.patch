@@ -1,0 +1,22 @@
+diff --git a/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc b/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc
+--- a/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc
++++ b/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc
+@@ -178,5 +178,12 @@
+
++  // XRGPUTextureArraySwapChain copied descriptor_ for the page-owned array.
++  // Only the private packing pass writes this destination. Request the render
++  // path for format conversion and retain CopyDst on the internal usage chain.
++  wgpu::TextureDescriptor transport = descriptor_;
++  if (transport.usage & wgpu::TextureUsage::StorageBinding) {
++    transport.usage = wgpu::TextureUsage::RenderAttachment;
++  }
+   scoped_refptr<WebGPUMailboxTexture> mailbox_texture =
+       WebGPUMailboxTexture::FromExistingSharedImage(
+-          device()->GetDawnControlClient(), device()->GetHandle(), descriptor_,
++          device()->GetDawnControlClient(), device()->GetHandle(), transport,
+           content_image_data.shared_image, content_image_data.sync_token);
+@@ -184,3 +191,3 @@
+   return MakeGarbageCollected<GPUTexture>(
+-      device(), descriptor_.format, descriptor_.usage,
++      device(), transport.format, transport.usage,
+       std::move(mailbox_texture), "WebXR Mailbox Swap Chain");

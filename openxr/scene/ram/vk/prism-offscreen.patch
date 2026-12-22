@@ -1,0 +1,145 @@
+--- a/openxr/scene/vulkan.cpp
++++ b/openxr/scene/vulkan.cpp
+@@ -1,4 +1,4 @@
+-#include "prism.h"
++// Direct HAL and output images supplied by prism.cpp
+ #include "build/shaders.h"
+
+ #define VK(expr) do { VkResult code_ = (expr); if (code_!=VK_SUCCESS) { \
+@@ -21,7 +21,7 @@
+     VkPipeline pipe;
+ };
+ struct {
+-    XrGraphicsBindingVulkanKHR binding;
++    Binding binding;
+     VkQueue queue;
+     VkCommandPool pool;
+     VkCommandBuffer cmds[count];
+@@ -190,45 +190,22 @@
+ }
+ } // namespace
+
+-const void *binding() { return &vk.binding; }
+-
+-bool init(XrInstance xr,XrSystemId system) {
+-#define GET(name) PFN_xr##name name; XR(xrGetInstanceProcAddr(xr,"xr" #name, \
+-    reinterpret_cast<PFN_xrVoidFunction*>(&name)))
+-    GET(GetVulkanGraphicsRequirements2KHR);
+-    GET(GetVulkanGraphicsDevice2KHR);
+-    GET(CreateVulkanInstanceKHR);
+-    GET(CreateVulkanDeviceKHR);
+-#undef GET
+-    XrGraphicsRequirementsVulkanKHR req{XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN_KHR};
+-    XR(GetVulkanGraphicsRequirements2KHR(xr,system,&req));
+-    if (req.maxApiVersionSupported<XR_MAKE_VERSION(1,1,0)) {
+-        ERR("Pixel Vulkan 1.1 binding required"); return false;
+-    }
++bool init(Driver *drv) {
+     auto &b=vk.binding;
+-    b.type=XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR;
+     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+     app.pApplicationName="Prism";
+     app.apiVersion=VK_API_VERSION_1_1;
+     VkInstanceCreateInfo ic{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+     ic.pApplicationInfo=&app;
+-    XrVulkanInstanceCreateInfoKHR xi{XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR};
+-    xi.systemId=system;
+-    xi.pfnGetInstanceProcAddr=vkGetInstanceProcAddr;
+-    xi.vulkanCreateInfo=&ic;
+-    VkResult result;
+-    XR(CreateVulkanInstanceKHR(xr,&xi,&b.instance,&result));
+-    VK(result);
+-    XrVulkanGraphicsDeviceGetInfoKHR gpu{XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR};
+-    gpu.systemId=system;
+-    gpu.vulkanInstance=b.instance;
+-    XR(GetVulkanGraphicsDevice2KHR(xr,&gpu,&b.physicalDevice));
+-    auto features=(PFN_vkGetPhysicalDeviceFeatures2)vkGetInstanceProcAddr(b.instance,"vkGetPhysicalDeviceFeatures2");
+-    if (!features) return false;
++    VK(drv->create(&ic,nullptr,&b.instance));
++    if (!instanceFunctions(drv->get,b.instance)) return false;
++    uint32_t devices=1;
++    VK(vkEnumeratePhysicalDevices(b.instance,&devices,&b.physicalDevice));
++    if (devices!=1) return false;
+     VkPhysicalDeviceMultiviewFeatures views{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES};
+     VkPhysicalDeviceFeatures2 supported{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+     supported.pNext=&views;
+-    features(b.physicalDevice,&supported);
++    vkGetPhysicalDeviceFeatures2(b.physicalDevice,&supported);
+     if (!views.multiview) { ERR("No multiview"); return false; }
+     views.multiviewGeometryShader=views.multiviewTessellationShader=VK_FALSE;
+     uint32_t n=16;
+@@ -246,13 +223,8 @@
+     dc.pNext=&views;
+     dc.queueCreateInfoCount=1;
+     dc.pQueueCreateInfos=&queue;
+-    XrVulkanDeviceCreateInfoKHR xd{XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR};
+-    xd.systemId=system;
+-    xd.pfnGetInstanceProcAddr=vkGetInstanceProcAddr;
+-    xd.vulkanPhysicalDevice=b.physicalDevice;
+-    xd.vulkanCreateInfo=&dc;
+-    XR(CreateVulkanDeviceKHR(xr,&xd,&b.device,&result));
+-    VK(result);
++    VK(vkCreateDevice(b.physicalDevice,&dc,nullptr,&b.device));
++    if (!deviceFunctions(b.device)) return false;
+     vkGetDeviceQueue(b.device,b.queueFamilyIndex,0,&vk.queue);
+ #define LOAD(n) vk.n=(PFN_vk##n)vkGetDeviceProcAddr(b.device,"vk" #n); \
+     if (!vk.n) { ERR("No vk" #n); return false; }
+@@ -262,7 +234,7 @@
+     return true;
+ }
+
+-bool images(XrSwapchain eyes[2]) {
++bool images() {
+     const auto d=vk.binding.device;
+     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+     pool.queueFamilyIndex=vk.binding.queueFamilyIndex;
+@@ -298,14 +270,9 @@
+     VK(vk.CreateDescriptorPool(d,&dp,nullptr,&vk.descriptors));
+     if (!pipeline(vk.scene,true) || !pipeline(vk.bounce,true) || !pipeline(vk.resolve,false) ||
+         !stereoImage(0) || !stereoImage(1)) return false;
+-    for (int i=0;i<2;++i) {
+-        XrSwapchainImageVulkanKHR set[count]{};
+-        for (auto &im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR;
+-        uint32_t n;
+-        XR(xrEnumerateSwapchainImages(eyes[i],count,&n,reinterpret_cast<XrSwapchainImageBaseHeader*>(set)));
+-        if (n<2 || n>count) return false;
+-        for (uint32_t j=0;j<n;++j) if (!target(vk.eyes[i][j],set[j].image,false)) return false;
+-    }
++    if (!createOutput(vk.binding,format)) return false;
++    for (int i=0;i<2;++i)
++        if (!target(vk.eyes[i][0],output[i],false)) return false;
+     return true;
+ }
+
+@@ -314,12 +281,13 @@
+     VkCommandBuffer cmd=vk.cmds[slot];
+     auto fence=&vk.done[slot];
+     auto d=vk.binding.device;
+-    VK(vkWaitForFences(d,1,fence,VK_TRUE,UINT64_MAX));
++    VK(vkWaitForFences(d,1,fence,VK_TRUE,timeout));
+     VK(vkResetFences(d,1,fence));
+     VK(vkResetCommandBuffer(cmd,0));
+     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+     bi.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+     VK(vkBeginCommandBuffer(cmd,&bi));
++    prepareOutput(cmd);
+
+     auto pass=[&](Pipeline p,Target target,uint32_t size,int eye) {
+         VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+@@ -358,6 +326,7 @@
+             0,0,nullptr,0,nullptr,1,&barrier);
+     }
+     for (int i=0;i<2;++i) pass(vk.resolve,vk.eyes[i][indices[i]],width,i);
++    copyOutput(cmd);
+     VK(vkEndCommandBuffer(cmd));
+     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+     submit.commandBufferCount=1;
+@@ -369,7 +338,7 @@
+ void shutdownImages() {
+     auto d=vk.binding.device;
+     if (!d) return;
+-    if (vk.DeviceWaitIdle) vk.DeviceWaitIdle(d);
++    // All submits have already completed on their fences.
+     if (vk.pool) vkDestroyCommandPool(d,vk.pool,nullptr);
+     for (auto fence:vk.done) if (fence) vkDestroyFence(d,fence,nullptr);
+     if (vk.descriptors) vk.DestroyDescriptorPool(d,vk.descriptors,nullptr);

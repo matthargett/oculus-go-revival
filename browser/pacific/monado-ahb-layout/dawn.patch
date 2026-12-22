@@ -1,0 +1,157 @@
+diff --git a/src/dawn/dawn.json b/src/dawn/dawn.json
+--- a/src/dawn/dawn.json
++++ b/src/dawn/dawn.json
+@@ -2287,7 +2287,8 @@
+         "_comment": "TODO(crbug.com/dawn/1745): improve type safety",
+         "members": [
+             {"name": "old layout", "type": "int32_t"},
+-            {"name": "new layout", "type": "int32_t"}
++            {"name": "new layout", "type": "int32_t"},
++            {"name": "use foreign general layout", "type": "bool", "default": "false"}
+         ]
+     },
+     "shared texture memory vk image layout end state": {
+diff --git a/src/dawn/native/vulkan/SharedTextureMemoryVk.cpp b/src/dawn/native/vulkan/SharedTextureMemoryVk.cpp
+--- a/src/dawn/native/vulkan/SharedTextureMemoryVk.cpp
++++ b/src/dawn/native/vulkan/SharedTextureMemoryVk.cpp
+@@ -1074,6 +1074,15 @@
+     auto vkLayoutBeginState = descriptor.Get<SharedTextureMemoryVkImageLayoutBeginState>();
+     DAWN_ASSERT(vkLayoutBeginState != nullptr);
+
++    // The foreign owner expects initialized pixels and unchanged GENERAL ownership
++    // barriers. This is a native AHB contract, independent of the web API.
++    DAWN_INVALID_IF(vkLayoutBeginState->useForeignGeneralLayout &&
++                        (!descriptor->initialized ||
++                         GetQueueFamilyIndex() != VK_QUEUE_FAMILY_FOREIGN_EXT ||
++                         vkLayoutBeginState->oldLayout != VK_IMAGE_LAYOUT_GENERAL ||
++                         vkLayoutBeginState->newLayout != VK_IMAGE_LAYOUT_GENERAL),
++                    "Foreign GENERAL access requires initialized FOREIGN memory in GENERAL.");
++
+     for (auto [i, fence] : Enumerate(descriptor->fences)) {
+         // All fences are backed by binary semaphores.
+         DAWN_INVALID_IF(descriptor->signaledValues[i] != 1, "%s signaled value (%u) was not 1.",
+@@ -1081,7 +1090,8 @@
+     }
+     static_cast<SharedTexture*>(texture)->SetPendingAcquire(
+         static_cast<VkImageLayout>(vkLayoutBeginState->oldLayout),
+-        static_cast<VkImageLayout>(vkLayoutBeginState->newLayout));
++        static_cast<VkImageLayout>(vkLayoutBeginState->newLayout),
++        vkLayoutBeginState->useForeignGeneralLayout);
+
+     // TODO(crbug.com/449708316): Better identify textures used as a swapchain.
+     ToBackend(texture)->SetIsExternalSwapchainTexture(true);
+diff --git a/src/dawn/native/vulkan/TextureVk.h b/src/dawn/native/vulkan/TextureVk.h
+--- a/src/dawn/native/vulkan/TextureVk.h
++++ b/src/dawn/native/vulkan/TextureVk.h
+@@ -258,6 +258,8 @@
+     // The layout requested for the export, or UNDEFINED if the receiver can handle whichever layout
+     // was current.
+     VkImageLayout mDesiredExportLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++    // Opt-in for shared textures used by a foreign owner between submissions.
++    bool mUseForeignGeneralLayout = false;
+     // If the texture was ever used, represents a semaphore signaled once operations on the texture
+     // are done so that the receiver of the export can synchronize properly.
+     ExternalSemaphoreHandle mExternalSemaphoreHandle = kNullExternalSemaphoreHandle;
+@@ -304,7 +306,8 @@
+         const UnpackedPtr<TextureDescriptor>& textureDescriptor);
+
+     void SetPendingAcquire(VkImageLayout pendingAcquireOldLayout,
+-                           VkImageLayout pendingAcquireNewLayout);
++                           VkImageLayout pendingAcquireNewLayout,
++                           bool useForeignGeneralLayout = false);
+
+   private:
+     using ImportedTextureBase::ImportedTextureBase;
+diff --git a/src/dawn/native/vulkan/TextureVk.cpp b/src/dawn/native/vulkan/TextureVk.cpp
+--- a/src/dawn/native/vulkan/TextureVk.cpp
++++ b/src/dawn/native/vulkan/TextureVk.cpp
+@@ -1702,11 +1702,26 @@
+     // importing queue.
+     barrier.dstAccessMask = 0;
+
+-    if (mDesiredExportLayout != VK_IMAGE_LAYOUT_UNDEFINED) {
++    Device* device = ToBackend(GetDevice());
++    if (mUseForeignGeneralLayout) {
++        // Finish the local transition before releasing GENERAL -> GENERAL. The
++        // descriptor contract is per access, including eager release and reuse.
++        // This stays in the same command buffer and uses the existing semaphore.
++        if (barrier.oldLayout != VK_IMAGE_LAYOUT_GENERAL) {
++            barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
++            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++            device->fn.CmdPipelineBarrier(recordingContext->commandBuffer, srcStages,
++                                          VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0,
++                                          nullptr, 1, &barrier);
++            barrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
++            barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
++            srcStages = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
++        }
++    } else if (mDesiredExportLayout != VK_IMAGE_LAYOUT_UNDEFINED) {
+         barrier.newLayout = mDesiredExportLayout;
+     }
+
+-    Device* device = ToBackend(GetDevice());
+     barrier.srcQueueFamilyIndex = device->GetGraphicsQueueFamily();
+     barrier.dstQueueFamilyIndex = mExportQueueFamilyIndex;
+
+@@ -1757,6 +1772,26 @@
+         // Save the desired layout. We may need to transition through an intermediate
+         // |mPendingAcquireLayout| first.
+         VkImageLayout desiredLayout = barrier.newLayout;
++
++        if (mUseForeignGeneralLayout) {
++            // Acquire the unchanged layout first. A separate pipeline barrier
++            // orders the caller's local layout transition after the acquire.
++            // This also handles a second submission during the same access.
++            barrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
++            barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
++            if (desiredLayout != VK_IMAGE_LAYOUT_GENERAL) {
++                Device* device = ToBackend(GetDevice());
++                device->fn.CmdPipelineBarrier(recordingContext->commandBuffer,
++                                              VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
++                                              VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr,
++                                              0, nullptr, 1, &barrier);
++                barrier.newLayout = desiredLayout;
++                barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++                barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++            }
++            mExternalState = ExternalState::Acquired;
++            return;
++        }
+
+         if (mExternalState == ExternalState::PendingAcquire) {
+             bool isInitialized = IsSubresourceContentInitialized(GetAllSubresources());
+@@ -1862,8 +1897,10 @@
+     mExternalState = ExternalState::Released;
+
+     // Write out the layouts and signal semaphore
+-    *releasedOldLayout = currentLayout;
+-    *releasedNewLayout = targetLayout;
++    // GetCurrentLayout still describes the final local usage. Foreign GENERAL
++    // was already recorded in the eager release, so no extra submit is needed.
++    *releasedOldLayout = mUseForeignGeneralLayout ? VK_IMAGE_LAYOUT_GENERAL : currentLayout;
++    *releasedNewLayout = mUseForeignGeneralLayout ? VK_IMAGE_LAYOUT_GENERAL : targetLayout;
+     *handle = mExternalSemaphoreHandle;
+     mExternalSemaphoreHandle = kNullExternalSemaphoreHandle;
+     return {};
+@@ -2125,12 +2162,19 @@
+ }
+
+ void SharedTexture::SetPendingAcquire(VkImageLayout pendingAcquireOldLayout,
+-                                      VkImageLayout pendingAcquireNewLayout) {
++                                      VkImageLayout pendingAcquireNewLayout,
++                                      bool useForeignGeneralLayout) {
+     DAWN_ASSERT(GetSharedResourceMemoryContents() != nullptr);
+     mExternalState = ExternalState::PendingAcquire;
+
+     mPendingAcquireOldLayout = pendingAcquireOldLayout;
+     mPendingAcquireNewLayout = pendingAcquireNewLayout;
++    if (mUseForeignGeneralLayout || useForeignGeneralLayout) {
++        // A pending EndAccess can set an export target. Never inherit it across
++        // an opt-in boundary if the embedder reuses the texture wrapper.
++        mDesiredExportLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++    }
++    mUseForeignGeneralLayout = useForeignGeneralLayout;
+ }
+
+ MaybeError SharedTexture::AddWaitRequirements(CommandRecordingContext* context) {

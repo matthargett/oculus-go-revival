@@ -1,0 +1,50 @@
+--- a/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
++++ b/src/libANGLE/renderer/vulkan/vk_caps_utils.cpp
+@@ -1311,10 +1311,21 @@
+     // GL_ANGLE_relaxed_vertex_attribute_type
+     mNativeExtensions.relaxedVertexAttributeTypeANGLE = true;
+
+-    // GL_OVR_multiview*.  Bresenham line emulation does not work with multiview.  There's no
+-    // limitation in Vulkan to restrict an application to multiview 1.
++    // ANGLE removed shader-based Bresenham emulation in 3b988fef3002.
++    // Compare multiview with the same default line rasterizer as the single-view
++    // path. Keep all real Vulkan feature and extension requests unchanged.
++    bool useDefaultLinesForMultiview = false;
++#if defined(ANGLE_PACIFIC_MULTIVIEW_TEST)
++    useDefaultLinesForMultiview =
++        IsAndroid() && mPhysicalDeviceProperties.vendorID == 0x5143 &&
++        mPhysicalDeviceProperties.deviceID == 0x05030004 &&
++        mPhysicalDeviceProperties.driverVersion == 0x80180000 &&
++        mFeatures.supportsImageFormatList.enabled &&
++        mMultiviewProperties.maxMultiviewViewCount >= 2;
++#endif
+     mNativeExtensions.multiviewOVR =
+-        mFeatures.supportsMultiview.enabled && mFeatures.bresenhamLineRasterization.enabled;
++        mFeatures.supportsMultiview.enabled &&
++        (mFeatures.bresenhamLineRasterization.enabled || useDefaultLinesForMultiview);
+     mNativeExtensions.multiview2OVR = mNativeExtensions.multiviewOVR;
+     // Max views affects the number of Vulkan queries per GL query in render pass, and
+     // SecondaryCommandBuffer's ResetQueryPoolParams would like this to have an upper limit (of
+--- a/src/libANGLE/renderer/vulkan/BUILD.gn
++++ b/src/libANGLE/renderer/vulkan/BUILD.gn
+@@ -17,6 +17,9 @@
+ assert(angle_enable_vulkan)
+
+ declare_args() {
++  # Test native multiview with the default line rasterizer on the Pacific lab driver.
++  angle_pacific_multiview_test = false
++
+   # Enable custom (cpu-side) secondary command buffers
+   angle_enable_custom_vulkan_cmd_buffers = true
+
+@@ -71,6 +74,10 @@
+
+ config("angle_vulkan_backend_config") {
+   defines = [ "ANGLE_ENABLE_VULKAN" ]
++  if (angle_pacific_multiview_test) {
++    assert(is_android && target_cpu == "arm64")
++    defines += [ "ANGLE_PACIFIC_MULTIVIEW_TEST" ]
++  }
+   if (angle_enable_swiftshader) {
+     defines += [ "ANGLE_ENABLE_SWIFTSHADER" ]
+   }

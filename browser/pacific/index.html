@@ -1,0 +1,234 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Pacific · XR capabilities</title>
+<style>body{background:#071223;color:#cfe8f4;font:1em monospace}button{font:inherit;padding:1em}pre{white-space:pre-wrap}</style>
+<h1>Pacific · XR capabilities</h1>
+<button disabled>Test immersive WebGPU</button><pre></pre>
+<script>
+'use strict';
+const output = document.querySelector('pre'), button = document.querySelector('button');
+let reports = Promise.resolve();
+function note(...args) {
+  const line = args.join(':').replace(/[^A-Za-z0-9.,_:-]/g,'_').slice(0,640);
+  output.textContent += line + '\n';
+  console.log('XRWEB ' + line);
+  if (location.protocol === 'http:' && location.hostname === '127.0.0.1')
+    reports = reports.then(() => fetch('record/' + line, {cache:'no-store'})).catch(() => {});
+}
+async function attempt(name, fn) {
+  let timer;
+  try {
+    return await Promise.race([fn(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout')), 8000);
+    })]);
+  } catch (e) {
+    note(name, e.name, e.message);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+let xrDevice, immersive = false;
+async function canvasReadback(name,d) {
+  const c=document.createElement('canvas'); c.width=128; c.height=64;
+  document.body.insertBefore(c,output);
+  const ctx=c.getContext('webgpu'), format=navigator.gpu.getPreferredCanvasFormat();
+  if(!ctx){note(name,'canvas','unavailable');return;}
+  d.pushErrorScope('validation');
+  ctx.configure({device:d,format,alphaMode:'opaque',
+    usage:GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC});
+  const module=d.createShaderModule({code:`
+    @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
+      var p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
+      return vec4f(p[i],0,1);
+    }
+    @fragment fn fs()->@location(0) vec4f{return vec4f(0,1,0,1);}
+  `});
+  const pipeline=await d.createRenderPipelineAsync({layout:'auto',
+    vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format}]}});
+  const dst=d.createBuffer({size:c.width*c.height*4,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  const c2=document.createElement('canvas');c2.width=c.width;c2.height=c.height;
+  const gpuReadbacks=[],canvasReadbacks=[];
+  function matches(bytes,side,green) {
+    const idx=4*(32*128+(side?96:32));
+    return bytes[idx+(green?1:0)]===255 && bytes[idx+(green?0:1)]===0 &&
+           bytes[idx+2]===0 && bytes[idx+3]===255;
+  }
+  for(let frame=0;frame<2;frame++) {
+    const target=ctx.getCurrentTexture();
+    const enc=d.createCommandEncoder();
+    const pass=enc.beginRenderPass({colorAttachments:[{view:target.createView(),
+      loadOp:'clear',storeOp:'store',clearValue:{r:1,g:0,b:0,a:1}}]});
+    pass.setPipeline(pipeline);
+    pass.setScissorRect(64*frame,0,64,64); pass.draw(3); pass.end();
+    enc.copyTextureToBuffer({texture:target},{buffer:dst,bytesPerRow:512},[128,64]);
+    d.queue.submit([enc.finish()]);
+    // Capture before the browser can retire this canvas texture.
+    try {
+      const copy=c2.getContext('2d',{willReadFrequently:true});
+      copy.drawImage(c,0,0);
+      const rgba=copy.getImageData(0,0,128,64).data;
+      canvasReadbacks.push(matches(rgba,0,frame===0) && matches(rgba,1,frame===1));
+    } catch(e) {canvasReadbacks.push(e.name);}
+    await dst.mapAsync(GPUMapMode.READ);
+    const bytes=new Uint8Array(dst.getMappedRange()).slice();
+    if(format==='bgra8unorm'){
+      for(const x of [32,96]) {
+        const i=4*(32*128+x);[bytes[i],bytes[i+2]]=[bytes[i+2],bytes[i]];
+      }
+    }
+    gpuReadbacks.push(matches(bytes,0,frame===0) && matches(bytes,1,frame===1));
+    dst.unmap();
+    await new Promise(requestAnimationFrame);
+  }
+  dst.destroy();
+  const err=await d.popErrorScope();
+  note(name,'canvas',format,'texture',gpuReadbacks.join(','),'2d',canvasReadbacks.join(','),
+       'validation',err?.message || 'clean');
+  ctx.unconfigure();
+}
+
+async function packedEyes(d) {
+  const width=1280,height=1440,format='rgba8unorm';
+  const c=document.createElement('canvas'); c.width=width*2;c.height=height;
+  c.style.width='100%';document.body.insertBefore(c,output);
+  const ctx=c.getContext('webgpu');
+  d.pushErrorScope('validation');
+  ctx.configure({device:d,format,alphaMode:'opaque',
+    usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC|GPUTextureUsage.COPY_DST});
+  const eyes=d.createTexture({size:[width,height,2],format,
+    usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
+  const dst=d.createBuffer({size:512,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  const c2=document.createElement('canvas'); c2.width=2;c2.height=1;
+  const copy=c2.getContext('2d',{willReadFrequently:true});
+  const gpu=[],canvas=[];
+  for(let f=0;f<2;f++){
+    const target=ctx.getCurrentTexture(),enc=d.createCommandEncoder();
+    for(let eye=0;eye<2;eye++){
+      const green=eye===f?1:0;
+      const view=eyes.createView({dimension:'2d',baseArrayLayer:eye,arrayLayerCount:1});
+      enc.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',
+        clearValue:{r:1-green,g:green,b:0,a:1}}]}).end();
+      enc.copyTextureToTexture({texture:eyes,origin:[0,0,eye]},
+        {texture:target,origin:[width*eye,0,0]},[width,height,1]);
+      enc.copyTextureToBuffer({texture:target,origin:[width*eye+width/2,height/2,0]},
+        {buffer:dst,offset:256*eye},[1,1,1]);
+    }
+    d.queue.submit([enc.finish()]);
+    function matches(a,stride){
+      return [0,1].every(eye=>{
+        const i=eye*stride,g=eye===f?255:0;
+        return a[i]===255-g && a[i+1]===g && a[i+2]===0 && a[i+3]===255;
+      });
+    }
+    for(let eye=0;eye<2;eye++)
+      copy.drawImage(c,width*eye+width/2,height/2,1,1,eye,0,1,1);
+    canvas.push(matches(copy.getImageData(0,0,2,1).data,4));
+    await dst.mapAsync(GPUMapMode.READ);
+    gpu.push(matches(new Uint8Array(dst.getMappedRange()),256));
+    dst.unmap();
+    await new Promise(requestAnimationFrame);
+  }
+  dst.destroy();eyes.destroy();ctx.unconfigure();
+  const err=await d.popErrorScope();
+  note('xr','packed','1280x1440x2','texture',gpu.join(','),'2d',canvas.join(','),
+       'validation',err?.message || 'clean');
+}
+
+async function adapter(name, options) {
+  const a = await navigator.gpu.requestAdapter(options);
+  if (!a) { note(name,'null'); return; }
+  const info = a.info || {};
+  note(name,'adapter', info.vendor, info.architecture, info.description,
+       'fallback', String(info.isFallbackAdapter), 'backend', info.backend || 'undisclosed',
+       'requestedForXR', !!options.xrCompatible,
+       'max2D',a.limits.maxTextureDimension2D);
+  const d = await a.requestDevice();
+  note(name,'device');
+  const buf = (usage) => d.createBuffer({size:4,usage});
+  const storage = buf(GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+  const out = buf(GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
+  d.pushErrorScope('validation');
+  const module = d.createShaderModule({code:
+    '@group(0) @binding(0) var<storage,read_write> o:u32; @compute @workgroup_size(1) fn main(){o=0x46525852u;}'});
+  const pipeline = await d.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'main'}});
+  const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0,d.createBindGroup({layout:pipeline.getBindGroupLayout(0),
+    entries:[{binding:0,resource:{buffer:storage}}]}));
+  pass.dispatchWorkgroups(1); pass.end();
+  enc.copyBufferToBuffer(storage,0,out,0,4);
+  d.queue.submit([enc.finish()]);
+  await out.mapAsync(GPUMapMode.READ);
+  const checked = new Uint32Array(out.getMappedRange())[0] === 0x46525852;
+  out.unmap(); out.destroy(); storage.destroy();
+  const err = await d.popErrorScope();
+  note(name,'wgsl-readback',checked && !err,err?.message || '');
+  if (checked && !err) await attempt(name+'-canvas',()=>canvasReadback(name,d));
+  if (checked && !err && options.xrCompatible) xrDevice=d;
+  else d.destroy();
+}
+async function main() {
+  note('version',navigator.userAgent.match(/(?:Chrome|Chromium)\/([0-9.]+)/)?.[1] || 'other');
+  note('secure',isSecureContext,'gpu',!!navigator.gpu,'xr',!!navigator.xr,
+       'binding',typeof XRGPUBinding);
+  await attempt('webgl2',async () => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    note('webgl2',!!gl);
+    if(gl){
+      const ext=gl.getExtension('WEBGL_debug_renderer_info');
+      if(ext)note('renderer',gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  });
+  if(navigator.xr)await attempt('immersive-vr',async () => {
+    immersive = await navigator.xr.isSessionSupported('immersive-vr');
+    note('immersive-vr',immersive);
+  });
+  if(navigator.gpu) {
+    await attempt('default', () => adapter('default',{}));
+    await attempt('compatibility', () => adapter('compatibility',{featureLevel:'compatibility'}));
+    if (typeof XRGPUBinding==='function')
+      await attempt('xr', () => adapter('xr',{xrCompatible:true}));
+  }
+  if(xrDevice)await attempt('packed',()=>packedEyes(xrDevice));
+  // xrCompatible is a request parameter, not an adapter property in M162.
+  // Only construction against the real session establishes interoperability.
+  button.disabled = !(immersive && xrDevice);
+  note('session',button.disabled?'prerequisites-missing':'requires-user-gesture');
+  note('complete');
+}
+button.onclick=async () => {
+  let session;
+  try {
+    session=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['webgpu']});
+    const space=await session.requestReferenceSpace('local');
+    const binding=new XRGPUBinding(session,xrDevice);
+    const layer=binding.createProjectionLayer({colorFormat:binding.getPreferredColorFormat()});
+    session.updateRenderState({layers:[layer]});
+    note('session','created');
+    let count=0;
+    const draw=(t,frame)=>{
+      try{
+        const pose=frame.getViewerPose(space);
+        if(pose && pose.views.length===2) {
+          const enc=xrDevice.createCommandEncoder();
+          for(const view of pose.views){
+            const sub=binding.getViewSubImage(layer,view);
+            const slice=sub.colorTexture.createView(sub.getViewDescriptor());
+            enc.beginRenderPass({colorAttachments:[{view:slice,loadOp:'clear',storeOp:'store',
+              clearValue:{r:0.04,g:0.15,b:0.2,a:1}}]}).end();
+          }
+          xrDevice.queue.submit([enc.finish()]);
+          if(++count===30){note('session','30-stereo-submissions');session.end();return;}
+        }
+        session.requestAnimationFrame(draw);
+      }catch(e){note('draw',e.name,e.message);session.end();}
+    };
+    session.requestAnimationFrame(draw);
+    setTimeout(()=>{if(count<30)session.end().catch(()=>{});},8000);
+  } catch(e) {
+    note('session',e.name,e.message);
+    if(session)await session.end();
+  }
+};
+main().catch(e=>note('fatal',e.name,e.message));
+</script>

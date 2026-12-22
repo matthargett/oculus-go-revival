@@ -1,0 +1,111 @@
+diff --git a/src/xrt/compositor/pacific_timing.h b/src/xrt/compositor/pacific_timing.h
+index 96c80fc..f97b561 100644
+--- a/src/xrt/compositor/pacific_timing.h
++++ b/src/xrt/compositor/pacific_timing.h
+@@ -16 +16 @@ pacific_mode(void)
+-	return prop[0] >= '0' && prop[0] <= '3' && !prop[1] ? prop[0] - '0' : 3;
++	return prop[0] >= '0' && prop[0] <= '4' && !prop[1] ? prop[0] - '0' : 4;
+@@ -21,0 +22 @@ pacific_mode(void)
++#include "main/pacific_phase.h"
+@@ -79 +80 @@ static inline void
+-pacific_record(struct pacific_probe *probe, struct pacific_frame frame)
++pacific_record(struct pacific_probe *probe, struct pacific_frame frame, struct pacific_clock *clock)
+@@ -99 +100,4 @@ pacific_record(struct pacific_probe *probe, struct pacific_frame frame)
+-		if (f.mode == 3 && status == 0 && f.ok && f.pose > 0 && t[6] > f.pose && t[6] <= frame.done &&
++		if (f.mode == 4 && status == 0 && f.ok && f.pose > 0 && t[6] > f.pose) {
++			pacific_observe(clock, t[6], frame.done, 1);
++		}
++		if (f.mode >= 3 && status == 0 && f.ok && f.pose > 0 && t[6] > f.pose && t[6] <= frame.done &&
+@@ -107 +111 @@ pacific_record(struct pacific_probe *probe, struct pacific_frame frame)
+-	if (f.mode == 3) {
++	if (f.mode >= 3) {
+diff --git a/src/xrt/compositor/main/comp_renderer.c b/src/xrt/compositor/main/comp_renderer.c
+index c6bb3e4..678cab7 100644
+--- a/src/xrt/compositor/main/comp_renderer.c
++++ b/src/xrt/compositor/main/comp_renderer.c
+@@ -346 +346 @@ calc_pose_data(struct comp_renderer *r,
+-	if (r->timing.mode == 3) {
++	if (r->timing.mode >= 3) {
+@@ -347,0 +348,4 @@ calc_pose_data(struct comp_renderer *r,
++		struct pacific_clock *clock = &r->c->pacific;
++		if (r->timing.mode == 4 && !r->timing.correction && clock->locked) {
++			r->timing.correction = clock->correction;
++		}
+@@ -1272 +1276 @@ comp_renderer_draw(struct comp_renderer *r)
+-		pacific_record(&r->probe, r->timing);
++		pacific_record(&r->probe, r->timing, &c->pacific);
+diff --git a/src/xrt/auxiliary/util/u_pacing_app.c b/src/xrt/auxiliary/util/u_pacing_app.c
+index a4c69b4..053417b 100644
+--- a/src/xrt/auxiliary/util/u_pacing_app.c
++++ b/src/xrt/auxiliary/util/u_pacing_app.c
+@@ -503 +503 @@ pa_predict(struct u_pacing_app *upa,
+-	bool overlap = pacific_mode() == 3 && total_app_time_ns(pa) > display_period_ns;
++	bool overlap = pacific_mode() >= 3 && total_app_time_ns(pa) > display_period_ns;
+diff --git a/src/xrt/compositor/main/comp_compositor.h b/src/xrt/compositor/main/comp_compositor.h
+index a262dc7..dbf7c9f 100644
+--- a/src/xrt/compositor/main/comp_compositor.h
++++ b/src/xrt/compositor/main/comp_compositor.h
+@@ -14,0 +15 @@
++#include "main/pacific_phase.h"
+@@ -119,0 +121 @@ struct comp_compositor
++	struct pacific_clock pacific;
+diff --git a/src/xrt/compositor/main/comp_compositor.c b/src/xrt/compositor/main/comp_compositor.c
+index 5a6e85b..7e8d404 100644
+--- a/src/xrt/compositor/main/comp_compositor.c
++++ b/src/xrt/compositor/main/comp_compositor.c
+@@ -67,0 +68 @@
++#include "../pacific_timing.h"
+@@ -232,0 +234,15 @@ compositor_predict_frame(struct xrt_compositor *xc,
++	int64_t interval = c->frame_interval_ns;
++	if (pacific_mode() == 4) {
++		struct pacific_clock *clock = &c->pacific;
++		int64_t wake = pacific_schedule(clock, os_monotonic_get_ns(), wake_up_time_ns);
++		// Move the render slot as a unit. Never increase the render
++		// budget to compensate for missed or stale presentation data.
++		desired_present_time_ns += wake - wake_up_time_ns;
++		predicted_display_time_ns += wake - wake_up_time_ns;
++		wake_up_time_ns = wake;
++		if (clock->locked) {
++			interval = clock->period;
++		}
++		PACIFIC_LOG("C %ld %ld %ld %ld %ld %u", desired_present_time_ns, wake, clock->anchor,
++		            interval, clock->adjustment, clock->locked ? clock->source : 0);
++	}
+@@ -242 +258 @@ compositor_predict_frame(struct xrt_compositor *xc,
+-	*out_predicted_display_period_ns = c->frame_interval_ns;
++	*out_predicted_display_period_ns = interval;
+diff --git a/src/xrt/compositor/main/comp_target_swapchain.c b/src/xrt/compositor/main/comp_target_swapchain.c
+index dc18635..cb66082 100644
+--- a/src/xrt/compositor/main/comp_target_swapchain.c
++++ b/src/xrt/compositor/main/comp_target_swapchain.c
+@@ -22,0 +23 @@
++#include "../pacific_timing.h"
+@@ -422 +423,4 @@ do_update_timings_google_display_timing(struct comp_target_swapchain *cts)
+-	vk->vkGetPastPresentationTimingGOOGLE( //
++	if (!timings) {
++		return;
++	}
++	VkResult result = vk->vkGetPastPresentationTimingGOOGLE( //
+@@ -426,0 +431,4 @@ do_update_timings_google_display_timing(struct comp_target_swapchain *cts)
++	if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
++		free(timings);
++		return;
++	}
+@@ -428,0 +437,17 @@ do_update_timings_google_display_timing(struct comp_target_swapchain *cts)
++		// WSI is a second source of display fences when native history
++		// is unavailable. Discard incomplete or invalid timestamps.
++		if (pacific_mode() == 4 && timings[i].desiredPresentTime > 0 &&
++		    timings[i].actualPresentTime > timings[i].desiredPresentTime &&
++		    timings[i].actualPresentTime <= (uint64_t)now_ns) {
++			struct pacific_clock *clock = &cts->base.c->pacific;
++			int64_t present = (int64_t)timings[i].actualPresentTime;
++			int64_t desired = (int64_t)timings[i].desiredPresentTime;
++			pacific_observe(clock, present, now_ns, 2);
++			PACIFIC_LOG("G %ld %ld", desired, present);
++			// The guest fake pacer adds 4 ms to desired, and the WSI
++			// request subtracts 0.5 ms of presentation slop.
++			int64_t error = present - desired - 4500000;
++			if (clock->anchor == present && clock->source == 2 && error > 0 && error <= 32000000) {
++				clock->correction += (error - clock->correction) / 4;
++			}
++		}

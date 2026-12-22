@@ -1,0 +1,32 @@
+--- a/arch/arm/boot/dts/qcom/oculus-pacific.dtsi
++++ b/arch/arm/boot/dts/qcom/oculus-pacific.dtsi
+@@ -16,6 +16,7 @@
+ #include "dsi-panel-jdi-nt36860-2k-video.dtsi"
+
+ #include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/msm/power-on.h>
+
+ / {
+ 	compatible = "qcom,apq8096-cdp", "qcom,apq8096", "qcom,cdp";
+@@ -72,7 +73,21 @@
+ 	};
+ };
+
++&spmi_bus {
++	qcom,pmi8994@2 {
++		qcom,power-on@800 {
++			qcom,hard-reset-poweroff-type = <PON_POWER_OFF_SHUTDOWN>;
++		};
++	};
++};
++
++/* Preserve Pacific LCD rail settings across the shared CDP includes. */
++&lab_regulator {
++	qcom,qpnp-lab-limit-maximum-current = <800>;
++};
++
+ &ibb_regulator {
++	qcom,qpnp-ibb-discharge-resistor = <300>;
+ 	qcom,qpnp-ibb-lab-pwrdn-delay = <1000>;
+ };
+

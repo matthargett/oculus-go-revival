@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform sampler2D image;
+layout(binding=1, std430) buffer Stats { uint good[2]; uint bad[2]; uint center[2]; };
+layout(push_constant) uniform Test { uint eye; uint expected; };
+shared uint errors;
+void main() {
+    if (gl_LocalInvocationIndex==0u) errors=0u;
+    barrier();
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    uint color=packUnorm4x8(texelFetch(image,p,0));
+    if (p==textureSize(image,0)/2) center[eye]=color;
+    if (color!=expected) atomicAdd(errors,1u);
+    barrier();
+    if (gl_LocalInvocationIndex==0u) {
+        atomicAdd(good[eye],64u-errors);
+        atomicAdd(bad[eye],errors);
+    }
+}

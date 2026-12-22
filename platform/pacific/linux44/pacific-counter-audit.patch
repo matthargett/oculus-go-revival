@@ -1,0 +1,49 @@
+--- a/drivers/gpu/msm/adreno_perfcounter.c
++++ b/drivers/gpu/msm/adreno_perfcounter.c
+@@ -41,6 +41,13 @@
+ 		(countable != KGSL_PERFCOUNTER_BROKEN));
+ }
+ 
++/* Pacific RAM guest diagnostics under the existing KGSL device mutex.
++ * Record startup and command outcomes. No additional register access.
++ */
++static unsigned int pacific_pc_epoch;
++static unsigned int pacific_pc_gets;
++static unsigned int pacific_pc_reads;
++
+ /**
+  * adreno_perfcounter_init: Reserve kernel performance counters
+  * @adreno_dev: Pointer to an adreno_device struct
+@@ -205,6 +212,8 @@
+ 
+ 	if (NULL == counters)
+ 		return;
++	if (adreno_is_a530(adreno_dev))
++		pacific_pc_epoch++;
+ 	/* group id iter */
+ 	for (i = 0; i < counters->group_count; i++) {
+ 		group = &(counters->groups[i]);
+@@ -296,6 +305,11 @@
+ 		}
+ 	}
+ 
++	if (count >= 4 && pacific_pc_reads < 80 &&
++	    adreno_is_a530(adreno_dev) && adreno_dev->perfcounter)
++		pr_info("pacific-pc read=%u epoch=%u pid=%d count=%u\n",
++			++pacific_pc_reads, pacific_pc_epoch, current->tgid,
++			count);
+ 	kgsl_active_count_put(device);
+ 	mutex_unlock(&device->mutex);
+ 
+@@ -732,6 +746,11 @@
+ 		/* wait for the above commands submitted to complete */
+ 		ret = adreno_ringbuffer_waittimestamp(rb, rb->timestamp,
+ 				ADRENO_IDLE_TIMEOUT);
++		if (pacific_pc_gets < 180 && adreno_is_a530(adreno_dev) &&
++		    adreno_dev->perfcounter)
++			pr_info("pacific-pc cp=%u epoch=%u pid=%d group=%u slot=%u id=%u rc=%d\n",
++				++pacific_pc_gets, pacific_pc_epoch,
++				current->tgid, group, counter, countable, ret);
+ 		if (ret) {
+ 			/*
+ 			 * If we were woken up because of cancelling rb events

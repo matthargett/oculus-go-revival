@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>html,body,canvas { margin:0; width:100%; height:100%; display:block; overflow:hidden; background:black }</style>
+<canvas id="canvas"></canvas>
+<script>
+'use strict';
+// A local pose-driven callback fixture. Leave navigator.xr untouched.
+let next;
+const session = {requestAnimationFrame(fn) { next=fn; }};
+function submit(sequence, data) {
+    if (!next || data.length !== 22) throw Error('Invalid frame');
+    const callback=next;
+    next=null;
+    const views=[0,1].map(index => {
+        const offset=index*11;
+        return {index,eye:index?'right':'left',bounds:data.slice(offset,offset+4),
+                rotation:data.slice(offset+4,offset+8),origin:data.slice(offset+8,offset+11)};
+    });
+    const frame={sequence,getViewerPose() {return {views};}};
+    requestAnimationFrame(time => callback(time,frame));
+}
+function start(width,height,vertex,fragment) {
+    const canvas=document.getElementById('canvas');
+    canvas.width=width;
+    canvas.height=height;
+    const flags={alpha:false,antialias:false,depth:false,preserveDrawingBuffer:true};
+    const gl=canvas.getContext('webgl2',flags) || canvas.getContext('webgl',flags);
+    if (!gl) throw Error('No WebGL context');
+    console.log(gl.getParameter(gl.VERSION)+' '+navigator.userAgent);
+    const program=gl.createProgram();
+    if (!gl.createVertexArray) {
+        // The GLES fixture uses gl_VertexID and fragment derivatives.
+        // Supply a VBO on WebGL 1 and fall back to fixed line thickness.
+        vertex=vertex.replace('#version 300 es','attribute float id;')
+            .replace(/gl_VertexID/g,'int(id)').replace(/out highp/g,'varying highp');
+        fragment=fragment.replace('#version 300 es','').replace(/in highp/g,'varying highp')
+            .replace('out vec4 color;','').replace('color =','gl_FragColor =')
+            .replace('fwidth(p)','vec2(.012)');
+        gl.bindAttribLocation(program,0,'id');
+        gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,1,2]),gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0,1,gl.FLOAT,false,0,0);
+    }
+    function attach(type,code) {
+        const shader=gl.createShader(type);
+        gl.shaderSource(shader,code);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(program,shader);
+        gl.deleteShader(shader);
+    }
+    attach(gl.VERTEX_SHADER,vertex);
+    attach(gl.FRAGMENT_SHADER,fragment);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    const loc=name=>gl.getUniformLocation(program,name);
+    const bounds=loc('bounds'), rotation=loc('rotation'), origin=loc('origin'), eye=loc('eye');
+    gl.disable(gl.DITHER);
+    function draw(time,frame) {
+        const id=frame.sequence;
+        for (const v of frame.getViewerPose().views) {
+            const x=v.index*width/2;
+            gl.viewport(x,0,width/2,height);
+            gl.uniform4fv(bounds,v.bounds);
+            gl.uniform4fv(rotation,v.rotation);
+            gl.uniform3fv(origin,v.origin);
+            gl.uniform1i(eye,v.index);
+            gl.drawArrays(gl.TRIANGLES,0,3);
+            // Encode this request in a patch at the periphery of each eye.
+            gl.enable(gl.SCISSOR_TEST);
+            gl.scissor(x+width/32-16,height/16-16,32,32);
+            gl.clearColor((id&15)/15,((id>>4)&15)/15,((id>>8)&15)/15,1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.disable(gl.SCISSOR_TEST);
+        }
+        if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL draw failed');
+        if (id===1 || id===300 || id===600) console.log('draw '+id+' canvas='+canvas.width+'x'+canvas.height);
+        session.requestAnimationFrame(draw);
+    }
+    session.requestAnimationFrame(draw);
+    return true;
+}
+</script>

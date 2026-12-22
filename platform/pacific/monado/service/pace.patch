@@ -1,0 +1,76 @@
+diff --git a/src/xrt/compositor/pacific_timing.h b/src/xrt/compositor/pacific_timing.h
+index ec63e8a..96c80fc 100644
+--- a/src/xrt/compositor/pacific_timing.h
++++ b/src/xrt/compositor/pacific_timing.h
+@@ -16 +16 @@ pacific_mode(void)
+-	return strcmp(prop, "2") == 0 ? 2 : strcmp(prop, "0") == 0 ? 0 : 1;
++	return prop[0] >= '0' && prop[0] <= '3' && !prop[1] ? prop[0] - '0' : 3;
+@@ -30,0 +31 @@ struct pacific_frame
++	int64_t correction;
+@@ -40 +41,2 @@ struct pacific_probe
+-	struct pacific_frame history[8];
++	int64_t correction;
++	struct pacific_frame history[4];
+@@ -83 +85 @@ pacific_record(struct pacific_probe *probe, struct pacific_frame frame)
+-		// Retrieve at a distance of 8. A skipped frame cannot be paired
++		// Retrieve before the eight-slot native history wraps. A skipped frame cannot be paired
+@@ -85 +87 @@ pacific_record(struct pacific_probe *probe, struct pacific_frame frame)
+-		struct pacific_frame *slot = &probe->history[frame.number % 8];
++		struct pacific_frame *slot = &probe->history[frame.number % 4];
+@@ -88 +90 @@ pacific_record(struct pacific_probe *probe, struct pacific_frame frame)
+-		if (!f.number || f.number + 8 != frame.number) {
++		if (!f.number || f.number + 4 != frame.number) {
+@@ -92,0 +95,14 @@ pacific_record(struct pacific_probe *probe, struct pacific_frame frame)
++		// The Android fallback predicts a rendering slot, well ahead
++		// of the observed SurfaceFlinger display fence. Only steer the
++		// compositor pose lookup. Leave fence eligibility and app time
++		// unchanged. Never use a pending or unverifiable timestamp.
++		if (f.mode == 3 && status == 0 && f.ok && f.pose > 0 && t[6] > f.pose && t[6] <= frame.done &&
++		    t[6] - f.pose <= 40000000 && f.target >= f.pose) {
++			int64_t error = t[6] - f.target;
++			if (error >= 0 && error <= 32000000) {
++				probe->correction += (error - probe->correction) / 4;
++			}
++		}
++	}
++	if (f.mode == 3) {
++		PACIFIC_LOG("T %ld %ld", f.pose, f.correction);
+diff --git a/src/xrt/compositor/main/comp_renderer.c b/src/xrt/compositor/main/comp_renderer.c
+index c1f273e..c6bb3e4 100644
+--- a/src/xrt/compositor/main/comp_renderer.c
++++ b/src/xrt/compositor/main/comp_renderer.c
+@@ -345,0 +346,4 @@ calc_pose_data(struct comp_renderer *r,
++	if (r->timing.mode == 3) {
++		r->timing.correction = r->probe.correction;
++		begin_timestamp_ns += r->timing.correction;
++	}
+diff --git a/src/xrt/auxiliary/util/u_pacing_app.c b/src/xrt/auxiliary/util/u_pacing_app.c
+index d5697ff..a4c69b4 100644
+--- a/src/xrt/auxiliary/util/u_pacing_app.c
++++ b/src/xrt/auxiliary/util/u_pacing_app.c
+@@ -19,0 +20 @@
++#include "../../compositor/pacific_timing.h"
+@@ -499 +500,6 @@ pa_predict(struct u_pacing_app *upa,
+-	int64_t predict_ns = predict_display_time(pa, now_ns, display_period_ns, app_period_ns);
++	// A client can begin the next frame while its previous GPU work
++	// is still pending. Do not round up the next prediction twice:
++	// choose the first hardware slot after the required work budget.
++	bool overlap = pacific_mode() == 3 && total_app_time_ns(pa) > display_period_ns;
++	int64_t predict_ns = predict_display_time(pa, now_ns, display_period_ns,
++	                                          overlap ? display_period_ns : app_period_ns);
+@@ -514,0 +521,8 @@ pa_predict(struct u_pacing_app *upa,
++		if (overlap) {
++			// Remove at most one slot of rounding delay. Excess lead
++			// still sleeps, so a fast client cannot run away.
++			wake_up_time_ns -= display_period_ns;
++			if (wake_up_time_ns < now_ns) {
++				wake_up_time_ns = now_ns;
++			}
++		}
+@@ -664,0 +679,6 @@ pa_mark_gpu_done(struct u_pacing_app *upa, int64_t frame_id, int64_t when_ns)
++	if (pacific_mode()) {
++		PACIFIC_LOG("P %ld %ld %ld %ld %ld %ld %ld %ld", frame_id, f->when.predicted_ns,
++		            f->predicted_wake_up_time_ns, f->when.wait_woke_ns, f->when.begin_ns,
++		            f->when.delivered_ns, when_ns, f->predicted_display_time_ns);
++	}
++

@@ -1,0 +1,9 @@
+
+on boot
+    chown shell shell /dev/kgsl-3d0
+    chmod 0600 /dev/kgsl-3d0
+    chown shell shell /dev/ion
+    chmod 0600 /dev/ion
+    chown shell shell /dev/ashmem
+    chmod 0600 /dev/ashmem
+    write /dev/kmsg "<4>pacific-lineage: GPU test enabled"

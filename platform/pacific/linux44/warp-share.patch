@@ -1,0 +1,42 @@
+--- a/drivers/devfreq/governor_msm_adreno_tz.c
++++ b/drivers/devfreq/governor_msm_adreno_tz.c
+@@ -241,0 +242 @@
++	warp_account(&warp, stats->total_time, busy);
+--- a/drivers/devfreq/pacific_warp.h
++++ b/drivers/devfreq/pacific_warp.h
+@@ -8,0 +9 @@
++	u32 busy_us, elapsed_us, shared;
+@@ -46,0 +48 @@
++	p->busy_us = p->elapsed_us = p->shared = 0;
+@@ -48,0 +51,25 @@
++}
++
++/*
++ * Called from the governor under the same devfreq lock as warp_hint.
++ * Integrate GPU work at the top OPP, independent of the current divisor.
++ * Use the existing devfreq sample, never reset a userspace load counter.
++ * Ignore long gaps so suspend or a stalled client cannot retain a vote.
++ */
++static void warp_account(struct warp_predictor *p, u64 total, u64 relative)
++{
++	if (!p->until || !total)
++		return;
++	if (total > 100000) {
++		p->busy_us = p->elapsed_us = p->shared = 0;
++		return;
++	}
++	p->busy_us += relative > total ? total : relative;
++	p->elapsed_us += total;
++	if (p->elapsed_us < 50000)
++		return;
++	if (100 * p->busy_us >= 48 * p->elapsed_us)
++		p->shared = 1;
++	else if (100 * p->busy_us <= 36 * p->elapsed_us)
++		p->shared = 0;
++	p->busy_us = p->elapsed_us = 0;
+@@ -98,0 +126,5 @@
++	/* On a shared GPU, aim to leave four fifths of a scan for the
++	 * foreground workload and scheduling. Still select the lowest
++	 * sufficient OPP from the measured timewarp cost. */
++	if (p->shared)
++		p->budget_ns = period / 5;

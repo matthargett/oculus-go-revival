@@ -1,0 +1,29 @@
+{
+  "vulkan": {
+    "mode": "demand",
+    "extent": [
+      1440,
+      2434
+    ],
+    "sharedUsage": 159,
+    "images": 1,
+    "updates": 72,
+    "presentCalls": 72,
+    "readbackMatches": 72,
+    "elapsedNs": 1200854895,
+    "submitToFenceNs": {
+      "median": 510052,
+      "p95": 1965677,
+      "maximum": 19506615
+    }
+  },
+  "surfaceFlinger": {
+    "nominalPeriodNs": 13888888,
+    "displayRecords": 72,
+    "distinctDesiredReady": 72,
+    "medianIntervalNs": 13908594,
+    "longestSameStampRun": 1,
+    "sameStampMedianIntervalNs": null,
+    "sameStampDurationNs": 0
+  }
+}

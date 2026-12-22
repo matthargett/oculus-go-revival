@@ -1,0 +1,81 @@
+diff --git a/src/xrt/compositor/main/pacific_phase.h b/src/xrt/compositor/main/pacific_phase.h
+index b168393..54e5193 100644
+--- a/src/xrt/compositor/main/pacific_phase.h
++++ b/src/xrt/compositor/main/pacific_phase.h
+@@ -13,0 +14,2 @@ struct pacific_clock
++	unsigned overruns, retries, cooldown;
++	int64_t recovered;
+@@ -47,0 +50,22 @@ pacific_observe(struct pacific_clock *clock, int64_t present, int64_t now, unsig
++// Use completed GPU queries only. Never infer saturation from queue
++// latency, a descheduled CPU, a late client, or a single dropped warp.
++static inline bool
++pacific_overrun(struct pacific_clock *clock, int64_t gpu, int64_t work, bool active)
++{
++	if (clock->cooldown) {
++		--clock->cooldown;
++	}
++	bool late = active && clock->locked && clock->period >= 13600000 &&
++	            clock->period <= 14200000 && gpu >= clock->period && gpu <= work &&
++	            work > clock->period + 500000 && work < clock->period * 2;
++	if (!late || clock->cooldown) {
++		clock->overruns = 0;
++		clock->retries = 0;
++		return false;
++	}
++	if (clock->overruns < 3) {
++		++clock->overruns;
++	}
++	return clock->overruns == 3;
++}
++
+@@ -52,0 +77 @@ pacific_schedule(struct pacific_clock *clock, int64_t now, int64_t fallback)
++	clock->recovered = 0;
+@@ -56,0 +82,2 @@ pacific_schedule(struct pacific_clock *clock, int64_t now, int64_t fallback)
++		clock->overruns = 0;
++		clock->retries = 0;
+@@ -74 +101,11 @@ pacific_schedule(struct pacific_clock *clock, int64_t now, int64_t fallback)
+-		if (behind > 500000) {
++		if (behind > 500000 && behind < period * 3 / 4 && clock->overruns >= 3 && !clock->cooldown) {
++			// The previous warp completed. Start one fresh warp now
++			// instead of inserting the remainder of another scan.
++			clock->recovered = period - behind;
++			wake = now;
++			if (++clock->retries == 16) {
++				clock->cooldown = 48;
++				clock->overruns = 0;
++				clock->retries = 0;
++			}
++		} else if (behind > 500000) {
+diff --git a/src/xrt/compositor/main/comp_compositor.c b/src/xrt/compositor/main/comp_compositor.c
+index 3560c8e..70241f0 100644
+--- a/src/xrt/compositor/main/comp_compositor.c
++++ b/src/xrt/compositor/main/comp_compositor.c
+@@ -237,0 +238,3 @@ compositor_predict_frame(struct xrt_compositor *xc,
++		if (clock->recovered) {
++			PACIFIC_LOG("D %ld %ld %ld", frame_id, wake, clock->recovered);
++		}
+diff --git a/src/xrt/compositor/main/CMakeLists.txt b/src/xrt/compositor/main/CMakeLists.txt
+index cc7d3b5..2d77335 100644
+--- a/src/xrt/compositor/main/CMakeLists.txt
++++ b/src/xrt/compositor/main/CMakeLists.txt
+@@ -118 +118 @@ if(ANDROID)
+-	target_link_libraries(comp_main PRIVATE aux_ogl aux_android)
++	target_link_libraries(comp_main PRIVATE aux_ogl aux_android nativewindow)
+diff --git a/src/xrt/compositor/pacific_timing.h b/src/xrt/compositor/pacific_timing.h
+index 1a743e5..34590fd 100644
+--- a/src/xrt/compositor/pacific_timing.h
++++ b/src/xrt/compositor/pacific_timing.h
+@@ -41,0 +42 @@ struct pacific_probe
++	bool rate_voted;
+@@ -81,0 +83,11 @@ pacific_record(struct pacific_probe *probe, struct pacific_frame frame, struct p
++	bool overloaded = pacific_overrun(clock, frame.gpu, frame.done - frame.pose,
++	                                    frame.mode >= 4 && frame.ok && frame.layers > 0 &&
++	                                        frame.warp && frame.pose > 0);
++	if (overloaded && !probe->rate_voted && probe->window &&
++	    probe->window == (ANativeWindow *)android_globals_get_window()) {
++		probe->rate_voted = true;
++		int result = ANativeWindow_setFrameRateWithChangeStrategy(
++		    probe->window, 72.0f, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT,
++		    ANATIVEWINDOW_CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
++		PACIFIC_LOG("U %ld %ld %ld %d", frame.id, frame.gpu, frame.done - frame.pose, result);
++	}

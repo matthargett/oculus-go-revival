@@ -1,0 +1,28 @@
+--- a/src/xrt/compositor/main/comp_renderer.c
++++ b/src/xrt/compositor/main/comp_renderer.c
+@@ -51,1 +51,2 @@
+-#include "../pacific_timing.h"
++#include "../pacific_timing.h"
++#include "main/pacific_deadline.h"
+@@ -131,1 +132,2 @@
+-	struct pacific_frame timing;
++	struct pacific_frame timing;
++	struct pacific_deadline deadline;
+@@ -649,1 +651,2 @@
+-	r->settings = &c->settings;
++	r->settings = &c->settings;
++	r->deadline.fd = -1;
+@@ -773,1 +776,2 @@
+-	r->timing.submit = os_monotonic_get_ns();
++	pacific_deadline_submit(&r->deadline, &r->c->pacific, &r->timing);
++	r->timing.submit = os_monotonic_get_ns();
+@@ -932,2 +936,3 @@
+-renderer_fini(struct comp_renderer *r)
+-{
++renderer_fini(struct comp_renderer *r)
++{
++	pacific_deadline_stop(&r->deadline);
+@@ -1276,1 +1281,2 @@
+-		pacific_record(&r->probe, r->timing, &c->pacific);
++		pacific_deadline_complete(&r->deadline, &r->timing);
++		pacific_record(&r->probe, r->timing, &c->pacific);

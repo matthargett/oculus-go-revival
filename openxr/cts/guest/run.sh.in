@@ -1,0 +1,30 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# The two placeholders below are substituted on the host by report.py.
+set -eu
+export PATH=/system/bin
+t=/system/bin/toybox
+test "$($t id -u)" = 2000
+test "$($t uname -r)" = 4.4.302-pacific
+test "$(getprop ro.build.version.sdk)" = 34
+test -d /data/local/tmp/apptest
+test ! -e /dev/block/bootdevice
+pkg=org.khronos.openxr.cts
+report=$($t mktemp /data/local/tmp/cts.XXXXXX)
+trap '$t rm -f "$report"' EXIT
+$t chmod 0622 "$report"
+cases='@CASES@'
+plugin='@PLUGIN@'
+case $plugin in OpenGLES|Vulkan|Vulkan2) ;; *) exit 2 ;; esac
+cmd activity force-stop --user 0 "$pkg" || :
+$t timeout -s KILL 15 cmd activity start -W --user 0 -n "$pkg/android.app.NativeActivity" \
+    --esa args "$cases,--reporter,ctsxml::out=$report" --es graphicsPlugin "$plugin" --ez skipXml true || :
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25;do
+    $t sleep 1
+    if [ -s "$report" ] && $t grep -q '</testsuites>' "$report"; then break;fi
+done
+cmd activity force-stop --user 0 "$pkg" || :
+$t chmod 0600 "$report"
+echo BEGIN_XML
+$t cat "$report"
+echo END_XML

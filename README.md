@@ -44,10 +44,10 @@ build. Host machine: Arch Linux (CachyOS), fish shell.
 | **Taps via `adb shell input tap`** (fullscreen apps only) | ✅ |
 | **PC desktop, SteamVR games and VR video over USB** ([GoVR](govr/README.md)) | ✅ |
 | **Headset kept awake without wearing it** (VrPowerManager automation intents, see GoVR) | ✅ |
-| VR pointer / cursor | ❌ unsolved |
+| VR pointer / cursor | [2D cursor and gaze selection tested](input/README.md), tracked pairing unverified |
 | Alternative browsers | ❌ all fail, see below |
 | Library / Store / Search tabs | ❌ dead (server-side, unfixable) |
-| Magisk | ❌ does not work, see below |
+| Magisk | 30.7 boot and module tested on stock unlocked firmware, [see guide](scripts/magisk/README.md) |
 
 ---
 
@@ -184,11 +184,12 @@ multiply screenshot coordinates by `2560 / screenshot_width`.
 
 ### Loading a URL from the command line
 
-Works on any browser that registers a `VIEW` intent:
+On the stock unlocked build, send the URL to the VR browser launcher.
+Opening WebVRActivity directly can drop the URL and show the home page.
 
 ```bash
 adb shell am start -a android.intent.action.VIEW -d "https://example.com" \
-  -n com.oculus.browser/.WebVRActivity
+  -n com.oculus.os.vrbrowserlauncher/.MainActivity
 ```
 
 ---
@@ -245,7 +246,12 @@ location. On a VR headset that is absurd. Prefer an open-source launcher.
 
 ---
 
-## Alternative browsers: all of them fail
+## Checking WebXR and alternative browsers
+
+[Go WebXR check](browser/README.md) opens an offline pointer and stereo
+video test in Oculus Browser. It includes gaze, gamepad and keyboard
+fallbacks inside the page. The guide identifies the stock Chromium engine,
+pins public source revisions and explains the API 25 limits on a replacement.
 
 The stock **Oculus Browser** is the only usable one, and the logs explain why.
 It is Chromium, but with its engine wired directly into the VR compositor —
@@ -281,8 +287,7 @@ members-only (the SDKs can be placed manually), GeckoView must be built from
 source with patches or WebXR sessions won't work, and the Go has not been a
 tested target for years.
 
-**If you want a modern browser on this device, this is the path.** Nobody has
-walked it recently. If you do, please open an issue here.
+If you try this path, please open an issue with your build and results.
 
 ---
 
@@ -376,7 +381,19 @@ inside WebXR sessions or native VR apps.
 adb shell screencap -p /sdcard/shot.png && adb pull /sdcard/shot.png .
 ```
 
-### Still missing: a VR pointer
+### Controller and mouse experiments
+
+- [Original Go remote](scripts/go-remote/README.md) queries the Oculus
+  framework and can request a pairing scan without the phone app.
+- [Gaze selection](input/gaze-click/README.md) pairs the shell's white dot
+  with an optional headset button bridge.
+- [2D input](input/README.md) covers Bluetooth pairing, the hidden cursor
+  property, a keyboard/mouse test app and a DualShock 4 / DualSense
+  touchpad bridge. Test in a full-screen Android app first.
+
+These paths need hardware validation. A mouse does not supply a VR ray.
+
+### Earlier attempts at a VR pointer
 
 - **`sendevent` / `/dev/input`** — the Oculus controller has no device node.
   `getevent -pl` lists only onboard hardware. Writes to `event1`
@@ -402,31 +419,29 @@ never work, account or no account.
 
 ---
 
-## Magisk does not work here
+## Magisk on legacy system-as-root
 
-Magisk 27.0 patches `boot.img` cleanly and flashes fine. It then does nothing:
-`/data/adb/` stays empty, nothing appears in `/sbin/`, `su` does not exist.
-
-The cause is in the kernel cmdline:
+Magisk 27.0 originally appeared to patch `boot.img` cleanly, but the Go
+ignored the patched ramdisk. Its normal boot command line includes
 
 ```
 skip_initramfs rootwait ro init=/init root=/dev/sde21
 ```
 
-**`skip_initramfs`** tells the kernel to ignore the ramdisk and mount the
-system partition directly as root. The ramdisk Magisk patches is never loaded.
-This is legacy system-as-root, not a SELinux or version problem.
+The bootloader supplies `skip_initramfs`. Keep it visible to Magisk.
+Magisk's **LEGACYSAR** patch changes how the kernel interprets the
+argument, so it loads the ramdisk and lets magiskinit mount the system.
 
-Untried theoretical fix: strip `skip_initramfs` from the cmdline with
-`magiskboot`. Risky — the entire boot is built around mounting `sde21`
-directly. Back up `boot_b` first.
-
-**You do not need Magisk** for anything in this repo. The `sepolicy.unlocked`
-swap covers the SELinux side, and flashing covers the write side.
-
----
+The [Magisk preparation and test guide](scripts/magisk/README.md) covers
+the exact stock OTA, Magisk 30.7, staging its environment, checking backups
+and trying a temporary boot. Magisk is optional for the tools here.
+This procedure targets an unmodified system, before any sysmod edits.
 
 ## Device reference
+
+For the stock Qualcomm graphics libraries and a process-local comparison
+tool for ARMv7 and ARM64, see [Comparing Vulkan drivers](vulkan/README.md).
+
 
 ```
 Model            MH-A32 (32 GB)        Codename    pacific

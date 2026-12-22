@@ -1,0 +1,214 @@
+--- a/prism.cpp
++++ b/prism.cpp
+@@ -3,6 +3,7 @@
+ #include <android_native_app_glue.h>
+ #include <math.h>
+ #include "quality.h"
++#include "verify.h"
+ #include <stdio.h>
+ #include <sys/system_properties.h>
+ #include <string.h>
+@@ -22,16 +23,11 @@
+     XrTime epoch;
+
+     bool open(ANativeActivity *activity) {
+-        char w[PROP_VALUE_MAX]{}, h[PROP_VALUE_MAX]{}, ffr[PROP_VALUE_MAX]{}, c[PROP_VALUE_MAX]{};
+-        __system_property_get("debug.go.eye",w);
+-        __system_property_get("debug.go.eye_height",h);
+-        __system_property_get("debug.go.ffr",ffr);
+-        __system_property_get("debug.go.center",c);
++        full::captured=false;
+         Quality q;
+-        if (!quality(q,w,h,ffr,c)) {
+-            ERR("invalid Prism eye, eye_height, ffr or center setting");
+-            return false;
+-        }
++        if (!quality(q,"1280","1440","0","0") || !full::dimensions(q.width,q.height,2,2) ||
++            q.inner!=q.width || q.innerHeight!=q.height || q.center!=1.f) return false;
++        LOG("FULL_EYES begin %dx%d unwarped",q.width,q.height);
+         width=q.width; height=q.height;
+         inner=q.inner; innerHeight=q.innerHeight; center=q.center;
+         LOG("lighting=dual ssgi=6 volume=analytic");
+@@ -138,8 +134,16 @@
+             XR(xrWaitSwapchainImage(eyes[i],&wait));
+             if (indices[i]>=count) return false;
+         }
+-        if (!draw(f,indices)) return false;
++        bool ready=true;
++        if (!full::captured) {
++            float baseline=full::separation(f);
++            LOG("FULL_EYES baseline_mm=%.3f indices=%u/%u",baseline*1000.,indices[0],indices[1]);
++            ready=baseline>.035f && baseline<.095f && eyes[0]!=eyes[1];
++        }
++        bool ok=ready && draw(f,indices);
+         for (auto eye:eyes) XR(xrReleaseSwapchainImage(eye,nullptr));
++        if (!ok) { ERR("FULL_EYES render or verification failed"); return false; }
++        full::captured=true;
+         return true;
+     }
+
+@@ -163,7 +167,10 @@
+             uint32_t n=0;
+             XR(xrLocateViews(session,&locate,&flags,2,&n,views));
+             if (n==2 && (flags.viewStateFlags&XR_VIEW_STATE_ORIENTATION_VALID_BIT)) {
+-                if (!render(end.displayTime,views,out)) return false;
++                if (!render(end.displayTime,views,out)) {
++                    xrEndFrame(session,&end);
++                    return false;
++                }
+                 layer.space=local;
+                 layer.viewCount=2;
+                 layer.views=out;
+@@ -171,7 +178,10 @@
+                 end.layerCount=1;
+             }
+         }
+-        XR(xrEndFrame(session,&end));
++        XrResult result=xrEndFrame(session,&end);
++        if (result!=XR_SUCCESS) { ERR("FULL_EYES xrEndFrame=%d",result); return false; }
++        if (end.layerCount && !frames && full::captured)
++            LOG("FULL_EYES PASS xrEndFrame views=2 rect=%dx%d",width,height);
+         if (end.layerCount && ++frames%360==1) {
+             LOG("stereo=%u x=%.4f,%.4f",frames,out[0].pose.position.x,out[1].pose.position.x);
+         }
+--- a/gles.cpp
++++ b/gles.cpp
+@@ -1,4 +1,5 @@
+ #include "prism.h"
++#include "gl-check.h"
+ #include <GLES3/gl3.h>
+ #include <GLES2/gl2ext.h>
+ #include <string.h>
+@@ -9,6 +10,7 @@
+ struct {
+     XrGraphicsBindingOpenGLESAndroidKHR egl;
+     EGLSurface surface;
++    GLuint contents[2][count];
+     GLuint scene,bounce,resolve,intermediate[2],stereo[2],output[2][count];
+ } gl;
+
+@@ -125,6 +127,7 @@
+         glGenFramebuffers(n,gl.output[i]);
+         for (uint32_t j=0;j<n;++j) {
+             glBindFramebuffer(GL_FRAMEBUFFER,gl.output[i][j]);
++            gl.contents[i][j]=set[j].image;
+             glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,set[j].image,0);
+             if (!complete()) return false;
+         }
+@@ -162,7 +165,8 @@
+     glBindFramebuffer(GL_FRAMEBUFFER,0);
+     GLenum error=glGetError();
+     if (error) ERR("glDraw error %#x",error);
+-    return !error;
++    return !error && (full::captured || full::readEyes("GLES",gl.intermediate,
++        gl.contents[0][indices[0]],gl.contents[1][indices[1]]));
+ }
+
+ void shutdownImages() {
+--- a/dawn/renderer.cpp
++++ b/dawn/renderer.cpp
+@@ -1,4 +1,5 @@
+ #include "prism.h"
++#include "gl-check.h"
+ #include "stereo.h"
+ #include <EGL/eglext.h>
+ #include "shader.h"
+@@ -6,6 +7,7 @@
+ namespace prism {
+ namespace {
+ struct Render {
++    GLuint contents[2][count];
+     wgpu::RenderPipeline trace,bounce,warp;
+     wgpu::Buffer constants[2];
+     wgpu::BindGroup bindScene, bindBounce, bindWarp[2];
+@@ -159,8 +161,8 @@
+     return !state->errors;
+ }
+ bool images(XrSwapchain eyes[2]){
+-    GLuint textures[2][count]{};
++    auto &textures=r.contents;
+     uint32_t sizes[2]{};
+     for (int eye=0;eye<2;++eye){
+         XrSwapchainImageOpenGLESKHR set[count]{};
+         for(auto& im:set) im.type=XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
+@@ -180,7 +182,8 @@
+         ERR("Dawn submission failure GL=%#x validation=%d views=%u",error,state->errors.load(),stereo::mv.attached);
+         return false;
+     }
+-    return true;
++    return full::captured || full::readEyes("DawnGLES",stereo::mv.texture,
++        r.contents[0][indices[0]],r.contents[1][indices[1]]);
+ }
+ void shutdownImages(){
+     if(egl.context) glFinish();
+--- a/vulkan.cpp
++++ b/vulkan.cpp
+@@ -1,4 +1,5 @@
+ #include "prism.h"
++#include "verify.h"
+ #include "build/shaders.h"
+
+ #define VK(expr) do { VkResult code_ = (expr); if (code_!=VK_SUCCESS) { \
+@@ -11,8 +12,11 @@
+ #define EXTRA(F) \
+     F(CreateDescriptorSetLayout) F(CreateSampler) F(DestroySampler) \
+     F(CreateDescriptorPool) F(DestroyDescriptorPool) F(AllocateDescriptorSets) \
++    F(CreateBuffer) F(DestroyBuffer) F(GetBufferMemoryRequirements) F(BindBufferMemory) \
++    F(CreateComputePipelines) F(CmdDispatch) F(MapMemory) F(InvalidateMappedMemoryRanges) F(UnmapMemory) \
+     F(UpdateDescriptorSets) F(CmdBindDescriptorSets) F(CmdDraw) F(DeviceWaitIdle)
+ struct Target {
++    VkImage image;
+     VkImageView view;
+     VkFramebuffer fb;
+ };
+@@ -46,6 +50,7 @@
+ bool target(Target &out, VkImage image, bool multi) {
+     const auto d=vk.binding.device;
+     VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
++    out.image=image;
+     view.image=image;
+     view.viewType=multi?VK_IMAGE_VIEW_TYPE_2D_ARRAY:VK_IMAGE_VIEW_TYPE_2D;
+     view.format=format;
+@@ -70,6 +75,8 @@
+     VK(vkCreateShaderModule(vk.binding.device,&info,nullptr,&module));
+     return true;
+ }
++
++#include "vk-check.h"
+
+ bool pipeline(Pipeline &p, bool multi) {
+     const auto d=vk.binding.device;
+@@ -236,7 +243,7 @@
+     vkGetPhysicalDeviceQueueFamilyProperties(b.physicalDevice,&n,families);
+     while (b.queueFamilyIndex<n && !(families[b.queueFamilyIndex].queueFlags&VK_QUEUE_GRAPHICS_BIT))
+         ++b.queueFamilyIndex;
+-    if (b.queueFamilyIndex==n) return false;
++    if (b.queueFamilyIndex==n || !(families[b.queueFamilyIndex].queueFlags&VK_QUEUE_COMPUTE_BIT)) return false;
+     const float priority=1;
+     VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+     queue.queueCount=1;
+@@ -310,6 +317,8 @@
+ }
+
+ bool draw(const Frame &f,const uint32_t indices[2]) {
++    EyeCapture capture;
++    if (!full::captured && !capture.prepare()) return false;
+     auto slot=vk.frame++%count;
+     VkCommandBuffer cmd=vk.cmds[slot];
+     auto fence=&vk.done[slot];
+@@ -358,11 +367,16 @@
+             0,0,nullptr,0,nullptr,1,&barrier);
+     }
+     for (int i=0;i<2;++i) pass(vk.resolve,vk.eyes[i][indices[i]],width,i);
++    if (!full::captured) capture.record(cmd,vk.eyes[0][indices[0]],vk.eyes[1][indices[1]]);
+     VK(vkEndCommandBuffer(cmd));
+     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+     submit.commandBufferCount=1;
+     submit.pCommandBuffers=&cmd;
+     VK(vkQueueSubmit(vk.queue,1,&submit,*fence));
++    if (!full::captured) {
++        VK(vkWaitForFences(d,1,fence,VK_TRUE,UINT64_MAX));
++        return capture.read();
++    }
+     return true;
+ }

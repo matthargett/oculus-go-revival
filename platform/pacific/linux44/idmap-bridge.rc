@@ -1,0 +1,7 @@
+
+service idmap2d /system/bin/fwlab --idmap2d
+    disabled
+    oneshot
+    user system
+    group system
+    seclabel u:r:init:s0

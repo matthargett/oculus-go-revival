@@ -1,0 +1,23 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read only the shared rail's software state. Do not change a rail or pin.
+set -eu
+t=/system/bin/toybox
+[ "$($t uname -r)" = 4.4.302-pacific ] || exit 2
+[ "$($t id -u)" = 2000 ] && [ ! -e /dev/snd ] || exit 3
+count=0
+for p in /sys/class/regulator/regulator.*; do
+    [ -r "$p/name" ] || continue
+    IFS= read -r name <"$p/name" || continue
+    [ "$name" = pmi8994_boost_5v ] || continue
+    count=$((count+1))
+    state=unknown
+    users=unknown
+    if [ -r "$p/state" ]; then IFS= read -r state <"$p/state" || state=unknown; fi
+    if [ -r "$p/num_users" ]; then IFS= read -r users <"$p/num_users" || users=unknown; fi
+    case "$state" in enabled|disabled) ;; *) state=unknown;; esac
+    case "$users" in ""|*[!0-9]*) users=unknown;; esac
+    echo "pacific-shared-rail pmi8994_boost_5v state=$state users=$users"
+done
+[ "$count" = 1 ] || { echo "shared rail unavailable or ambiguous"; exit 4; }
+[ "$state" != unknown ] && [ "$users" != unknown ] || exit 5

@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.gorevival.dawnproof" android:versionCode="1">
+  <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="25"/>
+  <application android:debuggable="true" android:extractNativeLibs="true" android:allowBackup="false">
+    <activity android:name=".Main" android:exported="true" android:configChanges="keyboardHidden|orientation|screenSize"/>
+  </application>
+</manifest>

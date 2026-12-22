@@ -1,0 +1,226 @@
+diff --git a/gpu/command_buffer/service/webgpu_decoder_impl.cc b/gpu/command_buffer/service/webgpu_decoder_impl.cc
+index 996bd3a..2898eeb 100644
+--- a/gpu/command_buffer/service/webgpu_decoder_impl.cc
++++ b/gpu/command_buffer/service/webgpu_decoder_impl.cc
+@@ -1272,4 +1272,6 @@ ContextResult WebGPUDecoderImpl::Initialize(
+ bool WebGPUDecoderImpl::IsFeatureExposed(wgpu::FeatureName feature) const {
+   switch (feature) {
++    case wgpu::FeatureName::ViewInstancing:
++    case wgpu::FeatureName::MultisampledArrayTextures:
+     case wgpu::FeatureName::ChromiumExperimentalTimestampQueryInsidePasses:
+     case wgpu::FeatureName::ChromiumExperimentalSamplingResourceTable:
+diff --git a/third_party/blink/renderer/modules/webgpu/dawn_enum_conversions.cc b/third_party/blink/renderer/modules/webgpu/dawn_enum_conversions.cc
+index 22cef68..ae11708 100644
+--- a/third_party/blink/renderer/modules/webgpu/dawn_enum_conversions.cc
++++ b/third_party/blink/renderer/modules/webgpu/dawn_enum_conversions.cc
+@@ -720,4 +720,8 @@ wgpu::FeatureName AsDawnEnum(const V8GPUFeatureName& webgpu_enum) {
+     case V8GPUFeatureName::Enum::kTextureCompressionAstcSliced3d:
+       return wgpu::FeatureName::TextureCompressionASTCSliced3D;
++    case V8GPUFeatureName::Enum::kViewInstancing:
++      return wgpu::FeatureName::ViewInstancing;
++    case V8GPUFeatureName::Enum::kMultisampledArrayTextures:
++      return wgpu::FeatureName::MultisampledArrayTextures;
+     case V8GPUFeatureName::Enum::kTimestampQuery:
+       return wgpu::FeatureName::TimestampQuery;
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+index 5d35a35..4176ee6 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+@@ -256,9 +256,9 @@ ScriptPromise<GPUDevice> GPUAdapter::requestDevice(
+   GPUSupportedLimits::ComboLimits required_limits;
+   if (descriptor->hasRequiredLimits()) {
+-    dawn_desc.requiredLimits = required_limits.GetLinked();
+     if (!GPUSupportedLimits::Populate(&required_limits,
+                                       descriptor->requiredLimits(), resolver)) {
+       return promise;
+     }
++    dawn_desc.requiredLimits = required_limits.GetLinked(/*query=*/false);
+   }
+
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_command_encoder.cc b/third_party/blink/renderer/modules/webgpu/gpu_command_encoder.cc
+index dda2fc4..828e51e 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_command_encoder.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_command_encoder.cc
+@@ -303,4 +303,11 @@ GPURenderPassEncoder* GPUCommandEncoder::beginRenderPass(
+   }
+
++  wgpu::RenderPassDescriptorViewCount views;
++  if (descriptor->viewCount() != 1) {
++    views.viewCount = descriptor->viewCount();
++    views.nextInChain = dawn_desc.nextInChain;
++    dawn_desc.nextInChain = &views;
++  }
++
+   GPURenderPassEncoder* encoder = MakeGarbageCollected<GPURenderPassEncoder>(
+       device_, GetHandle().BeginRenderPass(&dawn_desc), descriptor->label());
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder.cc b/third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder.cc
+index 8820bd0..14f19f4 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder.cc
+@@ -66,4 +66,11 @@ GPURenderBundleEncoder* GPURenderBundleEncoder::Create(
+   }
+
++  wgpu::RenderBundleEncoderDescriptorViewCount views;
++  if (webgpu_desc->viewCount() != 1) {
++    views.viewCount = webgpu_desc->viewCount();
++    views.nextInChain = dawn_desc.nextInChain;
++    dawn_desc.nextInChain = &views;
++  }
++
+   GPURenderBundleEncoder* encoder =
+       MakeGarbageCollected<GPURenderBundleEncoder>(
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder_descriptor.idl b/third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder_descriptor.idl
+index 391afe4..fda69f1 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder_descriptor.idl
++++ b/third_party/blink/renderer/modules/webgpu/gpu_render_bundle_encoder_descriptor.idl
+@@ -6,4 +6,5 @@
+
+ dictionary GPURenderBundleEncoderDescriptor : GPURenderPassLayout {
++    GPUSize32 viewCount = 1;
+     boolean depthReadOnly = false;
+     boolean stencilReadOnly = false;
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_render_pass_descriptor.idl b/third_party/blink/renderer/modules/webgpu/gpu_render_pass_descriptor.idl
+index e8a7b62..2a845fd 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_render_pass_descriptor.idl
++++ b/third_party/blink/renderer/modules/webgpu/gpu_render_pass_descriptor.idl
+@@ -6,4 +6,5 @@
+
+ dictionary GPURenderPassDescriptor : GPUObjectDescriptorBase {
++    GPUSize32 viewCount = 1;
+     required sequence<GPURenderPassColorAttachment?> colorAttachments;
+     GPURenderPassDepthStencilAttachment depthStencilAttachment;
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.cc b/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.cc
+index ff3b8eb..037c253 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.cc
+@@ -339,4 +339,11 @@ void ConvertToDawnType(v8::Isolate* isolate,
+   DCHECK(dawn_desc_info);
+
++  if (webgpu_desc->viewCount() != 1) {
++    dawn_desc_info->view_count.viewCount = webgpu_desc->viewCount();
++    dawn_desc_info->view_count.nextInChain =
++        dawn_desc_info->dawn_desc.nextInChain;
++    dawn_desc_info->dawn_desc.nextInChain = &dawn_desc_info->view_count;
++  }
++
+   // Label
+   if (!webgpu_desc->label().empty()) {
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.h b/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.h
+index 923e5d7..0599d37 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.h
++++ b/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline.h
+@@ -63,4 +63,5 @@ struct OwnedRenderPipelineDescriptor {
+
+   wgpu::RenderPipelineDescriptor dawn_desc = {};
++  wgpu::RenderPipelineDescriptorViewCount view_count = {};
+   std::string label;
+   OwnedVertexState vertex;
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline_descriptor.idl b/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline_descriptor.idl
+index 4cdbcfb..12b0e40 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline_descriptor.idl
++++ b/third_party/blink/renderer/modules/webgpu/gpu_render_pipeline_descriptor.idl
+@@ -6,4 +6,5 @@
+
+ dictionary GPURenderPipelineDescriptor : GPUPipelineDescriptorBase {
++    GPUSize32 viewCount = 1;
+     required GPUVertexState vertex;
+     GPUPrimitiveState primitive = {};
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_supported_features.cc b/third_party/blink/renderer/modules/webgpu/gpu_supported_features.cc
+index 7726246..4c51bcc 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_supported_features.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_supported_features.cc
+@@ -12,4 +12,8 @@ std::optional<V8GPUFeatureName::Enum> GPUSupportedFeatures::ToV8FeatureNameEnum(
+     case wgpu::FeatureName::Depth32FloatStencil8:
+       return V8GPUFeatureName::Enum::kDepth32FloatStencil8;
++    case wgpu::FeatureName::ViewInstancing:
++      return V8GPUFeatureName::Enum::kViewInstancing;
++    case wgpu::FeatureName::MultisampledArrayTextures:
++      return V8GPUFeatureName::Enum::kMultisampledArrayTextures;
+     case wgpu::FeatureName::TimestampQuery:
+       return V8GPUFeatureName::Enum::kTimestampQuery;
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_supported_features.idl b/third_party/blink/renderer/modules/webgpu/gpu_supported_features.idl
+index 98cb2f4..0363650 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_supported_features.idl
++++ b/third_party/blink/renderer/modules/webgpu/gpu_supported_features.idl
+@@ -34,4 +34,6 @@ enum GPUFeatureName {
+     "chromium-experimental-sampling-resource-table",
+     "chromium-experimental-timestamp-query-inside-passes",
++    "view-instancing",
++    "multisampled-array-textures",
+     "chromium-experimental-multi-draw-indirect",
+     "chromium-experimental-subgroup-matrix",
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc
+index 1804a0c..12d8fbb 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc
+@@ -50,5 +50,6 @@
+   X(maxStorageBuffersInVertexStage)            \
+   X(maxStorageTexturesInVertexStage)           \
+-  X(maxImmediateSize)
++  X(maxImmediateSize)                            \
++  X(maxViewInstanceCount)
+
+ namespace blink {
+@@ -73,4 +74,7 @@ constexpr uint64_t UndefinedLimitValue<uint64_t>() {
+ GPUSupportedLimits::GPUSupportedLimits(const ComboLimits& limits) {
+   limits.UnlinkedCopyTo(&limits_);
++  if (limits_.maxViewInstanceCount == wgpu::kLimitU32Undefined) {
++    limits_.maxViewInstanceCount = 1;
++  }
+ }
+
+@@ -144,10 +148,17 @@ void GPUSupportedLimits::ComboLimits::UnlinkedCopyTo(
+   *static_cast<wgpu::CompatibilityModeLimits*>(o) = *this;
+   o->wgpu::CompatibilityModeLimits::nextInChain = nullptr;
++  *static_cast<wgpu::ViewInstancingLimits*>(o) = *this;
++  o->wgpu::ViewInstancingLimits::nextInChain = nullptr;
+ }
+
+-wgpu::Limits* GPUSupportedLimits::ComboLimits::GetLinked() {
++wgpu::Limits* GPUSupportedLimits::ComboLimits::GetLinked(bool query) {
+   this->wgpu::Limits::nextInChain =
+       static_cast<wgpu::CompatibilityModeLimits*>(this);
+-  this->wgpu::CompatibilityModeLimits::nextInChain = nullptr;
++  // Never send a required extension limit for an ordinary device.
++  this->wgpu::CompatibilityModeLimits::nextInChain =
++      query || maxViewInstanceCount != wgpu::kLimitU32Undefined
++          ? static_cast<wgpu::ViewInstancingLimits*>(this)
++          : nullptr;
++  this->wgpu::ViewInstancingLimits::nextInChain = nullptr;
+   return this;
+ }
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.h b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.h
+index 998c0b0..0b4ccce 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.h
++++ b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.h
+@@ -23,5 +23,6 @@ class GPUSupportedLimits final : public ScriptWrappable {
+   // (for chaining safety) or replace it with a similar webgpu_cpp.h helper.
+   struct ComboLimits : public wgpu::Limits,
+-                       public wgpu::CompatibilityModeLimits {
++                       public wgpu::CompatibilityModeLimits,
++                       public wgpu::ViewInstancingLimits {
+     ComboLimits();
+     ComboLimits(const ComboLimits&) = delete;
+@@ -37,5 +38,5 @@ class GPUSupportedLimits final : public ScriptWrappable {
+     // Sets the nextInChain pointers and returns the base struct. Use this
+     // (rather than &comboLimits) whenever passing a ComboLimits to the API.
+-    wgpu::Limits* GetLinked();
++    wgpu::Limits* GetLinked(bool query = true);
+   };
+
+@@ -91,4 +92,5 @@ class GPUSupportedLimits final : public ScriptWrappable {
+   unsigned maxStorageTexturesInVertexStage() const;
+   unsigned maxImmediateSize() const;
++  unsigned maxViewInstanceCount() const;
+
+  private:
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.idl b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.idl
+index 4e7f205..2c4ffe4 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.idl
++++ b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.idl
+@@ -41,4 +41,5 @@
+     readonly attribute unsigned long maxComputeWorkgroupsPerDimension;
+     readonly attribute unsigned long maxImmediateSize;
++    readonly attribute unsigned long maxViewInstanceCount;
+     readonly attribute unsigned long maxStorageBuffersInFragmentStage;
+     readonly attribute unsigned long maxStorageTexturesInFragmentStage;

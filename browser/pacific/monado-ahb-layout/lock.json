@@ -1,0 +1,12 @@
+{
+  "c": "b8b3d567f935b5119cf60ac377e3b9cfcc8bc657",
+  "d": "08ce7086e35ffafb3058289d36752e6a2882fb54",
+  "inputs": {
+    "d/src/dawn/dawn.json": "4397ece2f0b6c795abc50555404e20ddaa6115a3124c7c2e43214c369cec163c",
+    "d/src/dawn/native/vulkan/SharedTextureMemoryVk.cpp": "196ae8c1e1726bbb17bcffb16fe4aa334643007d46ddefcae7d4ea5adde84be3",
+    "d/src/dawn/native/vulkan/TextureVk.h": "ad888a004f644eed166e76eed85f9a1ef1e815aa600c6ed1ede29dd0208471d6",
+    "d/src/dawn/native/vulkan/TextureVk.cpp": "a64f93386f3604d545c50bb70c3b5e0472b1b31cd9788606f55307c19f9f2c26",
+    "c/gpu/command_buffer/service/shared_image/dawn_ahardwarebuffer_image_representation.cc": "c1f97c65ea4cc91f08ee31c9d0b42a4706e599f2a615e205c4741b8e058ece1b",
+    "c/third_party/blink/renderer/modules/xr/xr_gpu_swap_chain.cc": "62f97f6f26181aa86a7be3989b30cf3af40371abf0de12070d82fcbbb3789039"
+  }
+}

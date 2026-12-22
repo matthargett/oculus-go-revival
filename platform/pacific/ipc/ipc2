@@ -1,0 +1,21 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Temporary Pacific framework guest runner only.
+set -eu
+export PATH=/system/bin
+t=/system/bin/toybox
+test "$($t id -u)" = 2000
+test "$($t uname -r)" = 4.4.302-pacific
+test "$(getprop ro.build.version.sdk)" = 34
+test -d /data/local/tmp/apptest
+test ! -e /dev/block/bootdevice
+test "$(cmd activity get-current-user)" = 0
+pkg=org.gorevival.xr14.ipc
+for role in service client; do
+    $t timeout -s KILL 20 cmd package install -r --user 0 --abi arm64-v8a "/data/local/tmp/apks/ipc-$role.apk"
+done
+cmd package list packages --user 0 -U | $t grep '^package:org\.gorevival\.xr14\.ipc\.'
+$t timeout -s KILL 12 cmd activity start -W --user 0 -n "$pkg.client/$pkg.Probe"
+$t sleep 10
+cmd activity force-stop --user 0 "$pkg.client"
+cmd activity force-stop --user 0 "$pkg.service"

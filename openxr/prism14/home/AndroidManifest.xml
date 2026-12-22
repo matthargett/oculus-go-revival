@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+        package="org.gorevival.xr14.home" android:versionCode="2" android:versionName="2">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34" />
+    <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
+    <queries>
+        <package android:name="org.gorevival.xr14.vulkan"/>
+        <package android:name="org.gorevival.xr14.gles"/>
+        <package android:name="org.gorevival.xr14.dawn"/>
+        <package android:name="org.gorevival.cinema14"/>
+    </queries>
+    <application android:allowBackup="false" android:label="Prism Home"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <activity android:name=".Home" android:exported="true" android:launchMode="singleTask"
+                android:screenOrientation="landscape"
+                android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
