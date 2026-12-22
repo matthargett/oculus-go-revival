@@ -32,3 +32,8 @@ class TestFormatLists(TestCase):
                           '--ram-vold', 'vold', '--activities', '--sdm-extension',
                           '--format-lists')
         self.assertTrue(opts.format_lists)
+
+    def test_cube_requires_format_volume(self):
+        self.assertFalse(self.parse().mapper_cube_probe)
+        with self.assertRaisesRegex(ValueError, '--mapper-cube-probe requires --format-lists'):
+            self.parse('--mapper-cube-probe')
