@@ -13,7 +13,7 @@ The sample archive and Chromium binaries stay unchanged. These runs log
 | `tests/sponza.html` | Reuse the same renderer across inline and immersive entry. Wait for 69 image resources, the glTF and the binary before activating. |
 | `webgpu/input-selection-benchmark.html` | Interactive stereo or the fixed-camera workload with 4× MSAA and animated meshes. |
 
-## Why the native switch is unavailable
+## Native support depends on the backend
 
 The [guest capability dump][dump] includes GL_OVR_multiview2 and
 VK_KHR_multiview. ChromePublic 162 run 241 identified the WebGL2 renderer
@@ -26,7 +26,12 @@ sample's view instancing or multisampled array features.
   reports neither. Chromium's [command decoder][decoder] also requires
   passthrough.
 * The [ANGLE Vulkan backend][vk] requires Bresenham line support as well
-  as multiview. The guest has no VK_EXT_line_rasterization.
+  as multiview. The original Pixel HAL lacks VK_EXT_line_rasterization.
+  A [separate experimental guest](../angle/README.md#test-the-unmodified-browser)
+  uses the Adreno 530 line mode and last-vertex state directly.
+  In run 266 the browser probe read red and green back from separate
+  layers in a single WebGL draw. The unmodified projection sample
+  still required the legacy OCULUS_multiview name at startup.
 * Neither of the [sample's two WebGPU view instancing feature names][wg]
   exists in this build's [Dawn API definition][dawn]. Changing the
   WebGL backend does not implement a missing WebGPU API.
