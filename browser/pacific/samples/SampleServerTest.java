@@ -65,6 +65,10 @@ public final class SampleServerTest implements SampleServer.Events {
         check(get("missing.js").startsWith("HTTP/1.1 404"),"unknown file");
         String path="deps/everest-vp9.webm";
         check(get(path).startsWith("HTTP/1.1 404"),"missing control must not fall back");
+        String decoded=server.prefix+"decoded/everest.frames";
+        String site="Sec-Fetch-Site: same-origin\r\n";
+        check(raw(decoded,SampleServer.HOST,site).startsWith("HTTP/1.1 404"),"native decode disabled");
+        check(raw("/decoded/everest.frames",SampleServer.HOST,site).startsWith("HTTP/1.1 404"),"missing token");
         mediaFixture=true;
         String part=raw(server.prefix+path,SampleServer.HOST,"Range: bytes=8388607-\r\n");
         check(part.startsWith("HTTP/1.1 206") && part.contains("Content-Range: bytes 8388607-8388607/8388608")
