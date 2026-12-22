@@ -54,6 +54,9 @@ const queueTiming=process.env.PACIFIC_QUEUE_TIMING;
 if(queueTiming!==undefined&&(queueTiming!=='1'||packed!=='lod-benchmark'||gpuPass!=='combined'||capture||sustained))
   throw Error('Use PACIFIC_QUEUE_TIMING=1 on a 10 s combined benchmark without capture');
 const meter=process.env.PACIFIC_OBSERVER;
+const cpu=process.env.PACIFIC_CPU;
+if(cpu!==undefined&&(cpu!=='draws'||room!=='lean'))
+  throw Error('Use PACIFIC_CPU=draws with PACIFIC_ROOM=lean');
 if(meter!==undefined&&(meter!=='compact'||packed!=='lod-benchmark'||!['combined','profile-queue'].includes(gpuPass)||capture))
   throw Error('Use PACIFIC_OBSERVER=compact on a combined benchmark without capture');
 const lowAlloc=meter?await import('./compact-observer.mjs'):null;
@@ -90,6 +93,7 @@ if(lod){
   }
   if(capture)(await import('./quality-capture.mjs')).configureCapture(lodRun,capture);
   if(room)(await import('./room.mjs')).configureRoom(lodRun,room);
+  if(cpu)(await import('./reuse-draws.mjs')).configureDrawReuse(lodRun);
   if(balanced)(await import('./cull.mjs')).configureCull(lodRun);
   if(gpuPass==='no-msaa'||gpuPass==='no-ripple')plan[0].variant=gpuPass;
   if(requestedQueue==='three'){
