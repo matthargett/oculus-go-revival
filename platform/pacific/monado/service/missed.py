@@ -31,9 +31,13 @@ def producer_work(log):
     return [(a.end, b.start) for a, b in zip(calls, calls[1:]) if a.api == 'I' and b.api == 'R']
 
 
-def report(log, sf, start=None, end=None):
+def report(log, sf, start=None, end=None, *, window=None):
     groups, _, _ = read_log(log)
     windows = re.findall(r'\bDirectAHB window=(\d+),(\d+)', log)
+    if window is not None:
+        if windows:
+            raise ValueError('use the native DirectAHB trial window')
+        groups = [g for g in groups if g[0] == window]
     if len(groups) != 1 or len(windows) > 1:
         raise ValueError('use a single mode and window')
     lo, hi = map(int, windows[0]) if windows else (0, 2**63-1)
@@ -125,6 +129,7 @@ if __name__ == '__main__':
     p.add_argument('sf', type=Path)
     p.add_argument('--start-ns', type=int)
     p.add_argument('--end-ns', type=int)
+    p.add_argument('--window', type=int, help='select one browser session in a multi-session log')
     args = p.parse_args()
     print(json.dumps(report(args.log.read_text(errors='replace'), args.sf.read_text(),
-                            args.start_ns, args.end_ns), indent=2))
+                            args.start_ns, args.end_ns, window=args.window), indent=2))
