@@ -22,6 +22,10 @@ git -C "$MONADO" archive "$revision" | tar -xf - -C "$src"
 if [[ ${PACIFIC_SUBIMAGE:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/subimage.patch")
 fi
+if [[ ${PACIFIC_ATLAS_SEAM:-0} == 1 ]]; then
+    [[ ${PACIFIC_SUBIMAGE:-0} == 1 ]] || { echo 'Atlas requires PACIFIC_SUBIMAGE=1' >&2; exit 1; }
+    (cd "$src" && git apply --unidiff-zero "$here/atlas.patch")
+fi
 cube=OFF
 if [[ ${PACIFIC_CUBE:-0} == 1 || ${PACIFIC_VK_CUBE:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/cube.patch")
