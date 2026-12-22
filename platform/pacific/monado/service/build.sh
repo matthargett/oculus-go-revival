@@ -24,8 +24,22 @@ if [[ ${PACIFIC_CUBE:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/cube.patch")
     cube=ON
 fi
-if [[ ${PACIFIC_TIMING:-0} == 1 ]]; then
+if [[ ${PACIFIC_BOUNDED:-0} == 1 ]]; then PACIFIC_PHASE=1; fi
+pacing=${PACIFIC_PACING:-0}
+if [[ ${PACIFIC_PHASE:-0} == 1 ]]; then pacing=1; fi
+if [[ ${PACIFIC_TIMING:-0} == 1 || $pacing == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/timing.patch")
+fi
+if [[ $pacing == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/pace.patch")
+fi
+if [[ ${PACIFIC_PHASE:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/phase.patch")
+    cp "$here/pacific_phase.h" "$src/src/xrt/compositor/main/"
+fi
+if [[ ${PACIFIC_BOUNDED:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/budget.patch")
+    cp "$here/pacific_budget.h" "$src/src/xrt/auxiliary/util/"
 fi
 driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
