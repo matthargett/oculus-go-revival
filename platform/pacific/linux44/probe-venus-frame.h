@@ -4,7 +4,11 @@
 #pragma once
 #include <sys/mman.h>
 #include "msm_ion.h"
+#ifdef PACIFIC_VP9_PROBE
+#include "venus-vp9.h"
+#else
 #include "venus-fixtures.h"
+#endif
 
 enum {
     VF_WIDTH = 1920, VF_HEIGHT = 1080, VF_PTS_US = 234567,
@@ -40,8 +44,12 @@ static int vf_open_ion(void)
     fclose(f);
     if (ok!=2 || maj!=10 || min>255) return -ENODEV;
     dev_t dev=makedev(maj,min);
+#ifdef PACIFIC_VP9_PROBE
+    const char *path="/dev/ion";
+#else
     const char *path="/dev/pacific-ion";
     if (mknod(path,S_IFCHR|0600,dev) && errno!=EEXIST) return -errno;
+#endif
     struct stat st;
     if (lstat(path,&st) || !S_ISCHR(st.st_mode) || st.st_rdev!=dev) return -ENODEV;
     int fd=open(path,O_RDWR|O_NOFOLLOW|O_CLOEXEC);
@@ -263,12 +271,19 @@ static int vf_decode(int fd, int ion, struct vf_port q[2], uint32_t codec)
     report("venus frame streaming");
     rc=vf_submit(fd,&q[1],NULL,0);
     if (rc) return rc;
+#ifdef PACIFIC_VP9_PROBE
+    rc=vf_submit(fd,&q[0],vf_vp9,sizeof(vf_vp9));
+    if (rc) return rc;
+    report("venus frame queued VP90 %zu bytes",sizeof(vf_vp9));
+    return vf_wait(fd,q,VF_VP9_HASH);
+#else
     int hevc=codec==V4L2_PIX_FMT_HEVC;
     rc=vf_submit(fd,&q[0],hevc ? vf_hevc : vf_h264,
                  hevc ? sizeof(vf_hevc) : sizeof(vf_h264));
     if (rc) return rc;
     report("venus frame queued");
     return vf_wait(fd,q,hevc ? VF_HEVC_HASH : VF_H264_HASH);
+#endif
 }
 
 static void probe_venus_frame(void)
@@ -278,8 +293,12 @@ static void probe_venus_frame(void)
     int ion=vf_open_ion();
     if (ion<0) { report("venus frame ion rc=%d",ion); _exit(1); }
     int failed=0;
+#ifdef PACIFIC_VP9_PROBE
+    const uint32_t codecs[]={v4l2_fourcc('V','P','9','0')};
+#else
     const uint32_t codecs[]={V4L2_PIX_FMT_HEVC,V4L2_PIX_FMT_H264};
-    for (unsigned i=0;i<2;i++) {
+#endif
+    for (unsigned i=0;i<sizeof(codecs)/sizeof(codecs[0]);i++) {
         const char *name=(const char *)&codecs[i];
         report("venus frame %.4s begin",name);
         int fd=open(VENUS_NODE,O_RDWR|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);

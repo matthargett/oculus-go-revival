@@ -400,6 +400,13 @@ static void run_app_checks(void) {
 #include "framework-fences.h"
 #endif
 
+#if TEST_VENUS_NODE
+#define PACIFIC_VENUS_NODE_ONLY
+#define report(fmt,...) logmsg(fmt "\n",__VA_ARGS__)
+#include "probe-venus.h"
+#undef report
+#endif
+
 int main(int argc,char **argv) {
 #if TEST_ZYGOTE
     if (argc==2 && !strcmp(argv[1],"--idmap2d")) return idmap_request();
@@ -409,6 +416,12 @@ int main(int argc,char **argv) {
     if (argc!=1) return 2;
     logfd=open("/dev/kmsg",O_WRONLY|O_CLOEXEC);
     if (getuid() || logfd<0) return 1;
+#if TEST_VENUS_NODE
+    // Recovery-shell only. This node is absent from the app device namespace.
+    int vrc=venus_device();
+    if (!vrc && (lchown(VENUS_NODE,2000,2000) || chmod(VENUS_NODE,0600))) vrc=-errno;
+    logmsg("venus shell node rc=%d\n",vrc);
+#endif
 #if TEST_ACTIVITIES && TEST_PACIFIC_CPU
     interactive();
 #endif
