@@ -26,4 +26,12 @@ class PickupTest(unittest.TestCase):
     def test_reject_warp_gap(self):
         a, b = event(1, 5), event(3, 10)
         with self.assertRaisesRegex(ValueError, 'incomplete'):
-            list(pickups(row(a) + row(b), b.pose-a.pose))
+            list(pickups(row(a) + row(b) + f'PacificM F 2 1 8 {a.pose} {a.pose+1} {a.pose+2}\n',
+                         b.pose-a.pose))
+
+    def test_gap_with_positive_evidence_for_every_fence(self):
+        a, b = event(1, 5), event(3, 10)
+        log = row(a) + row(b) + f'PacificM F 2 1 10 {a.pose} {a.pose+1} {a.pose+2}\n'
+        result, = pickups(log, b.pose-a.pose)
+        self.assertEqual(result['missing_warp_records'], 1)
+        self.assertEqual(result['absent_from_warps'], 0)

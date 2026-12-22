@@ -24,8 +24,7 @@ def pickups(log, duration_ns=10_000_000_000):
         if start < active[0].pose:
             continue
         observed = [w for w in rows if start <= w.pose <= end]
-        if any(b.system != a.system + 1 for a, b in zip(observed, observed[1:])):
-            raise ValueError('incomplete compositor history')
+        warp_gaps = sum(b.system-a.system-1 for a, b in zip(observed, observed[1:]))
         window = [v for v in fences if v.mode == mode and start <= v.before and v.scheduled <= end]
         if not window:
             continue
@@ -36,12 +35,17 @@ def pickups(log, duration_ns=10_000_000_000):
         sources = {w.source for w in active}
         # A source missing at the very end can still be waiting for its first pickup.
         unseen = [v for v in window if v.display not in sources]
+        # A gap cannot negate a positive match. Never classify a source
+        # as lost when the missing record might contain it.
+        if warp_gaps and unseen:
+            raise ValueError('incomplete compositor history')
         skipped = [v for v in unseen if v.display < active[-1].source]
         skipped_ids = {v.display for v in skipped}
         gaps = [b.scheduled-a.scheduled for a, b in zip(window, window[1:]) if a.display in skipped_ids]
         trials = [(old, left, right, cleared) for old, new, left, right, cleared in holds
                   if start <= left <= right <= end]
         yield dict(window=number, mode=mode, start_ns=start, end_ns=end, fences=len(window),
+                   missing_warp_records=warp_gaps,
                    late=sum(v.scheduled > v.display for v in window),
                    absent_from_warps=len(skipped), unresolved=len(unseen)-len(skipped),
                    next_observed_schedule_ms=stats(gaps), scheduled_minus_display_ms=stats(

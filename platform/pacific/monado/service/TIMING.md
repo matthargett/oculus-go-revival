@@ -165,6 +165,8 @@ contained entirely inside the interval. Check scheduled timestamps
 against all successful warps in that session. A timestamp missing
 despite a newer source being used is absent from warps. A missing
 tail that may be pending is unresolved. A hold's cleared flag alone
-proves neither pickup nor scanout. The parser assumes a complete
-single-client log with monotonic source timestamps. Run
+proves neither pickup nor scanout. Use a single-client log
+with monotonic source timestamps. A warp record gap is reported and
+allowed only when every observed scheduled source has positive evidence
+of pickup. A gap and any unobserved source fail the analysis. Run
 `python3 -B -m unittest test_pickup` to exercise gap and boundary handling.
