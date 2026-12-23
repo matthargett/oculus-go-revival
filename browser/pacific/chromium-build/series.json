@@ -1,0 +1,22 @@
+{
+  "pins": {
+    "chromium": "b8b3d567f935b5119cf60ac377e3b9cfcc8bc657",
+    "dawn": "08ce7086e35ffafb3058289d36752e6a2882fb54",
+    "angle": "b8bf89707a24473f414051bf05af884ea788d2dc",
+    "sample": "6d548461574f733e2d0578deb32b6f0387735dab"
+  },
+  "series": [
+    {"name": "view-instancing-dawn", "tree": "dawn", "generated": "dawn.patch"},
+    {"name": "adreno-clear", "tree": "dawn", "patch": "../view-instancing/adreno-clear.patch", "optional": true},
+    {"name": "monado-ahb-layout-dawn", "tree": "dawn", "patch": "../monado-ahb-layout/dawn.patch"},
+    {"name": "view-instancing-chromium", "tree": "chromium", "generated": "chromium.patch"},
+    {"name": "missing-image", "tree": "chromium", "patch": "../missing-image/missing-image.patch"},
+    {"name": "foreground", "tree": "chromium", "patch": "../foreground/foreground.patch"},
+    {"name": "media-delivery", "tree": "chromium", "patch": "immersive-delivery-combined.patch"},
+    {"name": "monado-ahb", "tree": "chromium", "patch": "../monado-ahb/chromium.patch"},
+    {"name": "monado-ahb-layout-chromium", "tree": "chromium", "patch": "../monado-ahb-layout/chromium.patch"},
+    {"name": "monado-ahb-layout-blink", "tree": "chromium", "patch": "../monado-ahb-layout/blink.patch"},
+    {"name": "angle-multiview", "tree": "angle", "patch": "../angle/native.patch", "optional": true},
+    {"name": "view-instancing-sample", "tree": "sample", "generated": "sample.patch"}
+  ]
+}
