@@ -106,6 +106,51 @@ off remote compilation and static analysis. It also sets
 to avoid compiling the 32-bit libraries. The resulting WebView is 64-bit
 only. Set it back to `true` before relying on WebView in 32-bit apps.
 
+## Optimised builds
+
+The plain build matches the installed snapshot: `-O2`, no link-time
+optimisation, no profile. At this revision Chromium enables ThinLTO and
+profile use only when `is_official_build` is set, and compiles arm64
+Android for speed either way (`is_high_end_android`). `PACIFIC_VARIANT`
+selects one of four builds. Each has its own output directory, so a
+second variant needs about 25 GB more disk and a full recompile.
+
+| Variant | Adds | Output | Deliverables |
+| --- | --- | --- | --- |
+| `release` | nothing (default) | `out/Pacific` | `deliver/` |
+| `official` | ThinLTO and Chrome's stock Android arm64 profile | `out/PacificOfficial` | `deliver-official/` |
+| `pgo-gen` | profile recording (slow, for training runs only) | `out/PacificPgoGen` | `deliver-pgo-gen/` |
+| `pgo-use` | ThinLTO and the profile merged by the `profile` stage | `out/PacificPgo` | `deliver-pgo/` |
+
+Chrome's stock profile is trained on Chromium's own benchmark set on
+Android. It is unlikely to cover WebXR, the OpenXR backend or much of
+Dawn, which is where this headset spends its time. The trained path is:
+
+```sh
+PACIFIC_VARIANT=pgo-gen bash build.sh gen build collect
+# Install deliver-pgo-gen/ChromePublic.apk in the lab and run
+# ../workloads/train.mjs there. Copy the pulled tar files to $PACIFIC_WORK/profraw.
+PACIFIC_VARIANT=pgo-use bash build.sh profile gen build collect
+```
+
+`profile` merges every `.profraw` under `$PACIFIC_WORK/profraw` with the
+checkout's own `llvm-profdata`, which must be the toolchain that built
+the instrumented APK. By default it then merges Chrome's stock profile,
+scaling the headset profile so both carry the same total count. Set
+`PACIFIC_PGO_STOCK=0` to use the headset profile alone. It writes
+`profile/summary.txt` with counts of executed functions whose names
+contain `dawn`, `openxr`, `xrframe`, `xrsession`, `webgpu` and `wasm`.
+Zero in any of those rows means the training runs missed that code.
+
+`gen` records the resolved optimisation arguments in
+`optimisation-<variant>.txt`. Check there that `use_thin_lto` and
+`chrome_pgo_phase` are what the variant promises before spending hours
+on the build.
+
+Not covered: the arm64 baseline stays `armv8-a` with no Kryo tuning,
+and the instrumented build's profile of the browser process itself is
+unverified on Android (see [the workloads](../workloads/README.md)).
+
 ## What you get, and what it does not change
 
 * **ChromePublic.apk**, package `org.chromium.chrome`. `collect` prints
@@ -135,5 +180,11 @@ that contain every file the patches name:
 * `test_series.py` passed. `build.sh check` refused a 60 GB, 4-core
   machine as intended.
 
-Not run: `deps`, `fetch`, `gen`, `build`, `tests`, `collect`. In
-particular the full-history-free sync and the build itself are unproven.
+On 25 December 2026 the `profile` stage merged stand-in profiles from a
+tar archive and a loose file, applied the equal-weight merge with a
+stand-in stock profile, and listed only executed functions. The variant
+arguments were not run through `gn`.
+
+Not run: `deps`, `fetch`, `gen`, `build`, `tests`, `collect`, for any
+variant. In particular the full-history-free sync, the stock profile
+download and the builds themselves are unproven.

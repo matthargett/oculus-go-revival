@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Drive the staged workload pages on the headset's Chromium over DevTools,
+// with the scripted controller, then flush and pull PGO profiles.
+// Use only in the disposable RAM-boot lab: it grants the VR permission to the
+// loopback site and opens an ADB reverse port. Both are undone on exit.
+//
+//   node train.mjs --plan pgo --seconds 45 --dump --pull out/profraw
+//   node train.mjs --only babylon-webgpu,playcanvas-webgl2 --seconds 120
+//
+// Environment: ANDROID_SERIAL (default PACIFICRAM), PACIFIC_PACKAGE
+// (default org.chromium.chrome), PACIFIC_SITE_PORT (default 37920).
+// Start Chromium first with the lab launcher and the flags in README.md.
+import fs from 'node:fs';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {setTimeout as wait} from 'node:timers/promises';
+import {serve} from './serve.mjs';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+export function parse(argv) {
+  const o = {plan: 'pgo', seconds: 45, only: null, dump: false, pull: null, manifest: path.join(here, 'workloads.json')};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--dump') o.dump = true;
+    else if (['--plan', '--seconds', '--only', '--pull', '--manifest'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
+    else throw Error(`unknown argument ${a}`);
+  }
+  o.seconds = Number(o.seconds);
+  if (!(o.seconds >= 5 && o.seconds <= 900)) throw Error('--seconds must be 5..900');
+  if (o.only) o.only = o.only.split(',');
+  return o;
+}
+
+// Runs for a plan: every manifest entry in it that the trainer can serve itself.
+export function select(manifest, o) {
+  const ids = o.only ?? manifest.plans[o.plan];
+  if (!ids) throw Error(`no plan ${o.plan}`);
+  return ids.map(id => {
+    const w = manifest.workloads.find(w => w.id === id);
+    if (!w) throw Error(`no workload ${id}`);
+    if (!w.page) throw Error(`${id} is not served by this trainer: ${w.note || 'see workloads.json'}`);
+    return w;
+  });
+}
+
+async function main() {
+  const o = parse(process.argv.slice(2));
+  const runs = select(JSON.parse(fs.readFileSync(o.manifest, 'utf8')), o);
+  const serial = process.env.ANDROID_SERIAL || 'PACIFICRAM', pkg = process.env.PACIFIC_PACKAGE || 'org.chromium.chrome';
+  const sitePort = Number(process.env.PACIFIC_SITE_PORT || 37920), origin = `http://127.0.0.1:${sitePort}`;
+  const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], {encoding: 'utf8', maxBuffer: 1 << 30}).trim();
+  const out = record => console.log(JSON.stringify({t: Date.now(), ...record}));
+  const shim = fs.readFileSync(path.join(here, 'xr-input.js'), 'utf8');
+
+  const {server, port} = await serve(path.join(here, 'build/site'));
+  adb('reverse', `tcp:${sitePort}`, `tcp:${port}`);
+  const devtools = adb('forward', 'tcp:0', 'localabstract:chrome_devtools_remote');
+  let ws, failed = false;
+  try {
+    const version = await (await fetch(`http://127.0.0.1:${devtools}/json/version`)).json();
+    out({browser: version.Browser, command: version['Protocol-Version']});
+    ws = new WebSocket(version.webSocketDebuggerUrl.replace(/:\/\/[^/]+/, `://127.0.0.1:${devtools}`));
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(Error('DevTools socket failed')); });
+    let next = 1;
+    const pending = new Map();
+    ws.onmessage = m => {
+      const msg = JSON.parse(m.data), p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      msg.error ? p.reject(Error(`${p.method}: ${msg.error.message}`)) : p.resolve(msg.result);
+    };
+    const call = (method, params = {}, sessionId, limit = 30000) => new Promise((resolve, reject) => {
+      const id = next++, timer = setTimeout(() => { pending.delete(id); reject(Error(`${method}: timeout`)); }, limit);
+      pending.set(id, {method, resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); }});
+      ws.send(JSON.stringify({id, method, params, sessionId}));
+    });
+
+    await call('Browser.grantPermissions', {permissions: ['vr'], origin});
+    const {targetId} = await call('Target.createTarget', {url: 'about:blank'});
+    const {sessionId} = await call('Target.attachToTarget', {targetId, flatten: true});
+    const page = (method, params, limit) => call(method, params, sessionId, limit);
+    const evaluate = async (expression, userGesture = false, limit = 30000) => {
+      const r = await page('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true, userGesture}, limit);
+      if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description?.slice(0, 300) || 'page exception');
+      return r.result.value;
+    };
+    await page('Page.enable');
+    await page('Page.addScriptToEvaluateOnNewDocument', {source: shim});
+
+    for (const w of runs) {
+      const record = {id: w.id, page: w.page, seconds: o.seconds};
+      try {
+        await page('Page.bringToFront');
+        await page('Page.navigate', {url: `${origin}/${w.page}`});
+        const until = Date.now() + 180000;
+        while (!await evaluate('globalThis.__pacificWorkload?.ready === true').catch(() => false)) {
+          if (Date.now() > until) throw Error('page never became ready');
+          await wait(500);
+        }
+        record.inline = await evaluate('({...__pacificWorkload.status})');
+        await evaluate('__pacificWorkload.enterXR()', true, 60000);
+        await wait(o.seconds * 1000);
+        record.xr = await evaluate('({...__pacificWorkload.status})');
+        record.input = await evaluate('({...__pacificInput.stats})');
+        await evaluate('__pacificWorkload.exitXR()', false, 20000).catch(e => { record.exit = e.message; });
+        // A run that drew no XR frames or took no input trains the wrong code.
+        record.ok = record.xr.xrFrames > 0 && record.xr.selects > 0 && record.input.select > 0 && !record.xr.errors?.length;
+      } catch (e) { record.ok = false; record.error = e.message; }
+      failed ||= !record.ok;
+      out(record);
+    }
+    await page('Page.navigate', {url: 'about:blank'}).catch(() => {});
+
+    if (o.dump) {
+      // Child processes write on request. Whether the browser process also
+      // writes here is unverified on Android: check the pulled file names.
+      await call('NativeProfiling.dumpProfilingDataOfAllProcesses', {}, undefined, 300000);
+      out({dumped: true});
+    }
+    if (o.pull) {
+      const dir = process.env.PACIFIC_PROFILE_DIR || `/data/data/${pkg}/cache/pgo_profiles`;
+      fs.mkdirSync(o.pull, {recursive: true});
+      const tar = execFileSync('adb', ['-s', serial, 'exec-out', 'tar', '-C', dir, '-cf', '-', '.'], {maxBuffer: 1 << 31});
+      const file = path.join(o.pull, `profraw-${Date.now()}.tar`);
+      fs.writeFileSync(file, tar);
+      out({pulled: file, bytes: tar.length, names: adb('shell', 'ls', '-l', dir).split('\n').slice(0, 40)});
+    }
+    await call('Target.closeTarget', {targetId}).catch(() => {});
+  } finally {
+    try { if (ws?.readyState === 1) ws.send(JSON.stringify({id: 0, method: 'Browser.resetPermissions'})); await wait(200); ws?.close(); } catch {}
+    for (const args of [['forward', '--remove', `tcp:${devtools}`], ['reverse', '--remove', `tcp:${sitePort}`]])
+      try { adb(...args); } catch (e) { console.error(`cleanup failed: adb ${args.join(' ')}`); failed = true; }
+    server.close();
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) await main();
