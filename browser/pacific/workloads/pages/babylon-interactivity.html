@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Babylon.js UMD workload: glTF KHR_interactivity graphs, PBR material extensions and WASM asset
+     decoders in WebXR. ?api=webgpu|webgl2 &load=low|mid|high &model=a,b &transmission=0|1 &msaa=0|1 &scale=n &xrlayers=1 -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Babylon.js glTF interactivity workload</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0f17; overflow: hidden; }
+  #view { width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+  #enter-xr { position: fixed; left: 16px; bottom: 16px; padding: 12px 20px; font: 16px sans-serif; }
+  #note { position: fixed; left: 16px; top: 12px; margin: 0; color: #cfd6e6; font: 12px monospace; white-space: pre-wrap; }
+</style>
+<canvas id="view"></canvas>
+<pre id="note">loading</pre>
+<button id="enter-xr" disabled>Enter XR</button>
+<!-- The engine and its glTF loader are the UMD builds, as classic scripts. Babylon adds the decoder and
+     physics glue (Draco, KTX2, meshopt, Havok) itself, also as classic scripts or importScripts. -->
+<script src="../vendor/babylon/9.40.0/babylon.js"></script>
+<script src="../vendor/babylon/9.40.0/loaders/babylonjs.loaders.min.js"></script>
+<script type="module" src="babylon-interactivity.js"></script>
+</html>

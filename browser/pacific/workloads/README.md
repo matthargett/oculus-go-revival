@@ -14,7 +14,7 @@ off its own origin.
 
 | Workload | Engine at the pin | Graphics API | Module formats |
 | --- | --- | --- | --- |
-| `pages/babylon-interactivity.html` | Babylon.js 9.40.0, glTF `KHR_interactivity` and material extensions | WebGPU, WebGL2 | UMD scripts, WASM through script glue |
+| `pages/babylon-interactivity.html` | Babylon.js 9.40.0, glTF `KHR_interactivity` graphs with anisotropy, iridescence, sheen and clearcoat models | WebGPU, WebGL2 | UMD scripts, Draco and KTX2 WASM through worker script glue |
 | `pages/playcanvas-vat.html` | PlayCanvas 2.25.0, vertex-animation-texture crowd | WebGPU, WebGL2 | native ES modules, Jolt WASM from an ES module |
 | `pages/three-radiance.html` | three.js r188 with the radiance-cascades module from an open upstream pull request | WebGPU only | ES modules, CommonJS (Rapier) with embedded WASM |
 
@@ -51,7 +51,8 @@ node --test
 PACIFIC_IWER=/path/to/iwer/build/iwer.min.js node smoke.mjs 'pages/playcanvas-vat.html?api=webgpu' 10
 ```
 
-`stage.mjs` builds `build/site` (about 17 MiB before the Babylon files).
+`stage.mjs` builds `build/site`, about 74 MiB including the heavier
+`load=mid` and `load=high` assets. The `low` pages download 9 to 20 MB each.
 `smoke.mjs` enters an emulated session with the scripted controller and
 fails unless XR frames were drawn, the scene acted on `select`, and
 nothing was requested off-site.
