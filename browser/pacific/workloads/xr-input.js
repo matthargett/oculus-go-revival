@@ -10,37 +10,46 @@
     mode: 'replace',            // 'replace' hides real sources, 'add' keeps them
     handedness: 'right',
     profiles: ['oculus-go', 'generic-trigger-touchpad'],
-    position: [0.2, -0.3, -0.25], // metres in the session's local space
-    yawDeg: 35, pitchDeg: 18, pitchBiasDeg: -5,
+    space: 'local',             // reference space the position is given in
+    position: [0.2, -0.3, -0.25], // metres in that space
+    yawDeg: 35, pitchDeg: 18, yawBiasDeg: 0, pitchBiasDeg: -5,
     yawPeriodMs: 7000, pitchPeriodMs: 4300,
     startDelayMs: 500,
-    triggerEveryMs: 1500, triggerHoldMs: 150,
+    triggerEveryMs: 1500, triggerHoldMs: 150, // 0 = no timed presses, use press()
     padEveryMs: 4000, padHoldMs: 200, padOrbitMs: 3000, padTouchDuty: 0.6,
   };
+  const sessions = new Set();
   const stats = {installed: 0, sessions: 0, announced: 0, frames: 0, poses: 0,
     selectstart: 0, select: 0, selectend: 0, padClicks: 0, errors: []};
-  const api = g.__pacificInput = {config: Object.assign({}, defaults, g.__pacificInputConfig), stats, install, timeline};
+  // config may be changed while a session runs. press() asks for one trigger
+  // pull on the next frame. end() ends the immersive sessions seen so far.
+  const api = g.__pacificInput = {config: Object.assign({}, defaults, g.__pacificInputConfig), stats, install, timeline,
+    press(ms = 250) { api.pending = ms; },
+    end() { return Promise.all([...sessions].map(s => s.end().catch(() => {}))); }};
 
   // State at ms after the controller appears. Pure, so a host test can replay it.
   function timeline(ms, c = api.config) {
     const t = Math.max(0, ms - c.startDelayMs), live = ms >= c.startDelayMs;
     const rad = Math.PI / 180;
-    const yaw = c.yawDeg * rad * Math.sin(2 * Math.PI * t / c.yawPeriodMs);
+    const every = v => v > 0 && isFinite(v);
+    const yaw = (c.yawBiasDeg + c.yawDeg * Math.sin(2 * Math.PI * t / c.yawPeriodMs)) * rad;
     const pitch = (c.pitchBiasDeg + c.pitchDeg * Math.sin(2 * Math.PI * t / c.pitchPeriodMs)) * rad;
-    const trigger = live && t % c.triggerEveryMs < c.triggerHoldMs;
+    const timed = every(c.triggerEveryMs), padTimed = every(c.padEveryMs);
+    const trigger = live && timed && t % c.triggerEveryMs < c.triggerHoldMs;
     const padPhase = (t % c.padOrbitMs) / c.padOrbitMs;
     const touched = live && padPhase < c.padTouchDuty;
     const angle = 2 * Math.PI * padPhase / c.padTouchDuty;
-    const padPressed = live && t % c.padEveryMs >= c.padEveryMs - c.padHoldMs;
+    const padPressed = live && padTimed && t % c.padEveryMs >= c.padEveryMs - c.padHoldMs;
     const sy = Math.sin(yaw / 2), cy = Math.cos(yaw / 2), sp = Math.sin(pitch / 2), cp = Math.cos(pitch / 2);
     return {
       // Yaw about +Y, then pitch about the rotated X axis.
       orientation: {x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp},
       position: {x: c.position[0], y: c.position[1], z: c.position[2]},
-      trigger, touched: touched || padPressed, padPressed, live,
+      trigger, touched: touched || padPressed, padPressed, live, timed: live && timed, padTimed: live && padTimed,
       // Press windows open at the start of each cycle. tick() uses the cycle
       // numbers to deliver a press the frame clock stepped over.
-      triggerCycle: Math.floor(t / c.triggerEveryMs), padCycle: Math.floor((t + c.padHoldMs) / c.padEveryMs),
+      triggerCycle: timed ? Math.floor(t / c.triggerEveryMs) : 0,
+      padCycle: padTimed ? Math.floor((t + c.padHoldMs) / c.padEveryMs) : 0,
       axes: touched || padPressed ? [0.8 * Math.cos(angle), 0.8 * Math.sin(angle)] : [0, 0],
     };
   }
@@ -83,7 +92,10 @@
     const request = XRSystem && XRSystem.prototype.requestSession;
     if (request) XRSystem.prototype.requestSession = function (mode, ...rest) {
       const p = request.call(this, mode, ...rest);
-      if (mode !== 'inline') p.then(s => { immersive.add(s); stats.sessions++; }, () => {});
+      if (mode !== 'inline') p.then(s => {
+        immersive.add(s); sessions.add(s); stats.sessions++;
+        s.addEventListener('end', () => sessions.delete(s));
+      }, () => {});
       return p;
     };
 
@@ -99,7 +111,8 @@
         targetRaySpace: state.ray, gripSpace: state.grip, profiles: Object.freeze([...api.config.profiles]),
         gamepad: state.gamepad, hand: null, skipRendering: false});
       states.set(session, state);
-      session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'))
+      session.requestReferenceSpace(api.config.space).catch(() => session.requestReferenceSpace('local'))
+        .catch(() => session.requestReferenceSpace('viewer'))
         .then(space => { state.local = space; }, fail);
       return state;
     }
@@ -134,9 +147,13 @@
         emit(state, 'inputsourceschange', null, {added: [state.source], removed});
       }
       const now = state.now = timeline(t - state.t0), pad = state.gamepad, [trigger, , touchpad] = pad.buttons;
-      const wasDown = state.trigger.on, wasPad = state.pad.on;
-      const down = latch(state.trigger, now.triggerCycle, now.trigger, now.live);
-      const click = latch(state.pad, now.padCycle, now.padPressed, now.live);
+      const wasDown = !!state.down, wasPad = state.pad.on;
+      if (api.pending) { state.manual = {until: t + api.pending, frames: 0}; api.pending = 0; }
+      const manual = !!state.manual && (state.manual.frames++ < 1 || t < state.manual.until);
+      if (!manual) state.manual = null;
+      const down = latch(state.trigger, now.triggerCycle, now.trigger, now.timed) || manual;
+      const click = latch(state.pad, now.padCycle, now.padPressed, now.padTimed);
+      state.down = down;
       pad.timestamp = t; pad.axes[0] = now.axes[0]; pad.axes[1] = now.axes[1];
       trigger.pressed = trigger.touched = down; trigger.value = down ? 1 : 0;
       touchpad.pressed = click; touchpad.touched = now.touched || click; touchpad.value = click ? 1 : 0;

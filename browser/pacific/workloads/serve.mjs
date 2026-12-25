@@ -16,6 +16,7 @@ export function serve(root, port = 0) {
     if (url.pathname === '/favicon.ico') { res.writeHead(204).end(); return; }
     let file;
     try { file = fs.realpathSync(path.join(root, decodeURIComponent(url.pathname))); } catch { file = null; }
+    if (file && url.pathname.endsWith('/') && fs.existsSync(path.join(file, 'index.html'))) file = path.join(file, 'index.html');
     if (!['GET', 'HEAD'].includes(req.method) || !file || !(file + path.sep).startsWith(root + path.sep) ||
         !fs.statSync(file).isFile()) {
       res.writeHead(404).end();

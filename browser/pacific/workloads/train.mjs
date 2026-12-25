@@ -7,9 +7,13 @@
 //   node train.mjs --plan pgo --seconds 45 --dump --pull out/profraw
 //   node train.mjs --only babylon-webgpu,playcanvas-webgl2 --seconds 120
 //
+//   node train.mjs --external ../private/app.workload.json --seconds 120
+//
 // Environment: ANDROID_SERIAL (default PACIFICRAM), PACIFIC_PACKAGE
 // (default org.chromium.chrome), PACIFIC_SITE_PORT (default 37920).
 // Start Chromium first with the lab launcher and the flags in README.md.
+// Desktop dry run, no headset and no adb: PACIFIC_DEVTOOLS=http://127.0.0.1:9222
+// with PACIFIC_IWER=/path/to/iwer.min.js for an emulated XR runtime.
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -18,11 +22,12 @@ import {serve} from './serve.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 export function parse(argv) {
-  const o = {plan: 'pgo', seconds: 45, only: null, dump: false, pull: null, manifest: path.join(here, 'workloads.json')};
+  const o = {plan: 'pgo', seconds: 45, only: null, dump: false, pull: null, external: null,
+    manifest: path.join(here, 'workloads.json')};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dump') o.dump = true;
-    else if (['--plan', '--seconds', '--only', '--pull', '--manifest'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
+    else if (['--plan', '--seconds', '--only', '--pull', '--manifest', '--external'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
     else throw Error(`unknown argument ${a}`);
   }
   o.seconds = Number(o.seconds);
@@ -31,8 +36,36 @@ export function parse(argv) {
   return o;
 }
 
+// An app kept outside this repository: see README.md, "External apps".
+export function external(file) {
+  const w = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const key of ['id', 'page', 'api', 'formats']) if (!w[key]) throw Error(`${file}: missing ${key}`);
+  if (!w.enter?.click && !w.enter?.expression) throw Error(`${file}: enter needs click or expression`);
+  for (const r of w.routes ?? []) {
+    if (!/^https?:\/\/[^*]+\*$|^https?:\/\/\*\.[^*]+\/\*$/.test(r.pattern)) throw Error(`${file}: route pattern ${r.pattern}`);
+    if ([r.dir, r.status, r.fail].filter(v => v !== undefined).length !== 1) throw Error(`${file}: route ${r.pattern} needs one of dir, status, fail`);
+  }
+  return {...w, external: true};
+}
+
+// Where an intercepted URL is answered from. Null when no route matches.
+export function route(routes, url) {
+  for (const r of routes ?? []) {
+    const [head, tail] = r.pattern.split('*.');
+    const prefix = tail === undefined ? r.pattern.slice(0, -1) : null;
+    const u = new URL(url);
+    if (prefix ? !url.startsWith(prefix) : !(url.startsWith(head) && (u.hostname + '/').endsWith('.' + tail.slice(0, -1)))) continue;
+    if (r.dir === undefined) return r;
+    const rest = decodeURIComponent((prefix ? url.slice(prefix.length) : u.pathname.slice(1)).split(/[?#]/)[0]);
+    if (rest.split('/').includes('..')) return {status: 404};
+    return {...r, file: path.posix.join(r.dir, rest)};
+  }
+  return null;
+}
+
 // Runs for a plan: every manifest entry in it that the trainer can serve itself.
 export function select(manifest, o) {
+  if (o.external) return [external(o.external)];
   const ids = o.only ?? manifest.plans[o.plan];
   if (!ids) throw Error(`no plan ${o.plan}`);
   return ids.map(id => {
@@ -52,9 +85,12 @@ async function main() {
   const out = record => console.log(JSON.stringify({t: Date.now(), ...record}));
   const shim = fs.readFileSync(path.join(here, 'xr-input.js'), 'utf8');
 
-  const {server, port} = await serve(path.join(here, 'build/site'));
-  adb('reverse', `tcp:${sitePort}`, `tcp:${port}`);
-  const devtools = adb('forward', 'tcp:0', 'localabstract:chrome_devtools_remote');
+  const site = path.join(here, 'build/site'), desktop = process.env.PACIFIC_DEVTOOLS;
+  const {server, port} = await serve(site, desktop ? sitePort : 0);
+  if (!desktop) adb('reverse', `tcp:${sitePort}`, `tcp:${port}`);
+  const devtools = desktop ? new URL(desktop).port : adb('forward', 'tcp:0', 'localabstract:chrome_devtools_remote');
+  const iwer = desktop && process.env.PACIFIC_IWER ? fs.readFileSync(process.env.PACIFIC_IWER, 'utf8') +
+    ';globalThis.__iwer = new IWER.XRDevice(IWER.metaQuest3, {stereoEnabled: true}); __iwer.installRuntime({forceInstall: true});' : '';
   let ws, failed = false;
   try {
     const version = await (await fetch(`http://127.0.0.1:${devtools}/json/version`)).json();
@@ -63,8 +99,10 @@ async function main() {
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(Error('DevTools socket failed')); });
     let next = 1;
     const pending = new Map();
+    let onEvent = () => {};
     ws.onmessage = m => {
       const msg = JSON.parse(m.data), p = pending.get(msg.id);
+      if (msg.method) onEvent(msg);
       if (!p) return;
       pending.delete(msg.id);
       msg.error ? p.reject(Error(`${p.method}: ${msg.error.message}`)) : p.resolve(msg.result);
@@ -75,7 +113,6 @@ async function main() {
       ws.send(JSON.stringify({id, method, params, sessionId}));
     });
 
-    await call('Browser.grantPermissions', {permissions: ['vr'], origin});
     const {targetId} = await call('Target.createTarget', {url: 'about:blank'});
     const {sessionId} = await call('Target.attachToTarget', {targetId, flatten: true});
     const page = (method, params, limit) => call(method, params, sessionId, limit);
@@ -85,27 +122,93 @@ async function main() {
       return r.result.value;
     };
     await page('Page.enable');
-    await page('Page.addScriptToEvaluateOnNewDocument', {source: shim});
+    const click = async selector => {
+      const box = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
+        return r && {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()`);
+      if (!box) throw Error(`no element ${selector}`);
+      // A real pointer click, so the page gets user activation the way a person gives it.
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await page('Input.dispatchMouseEvent', {type, x: box.x, y: box.y, button: 'left', clickCount: 1});
+    };
 
     for (const w of runs) {
-      const record = {id: w.id, page: w.page, seconds: o.seconds};
+      const record = {id: w.id, page: w.page, seconds: o.seconds}, unrouted = new Set(), answered = {};
+      // Babylon's stock XR button only appears on https or on the host name localhost.
+      const base = `http://${w.host || '127.0.0.1'}:${sitePort}`;
+      let script;
       try {
+        await call('Browser.grantPermissions', {permissions: ['vr'], origin: base});
+        const config = w.input ? `globalThis.__pacificInputConfig = ${JSON.stringify(w.input)};` : '';
+        script = (await page('Page.addScriptToEvaluateOnNewDocument', {source: `${iwer}\n${config}\n${shim}\n${w.probe ?? ''}`})).identifier;
+        if (w.routes?.length) {
+          // Answer the app's other hosts from staged files, so an offline headset
+          // behaves like a connected one and no telemetry leaves the lab.
+          onEvent = msg => {
+            if (msg.method !== 'Fetch.requestPaused') return;
+            const {requestId, request} = msg.params, r = route(w.routes, request.url);
+            const headers = [{name: 'Access-Control-Allow-Origin', value: '*'}, {name: 'Cross-Origin-Resource-Policy', value: 'cross-origin'}];
+            let reply;
+            if (!r) { unrouted.add(new URL(request.url).origin); reply = ['Fetch.continueRequest', {requestId}]; }
+            else if (r.fail) reply = ['Fetch.failRequest', {requestId, errorReason: r.fail}];
+            else {
+              const file = r.file && path.join(site, r.file), found = file && fs.existsSync(file) && fs.statSync(file).isFile();
+              const code = r.file ? (found ? 200 : 404) : r.status;
+              answered[`${r.pattern} ${code}`] = (answered[`${r.pattern} ${code}`] || 0) + 1;
+              reply = ['Fetch.fulfillRequest', {requestId, responseCode: code, responseHeaders: headers,
+                body: (found ? fs.readFileSync(file) : Buffer.from(r.body ?? '')).toString('base64')}];
+            }
+            call(reply[0], reply[1], sessionId).catch(() => {});
+          };
+          await page('Fetch.enable', {patterns: w.routes.map(r => ({urlPattern: r.pattern}))});
+        }
         await page('Page.bringToFront');
-        await page('Page.navigate', {url: `${origin}/${w.page}`});
-        const until = Date.now() + 180000;
-        while (!await evaluate('globalThis.__pacificWorkload?.ready === true').catch(() => false)) {
+        await page('Page.navigate', {url: `${base}/${w.page}`});
+        const ready = w.external ? `!!document.querySelector(${JSON.stringify(w.ready?.selector ?? w.enter.click)})` :
+          'globalThis.__pacificWorkload?.ready === true';
+        const until = Date.now() + (w.ready?.timeoutSeconds ?? 180) * 1000;
+        while (!await evaluate(ready).catch(() => false)) {
           if (Date.now() > until) throw Error('page never became ready');
           await wait(500);
         }
-        record.inline = await evaluate('({...__pacificWorkload.status})');
-        await evaluate('__pacificWorkload.enterXR()', true, 60000);
-        await wait(o.seconds * 1000);
-        record.xr = await evaluate('({...__pacificWorkload.status})');
-        record.input = await evaluate('({...__pacificInput.stats})');
-        await evaluate('__pacificWorkload.exitXR()', false, 20000).catch(e => { record.exit = e.message; });
-        // A run that drew no XR frames or took no input trains the wrong code.
-        record.ok = record.xr.xrFrames > 0 && record.xr.selects > 0 && record.input.select > 0 && !record.xr.errors?.length;
+        if (w.external) {
+          w.enter.click ? await click(w.enter.click) : await evaluate(w.enter.expression, true, 60000);
+          const started = Date.now() + 60000;
+          while (!((await evaluate('__pacificInput.stats.announced')) > 0)) {
+            if (Date.now() > started) throw Error('no immersive session started');
+            await wait(250);
+          }
+          const end = Date.now() + o.seconds * 1000;
+          for (const step of w.steps ?? []) {
+            if (step.config) await evaluate(`void Object.assign(__pacificInput.config, ${JSON.stringify(step.config)})`);
+            if (step.press) await evaluate(`__pacificInput.press(${Number(step.press)})`);
+            if (step.eval) await evaluate(`void (${step.eval})`);
+            if (step.wait) await wait(step.wait);
+          }
+          await wait(Math.max(0, end - Date.now()));
+          record.input = await evaluate('({...__pacificInput.stats})');
+          if (w.status) record.app = await evaluate(w.status).catch(e => e.message);
+          const checked = w.check ? await evaluate(`!!(${w.check})`).catch(() => false) : true;
+          if (w.check) record.check = checked;
+          await evaluate('__pacificInput.end()', false, 20000).catch(e => { record.exit = e.message; });
+          // The app reports nothing itself, so judge by what the session was fed.
+          record.ok = record.input.frames > 0 && record.input.select > 0 && record.input.poses > 0 && checked;
+        } else {
+          record.inline = await evaluate('({...__pacificWorkload.status})');
+          await evaluate('__pacificWorkload.enterXR()', true, 60000);
+          await wait(o.seconds * 1000);
+          record.xr = await evaluate('({...__pacificWorkload.status})');
+          record.input = await evaluate('({...__pacificInput.stats})');
+          await evaluate('__pacificWorkload.exitXR()', false, 20000).catch(e => { record.exit = e.message; });
+          // A run that drew no XR frames or took no input trains the wrong code.
+          record.ok = record.xr.xrFrames > 0 && record.xr.selects > 0 && record.input.select > 0 && !record.xr.errors?.length;
+        }
       } catch (e) { record.ok = false; record.error = e.message; }
+      if (w.routes?.length) {
+        Object.assign(record, {answered, unrouted: [...unrouted]});
+        await page('Fetch.disable').catch(() => {});
+        onEvent = () => {};
+      }
+      if (script) await page('Page.removeScriptToEvaluateOnNewDocument', {identifier: script}).catch(() => {});
       failed ||= !record.ok;
       out(record);
     }
@@ -128,7 +231,7 @@ async function main() {
     await call('Target.closeTarget', {targetId}).catch(() => {});
   } finally {
     try { if (ws?.readyState === 1) ws.send(JSON.stringify({id: 0, method: 'Browser.resetPermissions'})); await wait(200); ws?.close(); } catch {}
-    for (const args of [['forward', '--remove', `tcp:${devtools}`], ['reverse', '--remove', `tcp:${sitePort}`]])
+    for (const args of desktop ? [] : [['forward', '--remove', `tcp:${devtools}`], ['reverse', '--remove', `tcp:${sitePort}`]])
       try { adb(...args); } catch (e) { console.error(`cleanup failed: adb ${args.join(' ')}`); failed = true; }
     server.close();
   }

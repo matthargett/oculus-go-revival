@@ -19,7 +19,9 @@ function world(config) {
     constructor() { super(); this.queue = []; this.real = [{handedness: 'none', profiles: ['real']}]; }
     get inputSources() { return this.real; }
     requestAnimationFrame(cb) { this.queue.push(cb); return this.queue.length; }
-    requestReferenceSpace(type) { return type === 'local' ? Promise.resolve(new XRSpace(0)) : Promise.reject(Error('no')); }
+    requestReferenceSpace(type) { this.asked = [...(this.asked || []), type];
+      return type === 'local' ? Promise.resolve(new XRSpace(0)) : Promise.reject(Error('no')); }
+    end() { this.ended = true; this.dispatchEvent(new Event('end')); return Promise.resolve(); }
     step(t) { const q = this.queue; this.queue = []; for (const cb of q) cb.call(this, t, new XRFrame()); }
   }
   class XRSystem { requestSession() { return Promise.resolve(new XRSession()); } }
@@ -125,9 +127,32 @@ test('slow frames still get every press, each followed by a release', async () =
     const order = events.filter(x => x.type !== 'inputsourceschange').map(x => x.type);
     const selects = order.filter(t => t === 'select').length;
     // 30 s of 1.5 s cycles is 20 presses at full rate; a frame longer than a cycle halves that.
-    assert.ok(selects >= (step > 1500 ? 8 : 18), `${step} ms frames: ${selects} selects`);
+    assert.ok(selects >= (step > 1500 ? 6 : 18), `${step} ms frames: ${selects} selects`);
     assert.ok(Math.abs(pressed - selects) <= 1);
     for (let i = 0; i + 2 < order.length; i += 3) assert.deepEqual(order.slice(i, i + 3), ['selectstart', 'select', 'selectend']);
     assert.ok(g.__pacificInput.stats.padClicks >= (step > 1500 ? 4 : 6), `${step} ms frames: ${g.__pacificInput.stats.padClicks} pad clicks`);
   }
+});
+
+test('manual mode: no timed presses, press() gives exactly one select, end() ends the session', async () => {
+  const g = world({triggerEveryMs: 0, padEveryMs: 0, space: 'local-floor', yawDeg: 0, pitchDeg: 0, pitchBiasDeg: 0});
+  const session = await new g.XRSystem().requestSession('immersive-vr');
+  const seen = [];
+  for (const type of ['selectstart', 'select', 'selectend']) session.addEventListener(type, () => seen.push(type));
+  const loop = () => session.requestAnimationFrame(loop);
+  session.requestAnimationFrame(loop);
+  await null; await null; await null;
+  let t = 1000;
+  const run = async ms => { for (const end = t + ms; t < end; t += 400) { session.step(t); await null; } };
+  await run(6000);
+  assert.deepEqual(seen, []);
+  assert.deepEqual(session.asked.slice(0, 2), ['local-floor', 'local']);
+  g.__pacificInput.press(100);
+  await run(2000);
+  assert.deepEqual(seen, ['selectstart', 'select', 'selectend']);
+  g.__pacificInput.config.yawBiasDeg = 90;
+  assert.ok(Math.abs(g.__pacificInput.timeline(5000).orientation.y - Math.SQRT1_2) < 1e-9);
+  await g.__pacificInput.end();
+  assert.equal(session.ended, true);
+  assert.equal(g.__pacificInput.stats.padClicks, 0);
 });

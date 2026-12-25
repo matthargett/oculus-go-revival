@@ -19,7 +19,7 @@ off its own origin.
 | `pages/three-radiance.html` | three.js r188 with the radiance-cascades module from an open upstream pull request | WebGPU only | ES modules, CommonJS (Rapier) with embedded WASM |
 
 `workloads.json` also lists what this directory does not serve: the lab's
-own WebGPU scene, Factotum, and Chromium's benchmark set.
+own WebGPU scene, external apps, and Chromium's benchmark set.
 
 Common query parameters: `api=webgpu|webgl2` and `load=low|mid|high`.
 `low` is the only level sized for the headset. Each page exposes
@@ -83,6 +83,40 @@ for the given time, asks the browser to write child-process profiles
 (`NativeProfiling.dumpProfilingDataOfAllProcesses`) and pulls
 `cache/pgo_profiles` as a tar file. It prints one JSON line per run. A
 run counts only if XR frames were drawn and the scene acted on `select`.
+
+## External apps
+
+An app that is private, or built elsewhere, stays out of this repository.
+Describe it in a JSON file kept with the app and pass that file to both
+tools. Nothing in it is copied here.
+
+```sh
+node stage.mjs --external /path/to/app.workload.json
+node train.mjs --external /path/to/app.workload.json --seconds 120 --dump --pull out/profraw
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `api`, `formats` | as in `workloads.json` |
+| `copy` | `[{from, to}]`: built files and mirrored assets to place under `build/site`. `from` is relative to the description file |
+| `page`, `host` | path under the site, and the host name to load it from. Babylon's stock XR button needs `localhost`, not `127.0.0.1` |
+| `routes` | `[{pattern, dir}]`, `[{pattern, status, body}]` or `[{pattern, fail}]`. Requests to other hosts are answered from staged files, with a fixed reply, or failed, through DevTools request interception. Patterns are `https://host/path*` or `https://*.domain/*` |
+| `ready`, `enter` | selector that appears when the app has loaded, and the element to click (a real pointer click) or an expression to run |
+| `input` | initial settings for `xr-input.js`, such as a fixed aim in `local-floor` space with timed presses off |
+| `steps` | after the session starts: `wait` ms, `config` changes, one `press`, or `eval` |
+| `probe`, `status`, `check` | script injected with the controller, an expression recorded at the end, and an expression that must be true for the run to count |
+
+Use routes for every telemetry host the app has, so that training runs
+report nothing. Without an app-side signal the trainer can only confirm
+that the session drew frames and received input, so give `check` a real
+one, for example a rise in instanced draws per frame once playback starts.
+
+To rehearse on a desktop without a headset or adb, start Chromium with
+`--remote-debugging-port=9222` and a software Vulkan adapter, then set
+`PACIFIC_DEVTOOLS=http://127.0.0.1:9222` and `PACIFIC_IWER` as for the
+smoke run. On 25 December 2026 two bundled pages and one external app
+(a webpack-bundled Babylon.js WebGL2 app with a mirrored asset host, an
+input-profile mirror and telemetry answered locally) ran this way.
 
 Known gaps:
 

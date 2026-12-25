@@ -12,6 +12,7 @@ import path from 'node:path';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const flags = new Set(process.argv.slice(2));
+// `--external app.workload.json` also copies that app's files. See README.md.
 const cache = path.join(here, 'build/cache'), site = path.join(here, 'build/site');
 const sha = buf => crypto.createHash('sha256').update(buf).digest('hex');
 let bytes = 0, count = 0;
@@ -43,4 +44,14 @@ for (const name of fs.readdirSync(path.join(here, 'locks')).filter(n => n.endsWi
 }
 fs.cpSync(path.join(here, 'pages'), path.join(site, 'pages'), {recursive: true});
 fs.copyFileSync(path.join(here, 'xr-input.js'), path.join(site, 'xr-input.js'));
+// An app kept outside this repository: copy its built files and mirrored assets.
+const at = process.argv.indexOf('--external');
+if (at > 0) {
+  const file = path.resolve(process.argv[at + 1]), w = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const c of w.copy ?? []) {
+    if (!/^[\w@.+\/-]+$/.test(c.to) || c.to.includes('..')) throw Error(`${file}: bad copy target ${c.to}`);
+    fs.cpSync(path.resolve(path.dirname(file), c.from), path.join(site, c.to), {recursive: true});
+  }
+  console.log(`copied ${w.copy?.length ?? 0} external directories for ${w.id}`);
+}
 console.log(`staged ${count} pinned files, ${(bytes / 1048576).toFixed(1)} MiB, in ${site}`);
