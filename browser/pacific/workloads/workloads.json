@@ -1,8 +1,8 @@
 {
   "note": "Training and benchmark set for the Pacific browser. 'page' entries are served by train.mjs from build/site. Others need the named harness.",
   "plans": {
-    "pgo": ["babylon-webgpu", "babylon-webgl2", "playcanvas-webgpu", "playcanvas-webgl2", "three-radiance-webgpu"],
-    "bench": ["babylon-webgpu", "babylon-webgl2", "playcanvas-webgpu", "playcanvas-webgl2", "three-radiance-webgpu"]
+    "pgo": ["babylon-webgpu", "babylon-webgl2", "playcanvas-webgpu", "playcanvas-webgl2", "three-radiance-webgpu", "audio-worklet-webgl2"],
+    "bench": ["babylon-webgpu", "babylon-webgl2", "playcanvas-webgpu", "playcanvas-webgl2", "three-radiance-webgpu", "audio-worklet-webgl2"]
   },
   "workloads": [
     {"id": "babylon-webgpu", "engine": "Babylon.js", "api": "webgpu", "formats": ["umd", "wasm"],
@@ -15,6 +15,9 @@
      "page": "pages/playcanvas-vat.html?api=webgl2&load=low"},
     {"id": "three-radiance-webgpu", "engine": "three.js", "api": "webgpu", "formats": ["esm", "commonjs", "wasm"],
      "page": "pages/three-radiance.html?api=webgpu&load=low"},
+    {"id": "audio-worklet-webgl2", "engine": "none (raw WebGL2, Web Audio)", "api": "webgl2", "formats": ["esm", "wasm"],
+     "page": "pages/audio-worklet.html?api=webgl2&load=low",
+     "what": "JavaScript and WebAssembly AudioWorklet processors plus a Worker feeding a SharedArrayBuffer ring, HRTF panners driven by the head pose"},
     {"id": "go-demo", "engine": "lab WebGPU scene", "api": "webgpu", "formats": ["esm"],
      "note": "Served by the lab's own sample server. Run it with samples/cdp.mjs and inject ../workloads/xr-input.js next to the observer."},
     {"id": "external-app", "engine": "any", "api": "any", "formats": [],

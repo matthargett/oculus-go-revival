@@ -17,6 +17,7 @@ off its own origin.
 | `pages/babylon-interactivity.html` | Babylon.js 9.40.0, glTF `KHR_interactivity` graphs with anisotropy, iridescence, sheen and clearcoat models | WebGPU, WebGL2 | UMD scripts, Draco and KTX2 WASM through worker script glue |
 | `pages/playcanvas-vat.html` | PlayCanvas 2.25.0, vertex-animation-texture crowd | WebGPU, WebGL2 | native ES modules, Jolt WASM from an ES module |
 | `pages/three-radiance.html` | three.js r188 with the radiance-cascades module from an open upstream pull request | WebGPU only | ES modules, CommonJS (Rapier) with embedded WASM |
+| `pages/audio-worklet.html` | no engine: raw WebGL2 scene, Web Audio graph from GoogleChromeLabs/web-audio-samples | WebGL2 only | ES-module worklets, a classic Worker with a SharedArrayBuffer ring, Emscripten WASM compiled inside the audio worklet scope |
 
 `workloads.json` also lists what this directory does not serve: the lab's
 own WebGPU scene, external apps, and Chromium's benchmark set.
@@ -38,6 +39,47 @@ frame longer than the press still produces one `select`.
 
 It synthesises script-visible input only. It does not exercise the
 OpenXR action path, the HID driver or pose prediction.
+
+## Audio worklets and workers
+
+`pages/audio-worklet.html` runs five upstream processors unmodified: a
+noise generator into a one-pole filter and a bit crusher (JavaScript), a
+supersaw synth (WebAssembly), and a ring-buffer reader fed by a Worker
+through a SharedArrayBuffer. Each source has an HRTF panner at its
+emitter and the listener follows the head pose. `select` on an emitter
+toggles its source. The touchpad sweeps the filter.
+
+`status.audio` holds what a device run should compare: render quanta per
+processor, `realtime` (quanta against wall time), ring underruns and lag,
+and `outputLatency`. The worklet scope has no high-resolution clock, so
+by default only the worst `process()` call is timed, to 1 ms. `?clock=sample`
+adds a Worker that spins for 25 ms in every 500 ms to supply one, and
+`?clock=spin` occupies a whole core. Use neither in a pacing comparison.
+The upstream ring buffer updates shared state without atomics. A negative
+`ringLagFrames.min` is that race, not a device fault.
+
+## Second gamepad: DualSense
+
+`pages/playcanvas-vat.html` also reads the Gamepad API (`pad=auto`, the
+default; `pad=off` disables it). A Sony DualSense (054c:0ce6, Edge
+054c:0df2) is recognised from `Gamepad.id`. The left stick glides the rig,
+R2 sets crowd tempo and throw strength, and Cross or a full R2 pull acts as
+`select`, counted in `status.padSelects`. `status.gamepad` records the id,
+layout, the effect types the actuator lists, and which haptic path ran.
+
+**There is no web API for adaptive triggers.** At the Chromium pin the
+effect types are `dual-rumble` and `trigger-rumble`, and the second is
+for Xbox impulse triggers. `status.gamepad.adaptiveTriggers` is therefore
+`unavailable`, or `webhid-unconfirmed` when `navigator.hid` exists. That
+value proves nothing on this headset: Chromium's Android WebHID backend
+needs Android 17. `pad=hid` writes the DualSense output report through
+WebHID after a click, for desktop use. On the headset the route is the
+project's hidraw bridge (`../../../platform/pacific/SONY.md`) or a
+Chromium patch.
+
+`?test=dualsense` loads `pages/fixtures/virtual-dualsense.js`, a scripted
+stand-in pad. It exists so the code path runs in the desktop check. No
+real pad has been tried.
 
 ## Stage and check on a desktop
 

@@ -3,6 +3,8 @@
 <!--
   PlayCanvas vertex-animation-texture crowd, WebXR workload page.
   ?api=webgpu|webgl2  &load=low|mid|high  &count=N  &scale=S (XR framebuffer scale)  &ffr=0..1  &seed=N
+  &pad=auto|off|hid (gamepad, meant for a DualSense: auto uses the Gamepad API only, hid adds opt-in WebHID)
+  &test=dualsense (test only: scripted virtual gamepad, see fixtures/virtual-dualsense.js)
   Everything is loaded from ../vendor (see locks/playcanvas.json); nothing is fetched off-site.
 -->
 <html lang="en">

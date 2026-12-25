@@ -5,6 +5,9 @@
 // instanced draw: a world matrix and a fractional frame index per character, with positions and
 // normals fetched from an RGBA16U texture in the vertex shader. The viewer stands in the crowd. The
 // trigger ray-picks a character or the ground and throws a ball simulated by Jolt Physics (WebAssembly).
+// A gamepad (meant for a Sony DualSense paired to the headset) can do the same next to the controller:
+// left stick glides, cross or a full R2 pull selects, the R2 travel sets the crowd's tempo. ?pad=off
+// leaves the Gamepad API alone; ?pad=hid adds an opt-in WebHID route to the adaptive triggers.
 // Character: "Low Poly Lumberjack" by Daz, CC BY 4.0, https://sketchfab.com/3d-models/a93a29105fc44bf594f8100b7726bcec
 import * as pc from 'playcanvas';
 import {VatCharacters} from '../vendor/playcanvas/2.25.0/scripts/esm/vat/vat-characters.mjs';
@@ -31,9 +34,17 @@ const preset = LOADS[load];
 const count = Math.round(number('count', preset.count, 1, 10000));
 const xrScale = number('scale', 1, 0.25, 2);      // XR framebuffer scale, 1 = the runtime's recommended size
 const foveation = number('ffr', -1, 0, 1);        // fixed foveation level, left to the runtime when absent
+const padMode = ['off', 'hid'].includes(query.get('pad')) ? query.get('pad') : 'auto';
 
+const noPad = () => ({connected: false, index: -1, id: '', vendor: '', product: '', isDualSense: false, edge: false,
+  mapping: '', buttons: 0, axes: 0, effects: [], adaptiveTriggers: 'unavailable',
+  how: padMode === 'off' ? 'pad=off' : 'no gamepad', r2: 0});   // r2: the analogue trigger now
 const status = {api, backend: '', load, frames: 0, xrFrames: 0, selects: 0, errors: [],
-  count, drawCalls: 0, wasm: '', wasmSteps: 0, space: '', request: null};
+  count, drawCalls: 0, wasm: '', wasmSteps: 0, space: '', request: null, padSelects: 0,
+  // haptics.path: 'adaptive-api' | 'trigger-rumble' | 'dual-rumble' | 'webhid' | 'none'
+  // r2Max and glided (metres the left stick moved the rig) show that the analogue inputs arrived.
+  gamepad: {mode: padMode, pads: 0, ...noPad(), r2Max: 0, glided: 0,
+    haptics: {path: 'none', calls: 0, ok: 0, failed: 0, last: ''}}};
 const fail = (error) => {
   const text = String(error?.message ?? error).slice(0, 200);
   if (status.errors.length < 16 && !status.errors.includes(text)) status.errors.push(text);
@@ -59,6 +70,37 @@ const AREA = Math.max(20, Math.sqrt(count / 0.25));         // side of the squar
 const HALF = AREA / 2;
 const REACH = 15;                                           // furthest ground point the ray can choose
 const WANDER = 0, POSE = 1, SEEK = 2, FLEE = 3;             // what a character is doing
+
+// What a Gamepad is, from the Gamepad API alone. Chromium writes the USB ids into Gamepad.id on every
+// platform, Android included: "<name> (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)"; Firefox writes
+// "054c-0ce6-<name>"; Safari gives a name only. No browser has an adaptive-trigger effect today
+// (GamepadHapticEffectType is "dual-rumble" and "trigger-rumble"), so one is recognised by capability:
+// any other trigger effect a pad lists in vibrationActuator.effects. Failing that, WebHID output
+// reports are the only way to the triggers.
+function describePad(pad) {
+  const id = String(pad.id ?? '');
+  const ids = /Vendor:\s*([0-9a-f]{4})\s+Product:\s*([0-9a-f]{4})/i.exec(id) ?? /^([0-9a-f]{4})-([0-9a-f]{4})-/i.exec(id);
+  const hex = (value, text) => (Number.isInteger(value) ? value.toString(16).padStart(4, '0') : (text ?? '').toLowerCase());
+  const vendor = hex(pad.vendorId, ids?.[1]), product = hex(pad.productId, ids?.[2]);   // attributes of w3c/gamepad#202
+  const isDualSense = vendor ? vendor === '054c' && (product === '0ce6' || product === '0df2') : /dualsense/i.test(id);
+  const edge = isDualSense && (vendor ? product === '0df2' : /edge/i.test(id));
+  const actuator = pad.vibrationActuator;
+  const effects = actuator ? [...(actuator.effects ?? (actuator.type === 'dual-rumble' ? ['dual-rumble'] : []))] : [];
+  const adaptive = effects.find(effect => /adaptive|trigger-(?!rumble)/.test(effect)) ?? '';
+  const listed = `vibrationActuator${actuator ? `.effects [${effects}]` : ' is null'}`;
+  let adaptiveTriggers = 'unavailable', how = `not a DualSense; ${listed}`;
+  if (adaptive) {
+    adaptiveTriggers = 'api';
+    how = `vibrationActuator.effects lists "${adaptive}"`;
+  } else if (isDualSense && typeof navigator.hid?.requestDevice === 'function') {
+    adaptiveTriggers = 'webhid-unconfirmed';
+    how = `no adaptive-trigger effect (${listed}); navigator.hid exists but may have no backend (Android before 17); tried only with ?pad=hid after a click`;
+  } else if (isDualSense) {
+    how = `no adaptive-trigger effect (${listed}) and no navigator.hid`;
+  }
+  return {adaptive, info: {connected: true, index: pad.index ?? -1, id, vendor, product, isDualSense, edge,
+    mapping: pad.mapping ?? '', buttons: pad.buttons?.length ?? 0, axes: pad.axes?.length ?? 0, effects, adaptiveTriggers, how}};
+}
 
 // The XrManager always adds 'hand-tracking' to optionalFeatures and makes the reference space a
 // required feature, with no option to change either. The workload contract allows only an optional
@@ -100,6 +142,15 @@ function rewrapVat(buffer, maxWidth = 2048) {
 
 async function main() {
   const canvas = document.getElementById('canvas'), button = document.getElementById('enter-xr');
+  // Test only: ?test=dualsense puts a scripted virtual gamepad behind navigator.getGamepads().
+  if (/^dualsense/.test(query.get('test') ?? '')) {
+    await new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = 'fixtures/virtual-dualsense.js';
+      script.onload = script.onerror = resolve;
+      document.head.append(script);
+    });
+  }
   // The physics glue is an ES module that streams and instantiates its own .wasm; fetch it alongside the assets.
   const joltLoading = import(JOLT).then(module => module.default());
   joltLoading.catch(() => {});
@@ -216,7 +267,7 @@ async function main() {
   const tx = new Float32Array(count), tz = new Float32Array(count), until = new Float32Array(count);
   const state = new Uint8Array(count);
   const position = new pc.Vec3();
-  let time = 0;
+  let time = 0, tempo = 1;                                  // tempo: 1, or up to 2 with the gamepad's R2
 
   for (let i = 0; i < count; i++) {
     heading[i] = random() * TAU;
@@ -236,13 +287,20 @@ async function main() {
   }
 
   const setState = (i, next, seconds) => {
-    const previous = state[i], rate = speed[i] * 0.75 * (next === FLEE ? 2 : 1);
+    const previous = state[i], rate = speed[i] * 0.75 * (next === FLEE ? 2 : 1) * tempo;
     state[i] = next;
     until[i] = time + seconds;
     if (next === previous) return;
     if (next === POSE) characters.setAnimation(i, poseClip, 1, true, (i * 0.618 % 1) * poseLength);
     else if (previous === POSE) characters.setAnimation(i, walkClip, rate, true, i * 0.618 % 1);
     else characters.setSpeed(i, rate);
+  };
+  const setTempo = (next) => {
+    if (next === tempo) return;
+    tempo = next;
+    for (let i = 0; i < count; i++) {
+      if (state[i] !== POSE) characters.setSpeed(i, speed[i] * 0.75 * (state[i] === FLEE ? 2 : 1) * tempo);
+    }
   };
 
   app.on('update', (dt) => {
@@ -252,7 +310,7 @@ async function main() {
       if (state[i] !== WANDER && time > until[i]) setState(i, WANDER, Infinity);
       const doing = state[i];
       if (doing === POSE) continue;
-      let x = px[i], z = pz[i], h = heading[i], pace = speed[i];
+      let x = px[i], z = pz[i], h = heading[i], pace = speed[i] * tempo;
       if (doing === SEEK) {
         const dx = tx[i] - x, dz = tz[i] - z;
         if (dx * dx + dz * dz < 0.36) {                     // arrived: stand around for a while
@@ -289,7 +347,7 @@ async function main() {
   // ----- WebAssembly: a few Jolt bodies, stepped at 30 Hz and only while one of them is awake -----
   // Without it the page still runs, and says so in status.errors.
   const from = new pc.Vec3(), velocity = new pc.Vec3();
-  let throwBall = () => {};
+  let throwBall = () => {}, ballFlying = () => false;
   const startPhysics = async () => {
     const Jolt = await joltLoading;
     const pairs = new Jolt.ObjectLayerPairFilterTable(2);     // layer 0 static, layer 1 moving
@@ -351,6 +409,7 @@ async function main() {
       ball.now.copy(at);
       lastThrow = time;
     };
+    ballFlying = () => balls.some(ball => ball.added && ball.now.y > 0.45 && ball.body.IsActive());
     // Characters run from a ball that bounces or rolls past, unless they are on their way somewhere.
     const scatter = (ball) => {
       if (ball.now.y > 1 || ball.body.GetLinearVelocity().LengthSq() < 1) return;
@@ -394,8 +453,9 @@ async function main() {
   // ----- controller: the trigger picks along the target ray, the touchpad glides the rig -----
   const ray = new pc.Ray(), box = new pc.BoundingBox(), floor = new pc.Plane(pc.Vec3.UP, 0);
   const hit = new pc.Vec3(), spot = new pc.Vec3();
-  app.xr.input.on('select', (source) => {
-    ray.set(source.getOrigin(), source.getDirection());
+  // A select along a ray, from the XR controller (strength 1) or from the gamepad.
+  const act = (start, along, strength) => {
+    ray.set(start, along);
     const origin = ray.origin, direction = ray.direction;
     // the ground, or the point REACH metres along the ray's heading when it points over the horizon
     let nearest = Infinity;
@@ -438,9 +498,21 @@ async function main() {
     }
     marker.setPosition(spot.x, 1.5, spot.z);
     marker.enabled = true;
-    throwBall(from.copy(direction).mulScalar(0.25).add(origin), velocity.copy(direction).mulScalar(9).add(pc.Vec3.UP));
+    throwBall(from.copy(direction).mulScalar(0.25).add(origin),
+      velocity.copy(direction).mulScalar(9 * strength).add(pc.Vec3.UP));
+  };
+  app.xr.input.on('select', (source) => {
+    act(source.getOrigin(), source.getDirection(), 1);
     status.selects++;
   });
+  // glide where `direction` points: up on the touchpad or stick is forwards (-y), right is +x
+  const glide = (direction, x, y, dt) => {
+    if (Math.hypot(x, y) < 0.15) return;
+    const length = Math.hypot(direction.x, direction.z) || 1, fx = direction.x / length, fz = direction.z / length;
+    const p = rig.getLocalPosition(), limit = HALF - 2, step = 1.5 * dt;
+    rig.setLocalPosition(pc.math.clamp(p.x + (-fx * y - fz * x) * step, -limit, limit), p.y,
+      pc.math.clamp(p.z + (-fz * y + fx * x) * step, -limit, limit));
+  };
 
   app.on('update', (dt) => {
     const source = app.xr.active ? app.xr.input.inputSources[0] : null;
@@ -450,13 +522,181 @@ async function main() {
     pointer.setPosition(position.copy(direction).mulScalar(1.6).add(origin));
     pointer.lookAt(hit.copy(direction).mulScalar(4).add(origin));
     const axes = source.gamepad?.axes;
-    if (!axes || axes.length < 2 || Math.hypot(axes[0], axes[1]) < 0.15) return;
-    // glide where the controller points: touchpad up is forwards (-y), right is +x
-    const length = Math.hypot(direction.x, direction.z) || 1, fx = direction.x / length, fz = direction.z / length;
-    const p = rig.getLocalPosition(), limit = HALF - 2, glide = 1.5 * dt;
-    rig.setLocalPosition(pc.math.clamp(p.x + (-fx * axes[1] - fz * axes[0]) * glide, -limit, limit), p.y,
-      pc.math.clamp(p.z + (-fz * axes[1] + fx * axes[0]) * glide, -limit, limit));
+    if (axes && axes.length >= 2) glide(direction, axes[0], axes[1], dt);
   });
+
+  // ----- gamepad: a DualSense (or any standard-mapped pad) next to the XR controller -----
+  // It is read through navigator.getGamepads(), where XR input sources never appear, so its selects
+  // are counted on their own. pc.GamePads does the polling and the button mapping. Effects go to the
+  // browser's actuator directly, because GamePad.pulse() can only play the actuator's own type, and
+  // only while an immersive session runs.
+  let releaseHaptics = () => {};
+  if (padMode !== 'off') {
+    const pads = new pc.GamePads(), polled = [], described = new WeakMap();
+    const pad = status.gamepad, haptics = pad.haptics;
+    let current = null, adaptive = '', held = false, full = false, level = -1, levelAt = 0, dirty = false, tick = 0;
+    let hid = null;                                         // {device, bluetooth, seq} once ?pad=hid has a device
+
+    const describe = (gamepad) => {
+      let entry = described.get(gamepad);
+      if (entry?.info.id !== gamepad.pad.id) described.set(gamepad, entry = describePad(gamepad.pad));
+      return entry;
+    };
+    const call = (run) => {                                 // one effect call, counted when it settles
+      haptics.calls++;
+      let result;
+      try { result = run(); } catch (error) { result = Promise.reject(error); }
+      Promise.resolve(result).then((value) => {
+        haptics.last = String(value ?? 'sent');
+        if (value === undefined || value === 'complete' || value === 'preempted') haptics.ok++; else haptics.failed++;
+      }, (error) => {
+        haptics.failed++;
+        haptics.last = String(error?.name ?? error);
+      });
+    };
+    const play = (type, params) => {
+      dirty = true;
+      call(() => current.pad.vibrationActuator.playEffect(type, {startDelay: 0, strongMagnitude: 0, weakMagnitude: 0,
+        leftTrigger: 0, rightTrigger: 0, ...params}));
+    };
+
+    // DualSense output report over WebHID, R2 effect block only. Layout as in Linux hid-playstation.c
+    // (v6.12: report 0x02 on USB; 0x31 on Bluetooth with sequence, tag 0x10 and a CRC-32 seeded with
+    // 0xa2) and SDL_hidapi_ps5.c (3.2.0: flag 0x04 = right trigger, its 11 bytes at offset 10).
+    const crc32 = (bytes) => {
+      let crc = ~0;
+      for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+      return ~crc >>> 0;
+    };
+    const hidTrigger = (mode, start, force) => {            // 0x01 constant resistance, 0x05 off
+      const common = new Uint8Array(47);
+      common[0] = 0x04;
+      common.set([mode, start, force], 10);
+      if (!hid.bluetooth) return hid.device.sendReport(0x02, common);
+      const data = new Uint8Array(77);
+      data[0] = hid.seq << 4;
+      hid.seq = hid.seq + 1 & 15;
+      data[1] = 0x10;
+      data.set(common, 2);
+      new DataView(data.buffer).setUint32(73, crc32([0xa2, 0x31, ...data.subarray(0, 73)]), true);
+      return hid.device.sendReport(0x31, data);
+    };
+
+    const path = () => (hid ? 'webhid' : adaptive ? 'adaptive-api' : pad.effects.includes('trigger-rumble') ? 'trigger-rumble' :
+      pad.effects.includes('dual-rumble') ? 'dual-rumble' : 'none');
+    // R2 resistance where there is a way to set it: stiff while a ball is in the air, light otherwise.
+    // Browsers end an effect after at most 5 s, so it is sent again every 2 s.
+    const resist = () => {
+      const next = ballFlying() ? 0.9 : 0.25;
+      if (next === level && time - levelAt < 2) return;
+      level = next;
+      levelAt = time;
+      if (hid) call(() => hidTrigger(0x01, 0, Math.round(next * 255)));
+      else play(adaptive, {duration: 3000, rightTrigger: next});
+    };
+    // Where there is only rumble: one short pulse per throw, in the trigger if the pad has motors there.
+    const pulse = (strength) => {
+      const magnitude = pc.math.clamp(strength / 1.25, 0.2, 1);
+      if (haptics.path === 'trigger-rumble') play('trigger-rumble', {duration: 120, rightTrigger: magnitude});
+      else if (haptics.path === 'dual-rumble') play('dual-rumble', {duration: 120, strongMagnitude: 0.5 * magnitude, weakMagnitude: magnitude});
+    };
+    releaseHaptics = (gone = false) => {                    // on session end, page hide, pad change
+      if (hid && level >= 0) call(() => hidTrigger(0x05, 0, 0));
+      if (dirty && !gone && current?.pad.vibrationActuator?.reset) call(() => current.pad.vibrationActuator.reset());
+      level = -1;
+      dirty = false;
+    };
+    addEventListener('pagehide', () => releaseHaptics());
+    pads.on('gamepadconnected', () => { tick = 0; });       // look on the next frame
+
+    const adopt = (next) => {
+      if (current) releaseHaptics(!polled.includes(current));
+      current = next;
+      held = full = false;
+      adaptive = next ? describe(next).adaptive : '';
+      Object.assign(pad, noPad(), next && describe(next).info);
+      if (hid) pad.how += `; WebHID device open (${hid.bluetooth ? 'bluetooth' : 'usb'})`;
+      haptics.path = path();
+      if (!next) setTempo(1);
+    };
+
+    if (padMode === 'hid' && typeof navigator.hid?.requestDevice === 'function') {
+      const filters = [{vendorId: 0x054c, productId: 0x0ce6}, {vendorId: 0x054c, productId: 0x0df2}];
+      const open = async (device) => {
+        if (!device || hid) return;
+        if (!device.opened) await device.open();
+        hid = {device, seq: 0, bluetooth: device.collections.some(c => c.outputReports?.some(r => r.reportId === 0x31))};
+        if (current) adopt(current);
+      };
+      // Without a prompt: only a device this origin was granted before.
+      navigator.hid.getDevices().then(devices => open(devices.find(d => filters.some(f => f.vendorId === d.vendorId &&
+        f.productId === d.productId)))).catch(fail);
+      navigator.hid.addEventListener?.('disconnect', (event) => {
+        if (hid?.device !== event.device) return;
+        hid = null;
+        level = -1;
+        if (current) adopt(current);
+      });
+      // With a prompt: only from a real click on this button, never from script.
+      const pair = document.createElement('button');
+      pair.id = 'pair-hid';
+      pair.textContent = 'Pair DualSense (WebHID)';
+      pair.style.cssText = 'position:fixed;left:140px;bottom:16px;z-index:1;padding:12px 20px;font:16px sans-serif';
+      pair.addEventListener('click', (event) => {
+        if (event.isTrusted) navigator.hid.requestDevice({filters}).then(devices => open(devices[0])).catch(fail);
+      });
+      document.body.append(pair);
+    }
+
+    app.on('update', (dt) => {
+      try {
+        if (!current && tick++ % 30) return;                // nothing connected: look every 30th frame
+        pads.poll(polled);
+        for (let i = pads.current.length - 1; i >= 0; i--) {  // gone without a gamepaddisconnected event
+          if (!polled.includes(pads.current[i])) pads.current.splice(i, 1);
+        }
+        // Prefer a DualSense, then any pad the browser maps to the standard layout. Others (for
+        // instance the headset's own controller seen as an Android input device) are left alone.
+        let next = null, usable = 0;
+        for (const gamepad of polled) {
+          if (gamepad.pad.connected === false || gamepad.pad.mapping === 'xr-standard') continue;
+          usable++;
+          if (describe(gamepad).info.isDualSense ? !(next && describe(next).info.isDualSense) :
+            !next && gamepad.pad.mapping === 'standard') next = gamepad;
+        }
+        pad.pads = usable;
+        if (next !== current) adopt(next);
+        if (!current) return;
+
+        const r2 = current.getValue(pc.PAD_R_SHOULDER_2);
+        pad.r2 = Math.round(r2 * 100) / 100;
+        pad.r2Max = Math.max(pad.r2Max, pad.r2);
+        setTempo(1 + Math.round(r2 * 8) / 8);
+        // aim with the XR controller when there is one, with the head otherwise
+        const source = app.xr.active ? app.xr.input.inputSources[0] : null;
+        const origin = source ? source.getOrigin() : camera.getPosition();
+        const direction = source ? source.getDirection() : camera.forward;
+        const before = position.copy(rig.getLocalPosition());
+        glide(direction, current.getAxis(pc.PAD_L_STICK_X), current.getAxis(pc.PAD_L_STICK_Y), dt);
+        pad.glided = Math.round((pad.glided + before.distance(rig.getLocalPosition())) * 1000) / 1000;
+        full = r2 >= (full ? 0.6 : 0.95);
+        const down = full || current.isPressed(pc.PAD_FACE_1);
+        if (down && !held) {
+          const strength = 0.5 + 0.75 * r2;                 // cross alone throws softly, a full pull hard
+          act(origin, direction, strength);
+          status.padSelects++;
+          if (app.xr.active) pulse(strength);
+        }
+        held = down;
+        if (app.xr.active && (hid || adaptive)) resist();
+      } catch (error) {
+        fail(error);
+      }
+    });
+  }
 
   // ----- XR session -----
   const handled = new WeakSet();
@@ -471,6 +711,7 @@ async function main() {
     button.textContent = 'Exit VR';
   });
   app.xr.on('end', () => {
+    releaseHaptics();
     standInline();
     marker.enabled = false;
     app.resizeCanvas();
