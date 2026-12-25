@@ -30,7 +30,7 @@ function world(config) {
   return g;
 }
 
-async function run(config, ms, onFrame) {
+async function run(config, ms, onFrame, step = 14) {
   const g = world(config), session = await new g.XRSystem().requestSession('immersive-vr');
   const events = [];
   for (const type of ['inputsourceschange', 'selectstart', 'select', 'selectend'])
@@ -39,7 +39,7 @@ async function run(config, ms, onFrame) {
   const loop = (t, frame) => { onFrame?.(t, frame, session, base); session.requestAnimationFrame(loop); };
   session.requestAnimationFrame(loop);
   await null; await null;
-  for (let t = 1000; t <= 1000 + ms; t += 14) { session.step(t); await null; }
+  for (let t = 1000; t <= 1000 + ms; t += step) { session.step(t); await null; }
   return {g, session, events, base};
 }
 
@@ -112,4 +112,22 @@ test('inline sessions and unrelated spaces are left alone', async () => {
   const frame = new g.XRFrame();
   assert.equal(frame.getPose(new g.XRSpace(3), new g.XRSpace(1)).transform.position.x, 2);
   assert.equal(g.__pacificInput.stats.poses, 0);
+});
+
+test('slow frames still get every press, each followed by a release', async () => {
+  for (const step of [333, 700, 1600]) {
+    let pressed = 0, clicks = 0, last = false;
+    const {events, g} = await run({}, 30000, (t, frame, session) => {
+      const pad = session.inputSources[0]?.gamepad; if (!pad?.buttons) return;
+      if (pad.buttons[0].pressed && !last) pressed++;
+      last = pad.buttons[0].pressed;
+    }, step);
+    const order = events.filter(x => x.type !== 'inputsourceschange').map(x => x.type);
+    const selects = order.filter(t => t === 'select').length;
+    // 30 s of 1.5 s cycles is 20 presses at full rate; a frame longer than a cycle halves that.
+    assert.ok(selects >= (step > 1500 ? 8 : 18), `${step} ms frames: ${selects} selects`);
+    assert.ok(Math.abs(pressed - selects) <= 1);
+    for (let i = 0; i + 2 < order.length; i += 3) assert.deepEqual(order.slice(i, i + 3), ['selectstart', 'select', 'selectend']);
+    assert.ok(g.__pacificInput.stats.padClicks >= (step > 1500 ? 4 : 6), `${step} ms frames: ${g.__pacificInput.stats.padClicks} pad clicks`);
+  }
 });

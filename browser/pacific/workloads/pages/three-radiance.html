@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Offline WebXR workload: three.js r188 WebGPURenderer with real-time radiance-cascades GI
+     (mrdoob/three.js#35349) and Rapier physics loaded as CommonJS + WebAssembly.
+     ?api=webgpu|webgl2  ?load=low|mid|high  ?test=input (webgl2 only: controller logic without GI) -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>three.js radiance cascades XR workload</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+canvas { display: block; }
+#enter-xr { position: fixed; left: 12px; bottom: 12px; padding: 10px 16px; font: 16px sans-serif; }
+#hud { position: fixed; left: 12px; top: 8px; color: #ccc; font: 12px monospace; white-space: pre-wrap; }
+</style>
+<script type="importmap">
+{"imports": {
+  "three": "../vendor/three/0.188.0/build/three.webgpu.js",
+  "three/webgpu": "../vendor/three/0.188.0/build/three.webgpu.js",
+  "three/tsl": "../vendor/three/0.188.0/build/three.tsl.js",
+  "three-mesh-bvh": "../vendor/three/three-mesh-bvh-0.10.0/src/index.js",
+  "three-mesh-bvh/webgpu": "../vendor/three/three-mesh-bvh-0.10.0/src/webgpu/index.js"
+}}
+</script>
+</head>
+<body>
+<button id="enter-xr">Enter XR</button>
+<div id="hud"></div>
+<script src="cjs-loader.js"></script>
+<script type="module" src="three-radiance.js"></script>
+</body>
+</html>

@@ -37,7 +37,10 @@
       // Yaw about +Y, then pitch about the rotated X axis.
       orientation: {x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp},
       position: {x: c.position[0], y: c.position[1], z: c.position[2]},
-      trigger, touched: touched || padPressed, padPressed,
+      trigger, touched: touched || padPressed, padPressed, live,
+      // Press windows open at the start of each cycle. tick() uses the cycle
+      // numbers to deliver a press the frame clock stepped over.
+      triggerCycle: Math.floor(t / c.triggerEveryMs), padCycle: Math.floor((t + c.padHoldMs) / c.padEveryMs),
       axes: touched || padPressed ? [0.8 * Math.cos(angle), 0.8 * Math.sin(angle)] : [0, 0],
     };
   }
@@ -86,7 +89,8 @@
 
     function start(session) {
       const button = () => own(g.GamepadButton, {pressed: false, touched: false, value: 0});
-      const state = {session, local: null, announced: false, t0: 0, now: null, trigger: false, pad: false};
+      const state = {session, local: null, announced: false, t0: 0, now: null,
+        trigger: {on: false, done: -1}, pad: {on: false, done: 0}};
       state.ray = own(g.XRSpace, {}); state.grip = own(g.XRSpace, {});
       spaces.set(state.ray, state); spaces.set(state.grip, state);
       state.gamepad = own(g.Gamepad, {id: '', index: -1, connected: true, mapping: 'xr-standard', timestamp: 0,
@@ -112,6 +116,15 @@
       if (type in stats) stats[type]++;
     }
 
+    // One press per cycle even when frames are longer than the press window,
+    // as they are in an instrumented build: press late rather than never,
+    // and always show a released frame between two presses.
+    function latch(slot, cycle, wanted, live) {
+      if (slot.on) slot.on = wanted && slot.done === cycle;
+      else if (live && (wanted || slot.done !== cycle)) { slot.on = true; slot.done = cycle; }
+      return slot.on;
+    }
+
     function tick(state, t, frame) {
       stats.frames++;
       if (!state.local) return;
@@ -121,15 +134,16 @@
         emit(state, 'inputsourceschange', null, {added: [state.source], removed});
       }
       const now = state.now = timeline(t - state.t0), pad = state.gamepad, [trigger, , touchpad] = pad.buttons;
+      const wasDown = state.trigger.on, wasPad = state.pad.on;
+      const down = latch(state.trigger, now.triggerCycle, now.trigger, now.live);
+      const click = latch(state.pad, now.padCycle, now.padPressed, now.live);
       pad.timestamp = t; pad.axes[0] = now.axes[0]; pad.axes[1] = now.axes[1];
-      trigger.pressed = trigger.touched = now.trigger; trigger.value = now.trigger ? 1 : 0;
-      touchpad.pressed = now.padPressed; touchpad.touched = now.touched; touchpad.value = now.padPressed ? 1 : 0;
-      if (now.padPressed && !state.pad) stats.padClicks++;
-      state.pad = now.padPressed;
+      trigger.pressed = trigger.touched = down; trigger.value = down ? 1 : 0;
+      touchpad.pressed = click; touchpad.touched = now.touched || click; touchpad.value = click ? 1 : 0;
+      if (click && !wasPad) stats.padClicks++;
       const e = {inputSource: state.source};
-      if (now.trigger && !state.trigger) emit(state, 'selectstart', frame, e);
-      if (!now.trigger && state.trigger) { emit(state, 'select', frame, e); emit(state, 'selectend', frame, e); }
-      state.trigger = now.trigger;
+      if (down && !wasDown) emit(state, 'selectstart', frame, e);
+      if (!down && wasDown) { emit(state, 'select', frame, e); emit(state, 'selectend', frame, e); }
     }
 
     const raf = XRSession.prototype.requestAnimationFrame;

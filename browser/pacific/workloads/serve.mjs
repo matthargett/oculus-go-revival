@@ -13,6 +13,7 @@ export function serve(root, port = 0) {
   root = fs.realpathSync(root);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/favicon.ico') { res.writeHead(204).end(); return; }
     let file;
     try { file = fs.realpathSync(path.join(root, decodeURIComponent(url.pathname))); } catch { file = null; }
     if (!['GET', 'HEAD'].includes(req.method) || !file || !(file + path.sep).startsWith(root + path.sep) ||

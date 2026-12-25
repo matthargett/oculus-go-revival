@@ -7,15 +7,17 @@
 //   PACIFIC_IWER=/path/to/iwer.min.js node smoke.mjs 'pages/three-xr.html?api=webgl2' [seconds]
 import fs from 'node:fs';
 import path from 'node:path';
+import {createRequire} from 'node:module';
 import {serve} from './serve.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const [target, seconds = '6'] = process.argv.slice(2);
 if (!target) throw Error('usage: node smoke.mjs <page under build/site> [seconds]');
-const {chromium} = (await import('playwright')).default ?? await import('playwright');
+// require() also finds a globally installed Playwright; import() does not.
+const {chromium} = createRequire(import.meta.url)('playwright');
 const {server, port} = await serve(path.join(here, 'build/site'));
-const browser = await chromium.launch({args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
-  '--use-angle=swiftshader', '--enable-features=Vulkan', '--ignore-gpu-blocklist']});
+const browser = await chromium.launch({channel: 'chromium', args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader',
+  '--use-angle=vulkan', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--ignore-gpu-blocklist']});
 const log = [];
 let failed = false;
 try {
@@ -23,12 +25,13 @@ try {
   page.on('console', m => { if (['error', 'warning'].includes(m.type())) log.push(`${m.type()}: ${m.text().slice(0, 300)}`); });
   page.on('pageerror', e => log.push(`pageerror: ${String(e).slice(0, 300)}`));
   page.on('requestfailed', r => log.push(`requestfailed: ${r.url()}`));
+  page.on('response', r => { if (r.status() >= 400) log.push(`http ${r.status()}: ${r.url()}`); });
   page.on('request', r => { if (!r.url().startsWith(`http://127.0.0.1:${port}/`) && !/^(data|blob):/.test(r.url())) log.push(`offsite: ${r.url()}`); });
   if (process.env.PACIFIC_IWER) {
     await page.addInitScript(fs.readFileSync(process.env.PACIFIC_IWER, 'utf8'));
     await page.addInitScript(() => {
       const device = new IWER.XRDevice(IWER.metaQuest3, {stereoEnabled: true});
-      device.installRuntime();
+      device.installRuntime({forceInstall: true});
       globalThis.__iwer = device;
     });
   }
