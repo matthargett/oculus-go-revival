@@ -197,3 +197,8 @@ It builds with 11 warnings and no error, in 14 min 23 s on 4 jobs. Against the L
 study its `.text` is 59.9 KiB (0.44%) larger, kernel content 67.8 KiB larger, and the memory the kernel keeps
 is the same. It was not booted. None of the patches in this directory is needed to build with this compiler;
 they are needed for LLVM 23 or for LTO, or they remove undefined behaviour (`gfp_zone()`); whether this compiler's code for that function is correct was not checked.
+
+The same tree with the six stand-alone fixes (patches 0005, 0006, 0014, 0015, 0017 and 0018) also builds with
+clang-r536225, with the same 11 warnings; `.text` grows by 8.0 KiB (0.06%) and the memory the kernel keeps is
+unchanged. Built for the QEMU `virt` configuration it boots and completes all 20 workload steps of this study.
+Neither build was booted on a Go.
