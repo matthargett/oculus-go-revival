@@ -1,0 +1,113 @@
+# Kernel LTO, PGO and GCC build study
+
+Build-and-measure study of the Pacific 4.4.302 tree. **No kernel from this
+study has run on a Go.** Pacific-config kernels were only built and
+checked; the instruction counts come from a QEMU `virt` variant of the
+same config. Nothing here is applied by `prepare.py`.
+
+## Result
+
+| Change | Instructions on the syscall workload | Resident kernel memory |
+|---|---|---|
+| clang ThinLTO | -0.5% | +70 KiB |
+| clang full LTO | -4.2% | +1,435 KiB |
+| clang full LTO at `-O2` | -9.7% | +6,888 KiB |
+| `--gc-sections`, no LTO | not measured | -321 KiB |
+| GCC 16.2 | +1.3% | -205 KiB |
+| GCC 16.2 LTO | +1.0% | -405 KiB |
+| clang PGO | -13.8% | not measured |
+| clang full LTO with PGO | -28.9% | not measured |
+
+- Baseline is clang 23.1.8 at the tree's `-Os`, no LTO.
+- The profile was trained on the measured workload itself, so the two PGO
+  rows are an upper bound that proves the pipeline. They do not predict a
+  device result.
+- Full LTO gains 5 to 6% on futex, pipe, `sched_yield` and open/fstat, and
+  costs memory. The memory saving comes from `--gc-sections` or GCC.
+- `-mcpu=kryo` shows no change. Instruction counts cannot see tuning.
+
+## Toolchains
+
+- LLVM 23.1.8 (kernel.org build; `llvm-profdata` from the LLVM release).
+- GCC 16.2.0 with GNU Binutils 2.47.20260726 (kernel.org crosstool).
+- QEMU 8.2.2.
+
+## Sizes, `pacific_defconfig`
+
+Bytes. Every row built without error and passed `check.py`.
+
+| Variant | .text | .rodata | Image.gz-dtb | wlan.ko loaded | Link time | Peak link memory |
+|---|---|---|---|---|---|---|
+| clang baseline | 14,007,472 | 6,674,567 | 10,891,842 | 3,409,714 | 0:12 | 240 MB |
+| clang ThinLTO | 14,060,720 | 6,699,807 | 10,923,723 | 3,059,368 | 1:14 | 709 MB |
+| clang full LTO | 15,535,280 | 6,621,999 | 11,482,074 | 3,288,297 | 3:18 | 4.92 GB |
+| baseline + gc-sections | 13,798,576 | 6,573,031 | 10,766,285 | | | |
+| ThinLTO + gc-sections | 13,827,248 | 6,582,567 | 10,789,814 | | | |
+| full LTO + gc-sections | 15,211,696 | 6,474,879 | 11,298,490 | | | |
+| baseline `-O2` | 15,383,856 | 6,636,639 | 11,528,345 | 3,602,822 | | |
+| full LTO `-O2` | 21,053,520 | 6,585,223 | 13,910,085 | 3,890,431 | | |
+| GCC 16.2 | 13,826,472 | 6,630,615 | 10,318,882 | 3,593,127 | 0:21 | 295 MB |
+| GCC 16.2 LTO | 13,609,272 | 6,646,367 | 10,355,406 | 3,246,449 | 2:30 | 974 MB |
+
+The GCC LTO link memory is its largest single process; four ran at once.
+
+## Instruction counts
+
+QEMU `-M virt,virtualization=on -cpu cortex-a57 -smp 1 -icount shift=0`.
+Percent change against the clang baseline. Baseline is the mean of three
+runs, the others of two.
+
+| Test | ThinLTO | Full LTO | PGO | Full LTO + PGO | Full LTO `-O2` | GCC | GCC LTO |
+|---|---|---|---|---|---|---|---|
+| futex | -0.04 | -4.96 | -15.81 | -29.90 | -11.50 | +0.57 | +0.76 |
+| pipe | -0.91 | -6.03 | -19.48 | -33.67 | -12.90 | +1.01 | +1.05 |
+| sched_yield | -0.06 | -5.21 | -10.64 | -27.69 | -9.91 | -1.08 | -0.85 |
+| mmap fault | -0.28 | -1.49 | -12.58 | -25.11 | -4.63 | +3.53 | +3.08 |
+| epoll + eventfd | -0.11 | -2.41 | -15.24 | -34.01 | -8.26 | +2.93 | +2.97 |
+| clock_gettime | -0.02 | -0.02 | -2.38 | -9.34 | +0.30 | -1.02 | +0.33 |
+| getppid | +0.03 | -4.98 | -1.30 | -18.16 | -21.83 | -1.76 | -1.78 |
+| file read/write 4k | -0.92 | -2.54 | -9.84 | -24.11 | -6.29 | +1.35 | +1.13 |
+| open + fstat | -2.17 | -5.84 | -13.44 | -35.65 | -12.29 | +0.04 | -1.54 |
+| fork + wait | -1.33 | -4.79 | -10.18 | -18.94 | -11.21 | +6.16 | +1.89 |
+| Total | -0.54 | -4.23 | -13.82 | -28.88 | -9.74 | +1.25 | +0.97 |
+
+Treat differences under about 1% on futex, `sched_yield` and fork as
+noise. Runs are not bit-identical because `-icount sleep=off` hangs this
+kernel. Binder is not in the workload.
+
+## Patches
+
+`patches/` holds 19 patches on top of the tree `prepare.py` produces.
+
+- 0001 to 0009: clang LTO and ThinLTO plumbing, from the Android 4.9 and
+  4.14 kernels and upstream, adapted.
+- 0010, 0011: clang PGO infrastructure from linux-next, with the raw
+  profile writer rewritten for LLVM 23's format.
+- 0012, 0013: make `--gc-sections` selectable on arm64.
+- 0014: `gfp_zone()` fix. The vendor tree puts `__GFP_CMA` in
+  `GFP_ZONEMASK`, which makes the zone table shift undefined. Full LTO
+  with a profile folds the allocation to a null return. Found under QEMU.
+- 0015: define `__cold` for clang. It was a no-op in this tree. Measured
+  effect is within noise.
+- 0016 to 0019: GCC LTO. With 0016 both GCC kernels have the clang
+  baseline's initcall order.
+
+## Reproducing
+
+Set `K` to a work directory holding the prepared tree as `kernel`, the
+toolchains as `llvm` and `gcc16`, and `REPO` to this repository.
+`tools/mkpac.sh` and `tools/mkvirt.sh` build a variant, `tools/qrun.sh`
+runs the workload in `bench/bench.c`, and `tools/qtab.py` tabulates the
+logs. The scripts were moved here from the work directory and have not
+been rerun from this location.
+
+## Not done or not verified
+
+- No kernel was booted on hardware. No module was loaded anywhere.
+- `-O3`, GCC PGO and further hot/cold backports were not tried.
+- The LTO profile builds used a profile trained on the non-LTO kernel.
+- ThinLTO leaves `.llvm.<hash>` suffixes on symbol names in kallsyms.
+- Under clang this tree's `unreachable()` falls back to an endless loop,
+  for the same version-check reason as `__cold`. Not fixed.
+
+See [PGO-DEVICE.md](PGO-DEVICE.md) for collecting a profile on the Go.

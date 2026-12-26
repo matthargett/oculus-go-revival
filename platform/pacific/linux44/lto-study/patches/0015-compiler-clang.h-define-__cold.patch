@@ -1,0 +1,45 @@
+From fa0d1f9d876611a67372798beb0ec2737b8c8083 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 10:54:47 +0000
+Subject: [PATCH 15/19] compiler-clang.h: define __cold
+
+include/linux/compiler-gcc.h defines __cold inside "#if GCC_VERSION >=
+40300". clang includes that header too but reports itself as GCC 4.2.1,
+so with clang __cold falls back to the empty definition in compiler.h
+and the annotations on printk(), panic(), dump_stack() and the others
+have no effect: the functions are not optimized for size, not placed in
+.text.unlikely, and calls to them do not mark their block as unlikely.
+
+Define it in compiler-clang.h.
+
+Upstream got the same result in v4.19 with commit 815f0ddb346c
+("include/linux/compiler*.h: make compiler-*.h mutually exclusive"),
+which moved the attributes that both compilers support to
+compiler_types.h. That is a much larger change; this is only the __cold
+part of its effect.
+
+---
+ include/linux/compiler-clang.h | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/include/linux/compiler-clang.h b/include/linux/compiler-clang.h
+index 6851c421..52d83360 100644
+--- a/include/linux/compiler-clang.h
++++ b/include/linux/compiler-clang.h
+@@ -16,6 +16,13 @@
+  */
+ #define __UNIQUE_ID(prefix) __PASTE(__PASTE(__UNIQUE_ID_, prefix), __COUNTER__)
+ 
++/*
++ * compiler-gcc.h only defines __cold for GCC >= 4.3 and clang claims to be
++ * GCC 4.2.1, so without this __cold expands to nothing with clang.
++ */
++#undef __cold
++#define __cold			__attribute__((__cold__))
++
+ /*
+  * Not all versions of clang implement the the type-generic versions
+  * of the builtin overflow checkers. Fortunately, clang implements
+-- 
+2.43.0
+

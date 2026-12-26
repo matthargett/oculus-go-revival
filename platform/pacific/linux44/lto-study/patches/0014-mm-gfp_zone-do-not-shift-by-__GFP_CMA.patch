@@ -1,0 +1,59 @@
+From b9eafdfc0ff78b940bbac4114a9a9ea1d36a42c3 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 10:54:02 +0000
+Subject: [PATCH 14/19] mm: gfp_zone(): do not shift by __GFP_CMA
+
+This tree has __GFP_CMA (0x4000000) in GFP_ZONEMASK, and
+alloc_zeroed_user_highpage_movable() passes __GFP_MOVABLE | __GFP_CMA
+when CONFIG_CMA is set. gfp_zone() then evaluates
+
+	GFP_ZONE_TABLE >> ((flags & GFP_ZONEMASK) * ZONES_SHIFT)
+
+with a shift count of more than 2^27, which is undefined behaviour. It
+has gone unnoticed because gfp_zone() is normally evaluated at run time
+in __alloc_pages_nodemask(), where the arm64 shift instruction only uses
+the low bits of the count, so the __GFP_CMA bit falls away and the
+lookup gives the zone of the remaining flags.
+
+With full LTO and a PGO profile, clang 23 inlines
+__alloc_pages_nodemask() into the anonymous page fault path of
+handle_mm_fault(), where the flags are constant. The shift is folded to
+an undefined value and the page allocation is replaced with "return
+NULL": every anonymous fault reports VM_FAULT_OOM. Seen under QEMU as
+
+	Failed to execute /init (error -7)
+	Kernel panic - not syncing: No working init found.
+
+because the first page of the argument stack cannot be faulted in.
+
+Mask __GFP_CMA out of the table index. This gives the value the run
+time shift produced, without the undefined behaviour.
+
+Not from upstream: __GFP_CMA in GFP_ZONEMASK is a change of the vendor
+tree.
+
+---
+ include/linux/gfp.h | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/include/linux/gfp.h b/include/linux/gfp.h
+index 858031d5..aa68be06 100644
+--- a/include/linux/gfp.h
++++ b/include/linux/gfp.h
+@@ -390,7 +390,12 @@ static inline bool gfpflags_normal_context(const gfp_t gfp_flags)
+ static inline enum zone_type gfp_zone(gfp_t flags)
+ {
+ 	enum zone_type z;
+-	int bit = (__force int) (flags & GFP_ZONEMASK);
++	/*
++	 * __GFP_CMA is part of GFP_ZONEMASK but GFP_ZONE_TABLE has no entries
++	 * for it: with it set, bit * ZONES_SHIFT is far larger than the width
++	 * of the table and the shift below is undefined.
++	 */
++	int bit = (__force int) (flags & (GFP_ZONEMASK & ~__GFP_CMA));
+ 
+ 	z = (GFP_ZONE_TABLE >> (bit * ZONES_SHIFT)) &
+ 					 ((1 << ZONES_SHIFT) - 1);
+-- 
+2.43.0
+

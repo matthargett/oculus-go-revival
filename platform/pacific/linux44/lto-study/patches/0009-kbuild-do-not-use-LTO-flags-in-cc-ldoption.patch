@@ -1,0 +1,40 @@
+From 0c8f68b8ad0bc0a9730aaca8f0ad7e61ea5acecf Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 09:12:09 +0000
+Subject: [PATCH 09/19] kbuild: do not use LTO flags in cc-ldoption
+
+cc-ldoption links /dev/null with $(CC) and all of KBUILD_CFLAGS. With
+-flto the compiler driver hands bitcode to its default linker (GNU ld
+from the cross binutils), the test link fails and every probed option is
+reported as unsupported. In an LTO build that silently dropped --build-id
+from vmlinux and from modules (no .notes / .note.gnu.build-id) and
+-Wl,--hash-style=sysv from the arm64 vDSO. Filter the LTO flags out of
+the test.
+
+Not in the Android 4.9 series, which has the same problem; upstream
+removed cc-ldoption in v5.1 (055efab3120b "kbuild: drop support for
+cc-ldoption").
+
+---
+ scripts/Kbuild.include | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/scripts/Kbuild.include b/scripts/Kbuild.include
+index 8a491e6b..8d456d2e 100644
+--- a/scripts/Kbuild.include
++++ b/scripts/Kbuild.include
+@@ -192,8 +192,10 @@ cc-if-fullversion = $(gcc-if-fullversion)
+ 
+ # cc-ldoption
+ # Usage: ldflags += $(call cc-ldoption, -Wl$(comma)--hash-style=both)
++# (LTO flags are left out: the test must not depend on the compiler driver's
++# default linker being able to read LLVM bitcode.)
+ cc-ldoption = $(call try-run,\
+-	$(CC) $(1) $(KBUILD_CPPFLAGS) $(KBUILD_CFLAGS) -nostdlib -x c /dev/null -o "$$TMP",$(1),$(2))
++	$(CC) $(1) $(KBUILD_CPPFLAGS) $(filter-out $(LTO_CFLAGS),$(KBUILD_CFLAGS)) -nostdlib -x c /dev/null -o "$$TMP",$(1),$(2))
+ 
+ # ld-option
+ # Usage: LDFLAGS += $(call ld-option, -X, -Y)
+-- 
+2.43.0
+

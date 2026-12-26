@@ -1,0 +1,45 @@
+From 1cd40ddd891ac3b943a17620ab949462d8381eab Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 08:51:43 +0000
+Subject: [PATCH 06/19] vmlinux.lds.h: collect compiler-named .data..* and
+ .bss..* sections
+
+ld.lld compiles LTO bitcode with one section per function and per datum.
+Compiler-generated objects such as compound literals are then emitted to
+.data..compoundliteral*, .bss..compoundliteral* and .data..L*, which the
+".data.[0-9a-zA-Z_]*" patterns deliberately do not match. In a full LTO
+build of pacific_defconfig that left 3626 orphan sections in vmlinux
+(placed by the linker's orphan heuristics rather than by the script).
+Add them to DATA_DATA and BSS.
+
+The patterns are those upstream added to DATA_MAIN/BSS_MAIN in
+dc5723b02e52 ("kbuild: add support for Clang LTO", v5.12). Not in the
+Android 4.9 LTO series.
+
+---
+ include/asm-generic/vmlinux.lds.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/include/asm-generic/vmlinux.lds.h b/include/asm-generic/vmlinux.lds.h
+index 2014a1bc..88821a6a 100644
+--- a/include/asm-generic/vmlinux.lds.h
++++ b/include/asm-generic/vmlinux.lds.h
+@@ -204,6 +204,7 @@
+  */
+ #define DATA_DATA							\
+ 	*(.data .data.[0-9a-zA-Z_]*)					\
++	*(.data..L* .data..compoundliteral*)				\
+ 	*(.ref.data)							\
+ 	*(.data..shared_aligned) /* percpu related */			\
+ 	MEM_KEEP(init.data)						\
+@@ -594,6 +595,7 @@
+ 		*(.bss..page_aligned)					\
+ 		*(.dynbss)						\
+ 		*(.bss .bss.[0-9a-zA-Z_]*)				\
++		*(.bss..L* .bss..compoundliteral*)			\
+ 		*(COMMON)						\
+ 	}
+ 
+-- 
+2.43.0
+

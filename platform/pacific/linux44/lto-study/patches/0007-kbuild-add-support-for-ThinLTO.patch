@@ -1,0 +1,71 @@
+From b29989b58b8f98ab22af08420e0dc2776633cdb3 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 08:52:25 +0000
+Subject: [PATCH 07/19] kbuild: add support for ThinLTO
+
+Add CONFIG_THINLTO, which builds with -flto=thin instead of -flto.
+
+Based on the Android common kernel commit 6d6127fd19f1 ("ANDROID: add
+support for ThinLTO", android-4.14-stable; ab3f7595f43d allows it for
+arm64). Differences:
+ - no ARCH_SUPPORTS_THINLTO symbol, and THINLTO defaults to n;
+ - -fvisibility=hidden is kept and -fsplit-lto-unit is not added (the
+   Android change needed them for CFI, which is not ported);
+ - --thinlto-cache-dir is left out so that every link is a cold one;
+ - function importing is limited with -mllvm -import-instr-limit=5, as
+   upstream does since dc5723b02e52 ("kbuild: add support for Clang LTO",
+   v5.12), to keep the image size down.
+
+Not ported: 75f80b363298 ("ANDROID: kallsyms: strip hashes from function
+names with ThinLTO"). Static functions that ThinLTO promotes show up in
+kallsyms with a ".llvm.<hash>" suffix.
+
+---
+ Makefile     |  9 ++++++++-
+ arch/Kconfig | 10 ++++++++++
+ 2 files changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/Makefile b/Makefile
+index 10dfd3d0..c895be57 100644
+--- a/Makefile
++++ b/Makefile
+@@ -672,7 +672,14 @@ KBUILD_CFLAGS	+= $(call cc-option,-fdata-sections,)
+ endif
+ 
+ ifdef CONFIG_LTO_CLANG
+-lto-clang-flags	:= -flto -fvisibility=hidden
++ifdef CONFIG_THINLTO
++lto-clang-flags	:= -flto=thin
++# Limit inlining across translation units to reduce binary size
++LDFLAGS		+= -mllvm -import-instr-limit=5
++else
++lto-clang-flags	:= -flto
++endif
++lto-clang-flags	+= -fvisibility=hidden
+ 
+ # allow disabling only clang LTO where needed
+ DISABLE_LTO_CLANG := -fno-lto -fvisibility=default
+diff --git a/arch/Kconfig b/arch/Kconfig
+index 094f33be..47d97fb0 100644
+--- a/arch/Kconfig
++++ b/arch/Kconfig
+@@ -491,6 +491,16 @@ config LTO_CLANG
+ 
+ endchoice
+ 
++config THINLTO
++	bool "Use clang ThinLTO (EXPERIMENTAL)"
++	depends on LTO_CLANG
++	help
++	  Use ThinLTO: the bitcode of each translation unit is compiled
++	  separately (and in parallel) at link time, after importing the
++	  functions it may inline from other units. The link is faster and
++	  needs less memory than full LTO, at the cost of less cross-module
++	  optimization. If unsure, say N to use full LTO.
++
+ config HAVE_CONTEXT_TRACKING
+ 	bool
+ 	help
+-- 
+2.43.0
+

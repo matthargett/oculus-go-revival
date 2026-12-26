@@ -1,0 +1,63 @@
+From 3c18678bbd76e4e3c0d615e92669b411e7ebb8d1 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 08:42:40 +0000
+Subject: [PATCH 04/19] arm64: select ARCH_SUPPORTS_LTO_CLANG
+
+Allow CONFIG_LTO_CLANG to be enabled for the architecture.
+
+From android-4.9-q 957e674f1a9b ("FROMLIST: BACKPORT: arm64: select
+ARCH_SUPPORTS_LTO_CLANG").
+
+For LLVM 23 / ld.lld, also pass -aarch64-enable-global-merge=false to the
+LTO link: the kernel compiles with -mno-global-merge, which clang turns
+into that -mllvm option, and it is not recorded in the bitcode.
+
+Not taken from the Android series, because they are GNU gold workarounds
+or are obsolete with LLVM 23:
+  7e77d5eee3f5 "arm64: pass code model to LLVMgold" and 35740bcd1bb2
+    (clang now records -mcmodel=large in the "Code Model" module flag);
+  84ab089dd0ac "arm64: disable ARM64_ERRATUM_843419 for clang LTO"
+    (ld.lld implements --fix-cortex-a53-843419);
+  5c41c483a4bf, 331f1f5c7bae (gold); eba6c8067faf "disable LTO for
+    aes-ce-cipher.c" (the integrated assembler handles it);
+  2bea1d0ae5aa "disable RANDOMIZE_MODULE_REGION_FULL with LTO_CLANG"
+    (a GNU gold relocation problem; not re-tested here, RANDOMIZE_BASE
+    is off in pacific_defconfig).
+
+---
+ arch/arm64/Kconfig  | 1 +
+ arch/arm64/Makefile | 6 ++++++
+ 2 files changed, 7 insertions(+)
+
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index 92f6a87c..bb0bf51c 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -9,6 +9,7 @@ config ARM64
+ 	select ARCH_HAS_SG_CHAIN
+ 	select ARCH_HAS_TICK_BROADCAST if GENERIC_CLOCKEVENTS_BROADCAST
+ 	select ARCH_USE_CMPXCHG_LOCKREF
++	select ARCH_SUPPORTS_LTO_CLANG
+ 	select ARCH_SUPPORTS_ATOMIC_RMW
+ 	select ARCH_WANT_OPTIONAL_GPIOLIB
+ 	select ARCH_WANT_COMPAT_IPC_PARSE_VERSION
+diff --git a/arch/arm64/Makefile b/arch/arm64/Makefile
+index d211cbbb..fd53220c 100644
+--- a/arch/arm64/Makefile
++++ b/arch/arm64/Makefile
+@@ -113,6 +113,12 @@ ifeq ($(CONFIG_ARM64_MODULE_CMODEL_LARGE), y)
+ KBUILD_CFLAGS_MODULE	+= -mcmodel=large
+ endif
+ 
++ifeq ($(CONFIG_LTO_CLANG), y)
++# -mno-global-merge (see the top-level Makefile) is a code generation option
++# that is not stored in the bitcode, so pass it to the LTO link as well.
++LDFLAGS		+= -mllvm -aarch64-enable-global-merge=false
++endif
++
+ ifeq ($(CONFIG_ARM64_MODULE_PLTS),y)
+ KBUILD_LDFLAGS_MODULE	+= -T $(srctree)/arch/arm64/kernel/module.lds
+ endif
+-- 
+2.43.0
+

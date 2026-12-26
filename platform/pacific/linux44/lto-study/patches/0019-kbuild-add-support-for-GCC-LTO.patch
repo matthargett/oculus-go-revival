@@ -1,0 +1,300 @@
+From 3385802e0580f831a09d7dc2be4996d7fa9cad84 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 12:41:05 +0000
+Subject: [PATCH 19/19] kbuild: add support for GCC LTO
+
+Add CONFIG_LTO_GCC next to CONFIG_LTO_CLANG, reusing the clang LTO
+plumbing: objects are slim LTO objects (-flto -fno-fat-lto-objects) in
+thin archives made with gcc-ar, symbol versions are collected in
+.o.symversions linker scripts, the kernel is compiled once into
+vmlinux.o by a relocatable link, modules into <module>.lto.o, and the
+kallsyms passes and the final link use vmlinux.o.
+
+What is specific to GCC:
+
+ - gcc is the link driver for the LTO steps (gcc -r
+   -flinker-output=nolto-rel -fuse-linker-plugin -flto=<cpus>), with the
+   -O, -f, -m and --param options of KBUILD_CFLAGS repeated.
+ - AR and NM are gcc-ar and gcc-nm. gcc-nm does not show the static
+   __ksymtab entries of a slim object, so the test for exported symbols
+   also looks for the __crc_ references.
+ - The final link gets the library archives again after vmlinux.o: the
+   calls to strlen(), strcmp() and so on that gcc generates while
+   compiling were not there when the archives were searched.
+ - The empty .note.GNU-stack that gcc leaves in vmlinux.o is removed, it
+   would turn .notes (the build id) into a PROGBITS section.
+ - <module>.mod.c is compiled without LTO: the .ko is linked by plain
+   ld -r, which would copy the LTO sections of a slim .mod.o instead of
+   the module structure and the symbol versions.
+ - Initcall order relies on __noreorder; compiling everything with
+   -fno-toplevel-reorder makes BUILD_BUG_ON()s fail in the LTO compile.
+
+The idea, the use of gcc as link driver, gcc-ar/gcc-nm and the repeated
+options come from Andi Kleen's "Kbuild, lto: Add Link Time Optimization
+support" (git.kernel.org ak/linux-misc, branch lto-4.4, commit
+11e29d90c). That patch links vmlinux three times through LTO with
+scripts/gcc-ld and -fwhole-program and needs fat objects for
+modversions; none of that is used here. No -fwhole-program: in the
+relocatable link every symbol stays visible, so no __visible annotations
+are needed.
+
+Tested with gcc 16.2.0 and binutils 2.47 on arm64 only.
+
+---
+ Makefile                 | 24 ++++++++++++++++++++++--
+ arch/Kconfig             | 22 ++++++++++++++++++++++
+ arch/arm64/Kconfig       |  1 +
+ scripts/Makefile.build   | 18 ++++++++++--------
+ scripts/Makefile.modpost | 20 +++++++++++++++-----
+ scripts/link-vmlinux.sh  | 37 +++++++++++++++++++++++++++++++------
+ 6 files changed, 101 insertions(+), 21 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index a1f27058..439bc57d 100644
+--- a/Makefile
++++ b/Makefile
+@@ -690,11 +690,31 @@ DISABLE_LTO_CLANG := -fno-lto -fvisibility=default
+ export DISABLE_LTO_CLANG
+ endif
+ 
++ifdef CONFIG_LTO_GCC
++# Slim LTO objects: the archiver and nm need the LTO plugin to read them.
++lto-gcc-flags	:= -flto -fno-fat-lto-objects
++AR		= $(CROSS_COMPILE)gcc-ar
++NM		= $(CROSS_COMPILE)gcc-nm
++DISABLE_LTO_GCC	:= -fno-lto
++export DISABLE_LTO_GCC
++
++# The kernel and each module are compiled in a relocatable link driven by
++# gcc. The initcalls are kept in link order by __noreorder (compiling
++# everything with -fno-toplevel-reorder makes BUILD_BUG_ON()s fail). The
++# options that matter for code generation are repeated, gcc does not take
++# all of them from the objects.
++LTO_FINAL_CFLAGS = -flto=$(shell getconf _NPROCESSORS_ONLN) \
++		   -fuse-linker-plugin \
++		   -flinker-output=nolto-rel -nostdlib \
++		   $(filter -O% -f% -m% --param=%,$(filter-out $(LTO_CFLAGS),$(KBUILD_CFLAGS)))
++export LTO_FINAL_CFLAGS
++endif
++
+ ifdef CONFIG_LTO
+-LTO_CFLAGS	:= $(lto-clang-flags)
++LTO_CFLAGS	:= $(lto-clang-flags) $(lto-gcc-flags)
+ KBUILD_CFLAGS	+= $(LTO_CFLAGS)
+ 
+-DISABLE_LTO	:= $(DISABLE_LTO_CLANG)
++DISABLE_LTO	:= $(DISABLE_LTO_CLANG) $(DISABLE_LTO_GCC)
+ export LTO_CFLAGS DISABLE_LTO
+ endif
+ 
+diff --git a/arch/Kconfig b/arch/Kconfig
+index 7ec8cb8e..65dccef8 100644
+--- a/arch/Kconfig
++++ b/arch/Kconfig
+@@ -474,6 +474,12 @@ config ARCH_SUPPORTS_LTO_CLANG
+ 	  - compiling inline assembly with clang's integrated assembler,
+ 	  - and linking with LLD.
+ 
++config ARCH_SUPPORTS_LTO_GCC
++	bool
++	help
++	  An architecture should select this option if its kernel can be
++	  compiled with gcc -flto and linked with the gcc linker plugin.
++
+ choice
+ 	prompt "Link-Time Optimization (LTO) (EXPERIMENTAL)"
+ 	default LTO_NONE
+@@ -501,6 +507,22 @@ config LTO_CLANG
+ 	  If you select this option, you must compile the kernel with clang
+ 	  and link it with LLD (make LLVM=1 LLVM_IAS=1).
+ 
++config LTO_GCC
++	bool "Use GCC Link Time Optimization (LTO) (EXPERIMENTAL)"
++	depends on ARCH_SUPPORTS_LTO_GCC
++	depends on !FTRACE_MCOUNT_RECORD
++	depends on !KASAN
++	depends on !GCOV_KERNEL
++	depends on THIN_ARCHIVES
++	select LTO
++	help
++	  This option enables GCC's Link Time Optimization (LTO). The compiler
++	  writes its intermediate representation to the object files (slim LTO
++	  objects) and the kernel and each module are compiled in one
++	  relocatable link, with gcc as the link driver and the linker
++	  plugin. This needs a recent gcc (-flinker-output=nolto-rel, gcc 9)
++	  and binutils with plugin support; the build uses gcc-ar and gcc-nm.
++
+ endchoice
+ 
+ config THINLTO
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index 7e140a26..ab845a8e 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -10,6 +10,7 @@ config ARM64
+ 	select ARCH_HAS_TICK_BROADCAST if GENERIC_CLOCKEVENTS_BROADCAST
+ 	select ARCH_USE_CMPXCHG_LOCKREF
+ 	select ARCH_SUPPORTS_LTO_CLANG
++	select ARCH_SUPPORTS_LTO_GCC
+ 	select ARCH_SUPPORTS_PGO_CLANG
+ 	select HAVE_LD_DEAD_CODE_DATA_ELIMINATION
+ 	select ARCH_SUPPORTS_ATOMIC_RMW
+diff --git a/scripts/Makefile.build b/scripts/Makefile.build
+index dc736322..c98eb6ed 100644
+--- a/scripts/Makefile.build
++++ b/scripts/Makefile.build
+@@ -212,14 +212,16 @@ else
+ 
+ cmd_cc_o_c = $(CC) $(c_flags) -c -o $(@D)/.tmp_$(@F) $<
+ 
+-ifdef CONFIG_LTO_CLANG
+-# With LTO the object is LLVM bitcode (or ELF where LTO is disabled), and
+-# running it through $(LD) -r would compile it. Instead, generate a
+-# .o.symversions linker script for each .o with exported symbols, and link
+-# these to the kernel and/or modules at the end. $(NM) must be llvm-nm, which
+-# reads both bitcode and ELF.
++ifdef CONFIG_LTO
++# With LTO the object is LLVM bitcode or GCC's intermediate representation
++# (or ELF where LTO is disabled), and running it through $(LD) -r would
++# compile it. Instead, generate a .o.symversions linker script for each .o
++# with exported symbols, and link these to the kernel and/or modules at the
++# end. $(NM) must be llvm-nm or gcc-nm, which read both kinds of object.
++# gcc-nm does not list the static __ksymtab entries of a slim LTO object,
++# only the reference to the __crc symbol.
+ cmd_modversions_c =								\
+-	if $(NM) $(@D)/.tmp_$(@F) | grep -q __ksymtab; then			\
++	if $(NM) $(@D)/.tmp_$(@F) | grep -q -e __ksymtab -e __crc_; then	\
+ 		$(call cmd_gensymtypes_c,$(KBUILD_SYMTYPES),$(@:.o=.symtypes))	\
+ 		    > $(@D)/$(@F).symversions;					\
+ 	else									\
+@@ -519,7 +521,7 @@ else
+   cmd_link_multi-y = $(cmd_link_multi-link)
+ endif
+ 
+-ifdef CONFIG_LTO_CLANG
++ifdef CONFIG_LTO
+   ifdef CONFIG_MODVERSIONS
+     # combine the symversions of a composite module for the LTO link in
+     # scripts/Makefile.modpost
+diff --git a/scripts/Makefile.modpost b/scripts/Makefile.modpost
+index 378e1fc7..4061fbc4 100644
+--- a/scripts/Makefile.modpost
++++ b/scripts/Makefile.modpost
+@@ -82,18 +82,27 @@ modpost = scripts/mod/modpost                    \
+ 
+ MODPOST_OPT=$(subst -i,-n,$(filter -i,$(MAKEFLAGS)))
+ 
+-# If CONFIG_LTO_CLANG is enabled, .o files are either LLVM bitcode or thin
+-# archives of it, so we need to link them into actual objects before passing
+-# them to modpost. This is where the module is compiled.
+-modpost-ext = $(if $(CONFIG_LTO_CLANG),.lto,)
++# If CONFIG_LTO is enabled, .o files are either LLVM bitcode, GCC LTO objects
++# or thin archives of them, so we need to link them into actual objects before
++# passing them to modpost. This is where the module is compiled.
++modpost-ext = $(if $(CONFIG_LTO),.lto,)
+ 
+-ifdef CONFIG_LTO_CLANG
++ifdef CONFIG_LTO
+ quiet_cmd_cc_lto_link_modules = LTO [M] $@
++ifdef CONFIG_LTO_GCC
++cmd_cc_lto_link_modules =						\
++	$(CC) $(LTO_FINAL_CFLAGS)					\
++		$(filter -m%,$(KBUILD_CFLAGS_MODULE)) -r -o $(@)	\
++		$(shell [ -s $(@:$(modpost-ext).o=.o.symversions) ] &&	\
++			echo -T $(@:$(modpost-ext).o=.o.symversions))	\
++		-Wl,--whole-archive $(filter-out FORCE,$^)
++else
+ cmd_cc_lto_link_modules =						\
+ 	$(LD) $(ld_flags) -r -o $(@)					\
+ 		$(shell [ -s $(@:$(modpost-ext).o=.o.symversions) ] &&	\
+ 			echo -T $(@:$(modpost-ext).o=.o.symversions))	\
+ 		--whole-archive $(filter-out FORCE,$^)
++endif
+ 
+ $(modules:.ko=$(modpost-ext).o): %$(modpost-ext).o: %.o FORCE
+ 	$(call if_changed,cc_lto_link_modules)
+@@ -127,6 +136,7 @@ modname = $(notdir $(@:.mod.o=))
+ 
+ quiet_cmd_cc_o_c = CC      $@
+       cmd_cc_o_c = $(CC) $(c_flags) $(KBUILD_CFLAGS_MODULE) $(CFLAGS_MODULE) \
++		   $(DISABLE_LTO_GCC) \
+ 		   -c -o $@ $<
+ 
+ $(modules:.ko=.mod.o): %.mod.o: %.mod.c FORCE
+diff --git a/scripts/link-vmlinux.sh b/scripts/link-vmlinux.sh
+index 19c79bdf..e6c5ac7d 100755
+--- a/scripts/link-vmlinux.sh
++++ b/scripts/link-vmlinux.sh
+@@ -63,11 +63,11 @@ archive_builtin()
+ 	fi
+ }
+ 
+-# If CONFIG_LTO_CLANG is selected, collect generated symbol versions into
++# If CONFIG_LTO is selected, collect generated symbol versions into
+ # .tmp_symversions
+ modversions()
+ {
+-	if [ -z "${CONFIG_LTO_CLANG}" ]; then
++	if [ -z "${CONFIG_LTO}" ]; then
+ 		return
+ 	fi
+ 
+@@ -109,7 +109,7 @@ modpost_link()
+ 			--end-group"
+ 	fi
+ 
+-	if [ -n "${CONFIG_LTO_CLANG}" ]; then
++	if [ -n "${CONFIG_LTO}" ]; then
+ 		# This might take a while, so indicate that we're doing
+ 		# an LTO link
+ 		info LTO vmlinux.o
+@@ -117,7 +117,21 @@ modpost_link()
+ 		info LD vmlinux.o
+ 	fi
+ 
+-	${LD} ${LDFLAGS} -r -o ${1} $(modversions) ${objects}
++	if [ -n "${CONFIG_LTO_GCC}" ]; then
++		# gcc drives the link: it runs the LTO plugin and compiles
++		# the kernel into one relocatable object
++		${CC} ${LTO_FINAL_CFLAGS} -r -o ${1} $(modversions)	\
++			-Wl,--whole-archive built-in.o			\
++			-Wl,--no-whole-archive -Wl,--start-group	\
++			${KBUILD_VMLINUX_LIBS} -Wl,--end-group
++		# The objects gcc compiled leave an empty .note.GNU-stack
++		# (PROGBITS) in vmlinux.o. The NOTES input pattern picks it
++		# up first, and .notes with the build id is then not a
++		# note section any more.
++		${OBJCOPY} --remove-section=.note.GNU-stack ${1}
++	else
++		${LD} ${LDFLAGS} -r -o ${1} $(modversions) ${objects}
++	fi
+ }
+ 
+ # Link of vmlinux
+@@ -129,10 +143,21 @@ vmlinux_link()
+ 	local objects
+ 
+ 	if [ "${SRCARCH}" != "um" ]; then
+-		if [ -n "${CONFIG_LTO_CLANG}" ]; then
++		if [ -n "${CONFIG_LTO}" ]; then
+ 			# Re-use vmlinux.o, which modpost_link compiled from
+-			# the bitcode, so the slow LTO step runs only once.
++			# the LTO objects, so the slow LTO step runs only once.
+ 			objects="vmlinux.o ${1}"
++			if [ -n "${CONFIG_LTO_GCC}" ]; then
++				# Calls to library functions that gcc
++				# generated while compiling (strlen() and
++				# friends) were not yet there when the
++				# archives were searched for vmlinux.o.
++				objects="vmlinux.o			\
++					--start-group			\
++					${KBUILD_VMLINUX_LIBS}		\
++					--end-group			\
++					${1}"
++			fi
+ 		elif [ -n "${CONFIG_THIN_ARCHIVES}" ]; then
+ 			objects="--whole-archive			\
+ 				built-in.o				\
+-- 
+2.43.0
+
