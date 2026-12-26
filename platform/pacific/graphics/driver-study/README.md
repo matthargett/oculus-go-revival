@@ -58,6 +58,24 @@ gate at 0xf0828 in the 384 listing, and that the hashes of fifteen
 extension names appear as settings keys in each of 384, 490 and 502c
 that has the extension.
 
+### Third pass: what the driver tells the hardware about buffer sizes
+
+`reports/recheck2.md`, static analysis only. In 512.384 and 512.502:
+
+- Storage buffers: the descriptor write stores min(range, buffer size - offset), and every draw and dispatch sends
+  that size to the hardware with the buffer address, whatever features were enabled. The public register
+  description for this GPU family says the hardware drops loads and stores past the programmed size. The driver
+  writes the size in bytes where the open-source driver writes 32-bit words, so the effective limit is either
+  exact or four times the range; only a device test can tell.
+- Uniform buffers: a 64-bit address and a 16-bit size per binding. A range of 65,536 bytes is programmed as 0.
+  The register bit named CONSTOOBCHECKDIS is always set; what it disables was not decoded.
+- Texel fetch: no selectable out-of-range mode exists for this GPU family. Storage images always have their
+  extent programmed. What the hardware does past it was not decoded.
+- The shader compiler in 512.384 does read its robust-buffer-access flag (bit 5 of the third option word) and
+  calls extra code when it is set, but the driver never sets it. One instruction decides it (file offset
+  0xd550c or 0xd5510). That compiler path has presumably never run with this driver.
+- Not obtained: any 512.555 binary. The manufacturer's final firmware for the OnePlus 5 holds 512.415.
+
 ## Corrections to the reports
 
 - `reports/latent_bugs.md` says Dawn binds every bind group. That is not
@@ -76,6 +94,7 @@ that has the extension.
 | `reports/diff_chain.md` | Build-to-build differences from 415 to 502 |
 | `reports/latent_bugs.md` | Predicted faults in 512.384, evidence addresses, patch bytes, wrapper rule |
 | `reports/recheck.md` | Second pass with a decompiler: sparse memory, settings scope, chip routine, robustness, multiview and foveation, corrections |
+| `reports/recheck2.md` | Third pass: the OnePlus 5 firmware check for 512.555 (it holds 512.415), who reported which build, and what bounds information 512.384 gives the hardware (storage buffer sizes, uniform buffer sizes, the compiler's robust-access flag) |
 | `reports/ext_table_490.txt`, `reports/ext_table_502c.txt` | Per-extension default, chip gate and settings writers in 490 and 502 |
 | `reports/crash_sidebyside.txt` | The observed crash site in 384 and 415 |
 | `reports/patch_candidates.txt` | The 24-byte patch for the observed crash |
