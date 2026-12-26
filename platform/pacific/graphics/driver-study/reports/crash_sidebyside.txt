@@ -1,0 +1,238 @@
+OLD 512.384 fn 0xeea90 (crash site 0xf0fc0)
+   f0f10:      	ldr	w16, [sp, #0xa0]
+   f0f14:      	ldr	w30, [sp, #0xc8]
+   f0f18:      	tbz	w16, #0x1, 0xf1070
+   f0f1c:      	ldr	x12, [sp, #0xc0]
+   f0f20:      	orr	w3, wzr, #0x1c
+   f0f24:      	madd	x10, x26, x3, x12
+   f0f28:      	ldr	w22, [x10, #0xe8]
+   f0f2c:      	cbz	w22, 0xf1070
+   f0f30:      	ldr	w11, [x19, #0x130]
+   f0f34:      	cbz	w11, 0xf105c
+   f0f38:      	add	x12, x26, x26, lsl #2
+   f0f3c:      	lsl	x13, x12, #3
+   f0f40:      	ldr	x12, [sp, #0xb0]
+   f0f44:      	mov	w9, wzr
+   f0f48:      	mov	x8, xzr
+   f0f4c:      	orr	w17, wzr, #0x1
+   f0f50:      	add	x16, x19, x26, lsl #3
+   f0f54:      	lsl	w10, w17, w26
+   f0f58:      	lsl	x14, x26, #5
+   f0f5c:      	ldr	x15, [x12], #0x8
+   f0f60:      	cbz	x15, 0xf104c
+   f0f64:      	add	x5, x15, x28
+   f0f68:      	ldr	w24, [x5, #0x428]
+   f0f6c:      	cbz	w24, 0xf104c
+   f0f70:      	ldr	x0, [x15, #0xe0]
+   f0f74:      	ldr	w7, [x0, #0xf0]
+   f0f78:      	cbz	w7, 0xf104c
+   f0f7c:      	add	x6, x15, x13
+   f0f80:      	ldr	x24, [sp, #0x90]
+   f0f84:      	ldr	x2, [x0, #0xf8]
+   f0f88:      	mov	w5, wzr
+   f0f8c:      	mov	x22, xzr
+   f0f90:      	ldr	x25, [x6, #0x2f0]
+   f0f94:      	add	x17, x24, x8, lsl #3
+   f0f98:      	add	x3, x25, #0x10
+   f0f9c:      	madd	x1, x22, x23, x2
+   f0fa0:      	ldr	w7, [x1, #0x4]
+   f0fa4:      	cmp	w7, #0x1
+   f0fa8:      	b.ne	0xf1024
+   f0fac:      	ldr	w4, [x1, #0x10]
+   f0fb0:      	tst	w4, w10
+   f0fb4:      	b.eq	0xf1024
+   f0fb8:      	ldr	x9, [x17, x14]
+   f0fbc:      	ldr	w6, [x1, #0xc]
+   f0fc0:      	ldr	w9, [x9, x22, lsl #2]
+   f0fc4:      	add	w7, w6, w5
+   f0fc8:      	cmp	w5, w7
+   f0fcc:      	b.hs	0xf1038
+   f0fd0:      	orr	w6, wzr, #0x18
+   f0fd4:      	ldr	x25, [x16, #0x8c0]
+   f0fd8:      	mov	w0, w5
+   f0fdc:      	umaddl	x24, w5, w6, x3
+   f0fe0:      	ldp	x7, x6, [x24, #-0x10]
+   f0fe4:      	ldr	w4, [x25, w9, uxtw #2]
+   f0fe8:      	add	x30, x21, x26, lsl #7
+   f0fec:      	add	x0, x0, #0x1
+   f0ff0:      	add	x7, x6, x7
+   f0ff4:      	add	x4, x7, x4
+   f0ff8:      	add	x7, x27, x26, lsl #5
+   f0ffc:      	ldr	x6, [x24], #0x18
+   f1000:      	str	x4, [x30, w9, uxtw #3]
+   f1004:      	strh	w6, [x7, w9, uxtw #1]
+   f1008:      	add	w9, w9, #0x1
+   f100c:      	ldr	w7, [x1, #0xc]
+   f1010:      	add	w4, w7, w5
+   f1014:      	cmp	x0, x4
+   f1018:      	b.lo	0xf0fe0
+   f101c:      	ldr	x0, [x15, #0xe0]
+   f1020:      	mov	w5, w4
+   f1024:      	ldr	w1, [x0, #0xf0]
+   f1028:      	add	x22, x22, #0x1
+   f102c:      	cmp	x22, x1
+   f1030:      	b.lo	0xf0f9c
+   f1034:      	b	0xf104c
+   f1038:      	mov	w5, w7
+   f103c:      	ldr	w1, [x0, #0xf0]
+   f1040:      	add	x22, x22, #0x1
+   f1044:      	cmp	x22, x1
+   f1048:      	b.lo	0xf0f9c
+   f104c:      	add	x8, x8, #0x1
+   f1050:      	cmp	x8, x11
+   f1054:      	b.ne	0xf0f5c
+   f1058:      	b	0xf1060
+   f105c:      	mov	w9, wzr
+   f1060:      	ldr	w16, [sp, #0xa0]
+   f1064:      	add	x4, sp, #0xd8
+   f1068:      	ldr	w30, [sp, #0xc8]
+   f106c:      	str	w9, [x4, x26, lsl #2]
+   f1070:      	orr	w4, wzr, #0x1
+
+NEW 512.415 fn 0xf2780 (equivalent region)
+   f4f54:      	ldr	w11, [sp, #0xa0]
+   f4f58:      	ldr	w24, [sp, #0xc8]
+   f4f5c:      	tbz	w11, #0x1, 0xf50b0
+   f4f60:      	ldr	x2, [sp, #0xc0]
+   f4f64:      	orr	w4, wzr, #0x1c
+   f4f68:      	madd	x8, x22, x4, x2
+   f4f6c:      	ldr	w15, [x8, #0xe8]
+   f4f70:      	cbz	w15, 0xf50b0
+   f4f74:      	ldr	w11, [x19, #0x130]
+   f4f78:      	cbz	w11, 0xf50a0
+   f4f7c:      	ldr	x12, [sp, #0x98]
+   f4f80:      	mov	w8, wzr
+   f4f84:      	mov	x9, xzr
+   f4f88:      	orr	w0, wzr, #0x1
+   f4f8c:      	add	x17, x19, x22, lsl #3
+   f4f90:      	add	x1, x22, x22, lsl #1
+   f4f94:      	lsl	w10, w0, w22
+   f4f98:      	lsl	x13, x1, #4
+   f4f9c:      	lsl	x14, x22, #5
+   f4fa0:      	ldr	x25, [x12], #0x8
+   f4fa4:      	cbz	x25, 0xf5090
+   f4fa8:      	add	x1, x25, x28
+   f4fac:      	ldr	w24, [x1, #0x4c0]
+   f4fb0:      	cbz	w24, 0xf5090
+   f4fb4:      	ldr	x4, [x25, #0xe0]
+   f4fb8:      	ldr	w2, [x4, #0xf0]
+   f4fbc:      	cbz	w2, 0xf5090
+   f4fc0:      	add	x7, x25, x13
+   f4fc4:      	ldr	x0, [sp, #0x90]
+   f4fc8:      	ldr	x2, [x4, #0xf8]
+   f4fcc:      	mov	w5, wzr
+   f4fd0:      	mov	x6, xzr
+   f4fd4:      	ldr	x20, [x7, #0x350]
+   f4fd8:      	add	x16, x0, x9, lsl #3
+   f4fdc:      	add	x3, x20, #0x10
+   f4fe0:      	madd	x20, x6, x26, x2
+   f4fe4:      	ldr	w0, [x20, #0x4]
+   f4fe8:      	cmp	w0, #0x1
+   f4fec:      	b.ne	0xf5068
+   f4ff0:      	ldr	w1, [x20, #0x10]
+   f4ff4:      	tst	w1, w10
+   f4ff8:      	b.eq	0xf5068
+   f4ffc:      	ldr	x0, [x16, x14]
+   f5000:      	ldr	w7, [x20, #0xc]
+   f5004:      	ldr	w8, [x0, x6, lsl #2]
+   f5008:      	add	w7, w7, w5
+   f500c:      	cmp	w5, w7
+   f5010:      	b.hs	0xf507c
+   f5014:      	orr	w24, wzr, #0x18
+   f5018:      	ldr	x1, [x17, #0x8d0]
+   f501c:      	mov	w15, w5
+   f5020:      	umaddl	x0, w5, w24, x3
+   f5024:      	ldp	x7, x24, [x0, #-0x10]
+   f5028:      	ldr	w4, [x1, w8, uxtw #2]
+   f502c:      	add	x30, x23, x22, lsl #7
+   f5030:      	add	x15, x15, #0x1
+   f5034:      	add	x7, x24, x7
+   f5038:      	add	x4, x7, x4
+   f503c:      	add	x7, x21, x22, lsl #5
+   f5040:      	ldr	x24, [x0], #0x18
+   f5044:      	str	x4, [x30, w8, uxtw #3]
+   f5048:      	strh	w24, [x7, w8, uxtw #1]
+   f504c:      	add	w8, w8, #0x1
+   f5050:      	ldr	w4, [x20, #0xc]
+   f5054:      	add	w7, w4, w5
+   f5058:      	cmp	x15, x7
+   f505c:      	b.lo	0xf5024
+   f5060:      	ldr	x4, [x25, #0xe0]
+   f5064:      	mov	w5, w7
+   f5068:      	ldr	w0, [x4, #0xf0]
+   f506c:      	add	x6, x6, #0x1
+   f5070:      	cmp	x6, x0
+   f5074:      	b.lo	0xf4fe0
+   f5078:      	b	0xf5090
+   f507c:      	mov	w5, w7
+   f5080:      	ldr	w0, [x4, #0xf0]
+   f5084:      	add	x6, x6, #0x1
+   f5088:      	cmp	x6, x0
+   f508c:      	b.lo	0xf4fe0
+   f5090:      	add	x9, x9, #0x1
+   f5094:      	cmp	x9, x11
+   f5098:      	b.ne	0xf4fa0
+   f509c:      	b	0xf50a4
+   f50a0:      	mov	w8, wzr
+   f50a4:      	ldr	w24, [sp, #0xc8]
+   f50a8:      	add	x16, sp, #0xd8
+   f50ac:      	str	w8, [x16, x22, lsl #2]
+   f50b0:      	orr	w7, wzr, #0x1
+
+OLD sibling storage loop with null check
+   f1110:      	madd	x0, x3, x12, x7
+   f1114:      	ldr	w27, [x0, #0x4]
+   f1118:      	cmp	w27, #0x5
+   f111c:      	ccmp	w27, #0x2, #0x4, ne
+   f1120:      	b.ne	0xf1398
+   f1124:      	ldr	x21, [x10, x9, lsl #3]
+   f1128:      	cbz	x21, 0xf13a8
+   f112c:      	ldr	w24, [x21, x3, lsl #2]
+   f1130:      	ldr	w21, [x0, #0xc]
+
+OLD layout builder 0x1138d8: zero-binding skip and lazy table alloc
+  113a68:      	ldr	x8, [x19, #0x18]
+  113a6c:      	ldr	x12, [sp, #0x68]
+  113a70:      	ldr	x24, [x8, x12, lsl #3]
+  113a74:      	ldr	w8, [x24, #0xf0]
+  113a78:      	cbz	w8, 0x1144dc
+  113ab8:      	ldur	x4, [x22, #-0x20]
+  113abc:      	cbnz	x4, 0x113af8
+  113ac0:      	ldp	x2, x17, [sp, #0x50]
+  113ac4:      	ldp	w8, w3, [x20, #0x50]
+  113ac8:      	orr	w4, wzr, #0x1
+  113acc:      	ldr	w6, [x2, #0xf0]
+  113ad0:      	orr	w2, wzr, #0x1
+  113ad4:      	cmp	w8, #0x1
+  113ad8:      	csel	x0, x17, xzr, eq
+  113adc:      	mov	w28, w30
+  113ae0:      	lsl	x1, x6, #2
+  113ae4:      	bl	0x11fdc8
+  113ae8:      	ldr	x12, [sp, #0x70]
+  113aec:      	mov	w30, w28
+  113af0:      	stur	x0, [x22, #-0x20]
+  113af4:      	cbz	x0, 0x114700
+
+OLD vkCmdBindDescriptorSets 0x9e000
+   9e000:      	sub	sp, sp, #0x40
+   9e004:      	stp	x29, x30, [sp, #0x30]
+   9e008:      	add	x29, sp, #0x30
+   9e00c:      	movi	v0.2d, #0000000000000000
+   9e010:      	cmp	w1, #0x1
+   9e014:      	ldr	x0, [x0, #0x8]
+   9e018:      	cset	w8, eq
+   9e01c:      	mov	x1, sp
+   9e020:      	stp	q0, q0, [sp]
+   9e024:      	stp	w8, w3, [sp, #0x8]
+   9e028:      	str	x2, [sp]
+   9e02c:      	str	w4, [sp, #0x10]
+   9e030:      	str	x2, [x0, #0x128]
+   9e034:      	ldr	w9, [x2, #0xe0]
+   9e038:      	stp	x5, xzr, [sp, #0x18]
+   9e03c:      	str	w6, [sp, #0x20]
+   9e040:      	str	x7, [sp, #0x28]
+   9e044:      	str	w9, [x0, #0x130]
+   9e048:      	bl	0xf4260
+   9e04c:      	ldp	x29, x30, [sp, #0x30]
+   9e050:      	add	sp, sp, #0x40
+   9e054:      	ret
