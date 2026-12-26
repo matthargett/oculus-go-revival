@@ -185,6 +185,38 @@ smoke run. On 25 December 2026 two bundled pages and one external app
 (a webpack-bundled Babylon.js WebGL2 app with a mirrored asset host, an
 input-profile mirror and telemetry answered locally) ran this way.
 
+## Diagnosing a WebGPU page that loses the GPU process
+
+`--inject file.js` adds a script to any workload, after the controller
+and the workload's own probe. `--inject-config '{...}'` is handed to it
+as `__injectConfig`, and `--report 'expression'` is recorded as `report`
+whether the run passed or failed.
+
+```sh
+node train.mjs --only playcanvas-webgpu --seconds 20 --inject diag/gpu-trace.js \
+  --report '__gpuTrace.report()'
+```
+
+`diag/gpu-trace.js` records every bind group layout, pipeline and draw
+the page issues, and groups draws into signatures: pipeline, bind groups
+with entry and dynamic-offset counts, vertex buffer slots, index format,
+instancing, a non-zero first instance or base vertex, and any set that
+carried dynamic offsets earlier in the pass and carries none now. The
+renderer outlives a GPU process crash, so the report is still readable.
+Commands run in the GPU process some time after the page issues them, so
+the last draw listed is near a fault, not at it. Narrow it with the
+switches: `fillEmptyGroups` gives every empty bind group layout one
+unused entry, `skipSignatures` and `onlySignatures` drop draws by
+signature, and `drawRange` keeps a range of draw ordinals. Signature
+numbers follow first appearance, so read them from a run on the same
+device before using them.
+
+On desktop Chromium the PlayCanvas page at `load=low` issued nine
+signatures. Every indexed draw bound one empty bind group among three
+with dynamic offsets, three signatures used a non-zero first instance
+with one instance, and two reused a set index that had held dynamic
+offsets for an empty group.
+
 Known gaps:
 
 * The dump command covers the GPU and renderer processes. Whether the

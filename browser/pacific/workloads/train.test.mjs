@@ -13,6 +13,9 @@ test('arguments', () => {
   assert.equal(parse([]).plan, 'pgo');
   assert.throws(() => parse(['--seconds', '2']));
   assert.throws(() => parse(['--bogus']));
+  assert.equal(parse(['--inject', 'diag/gpu-trace.js', '--inject-config', '{"fillEmptyGroups":true}', '--report', 'x()']).report, 'x()');
+  assert.throws(() => parse(['--inject-config', '{}']));
+  assert.throws(() => parse(['--inject', 'a.js', '--inject-config', '{not json']));
 });
 
 test('every plan resolves to pages that exist, and covers each module format', () => {

@@ -8,6 +8,7 @@
 //   node train.mjs --only babylon-webgpu,playcanvas-webgl2 --seconds 120
 //
 //   node train.mjs --external ../private/app.workload.json --seconds 120
+//   node train.mjs --only playcanvas-webgpu --inject diag/gpu-trace.js --report '__gpuTrace.report()'
 //
 // Environment: ANDROID_SERIAL (default PACIFICRAM), PACIFIC_PACKAGE
 // (default org.chromium.chrome), PACIFIC_SITE_PORT (default 37920).
@@ -22,17 +23,19 @@ import {serve} from './serve.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 export function parse(argv) {
-  const o = {plan: 'pgo', seconds: 45, only: null, dump: false, pull: null, external: null,
-    manifest: path.join(here, 'workloads.json')};
+  const o = {plan: 'pgo', seconds: 45, only: null, dump: false, pull: null, external: null, inject: null, report: null,
+    'inject-config': null, manifest: path.join(here, 'workloads.json')};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dump') o.dump = true;
-    else if (['--plan', '--seconds', '--only', '--pull', '--manifest', '--external'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
+    else if (['--plan', '--seconds', '--only', '--pull', '--manifest', '--external', '--inject', '--inject-config', '--report'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
     else throw Error(`unknown argument ${a}`);
   }
   o.seconds = Number(o.seconds);
   if (!(o.seconds >= 5 && o.seconds <= 900)) throw Error('--seconds must be 5..900');
   if (o.only) o.only = o.only.split(',');
+  if (o['inject-config']) JSON.parse(o['inject-config']);
+  if (o['inject-config'] && !o.inject) throw Error('--inject-config needs --inject');
   return o;
 }
 
@@ -90,6 +93,8 @@ async function main() {
   const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], {encoding: 'utf8', maxBuffer: 1 << 30}).trim();
   const out = record => console.log(JSON.stringify({t: Date.now(), ...record}));
   const shim = fs.readFileSync(path.join(here, 'xr-input.js'), 'utf8');
+  // A diagnostic script for any workload, after the controller and the workload's own probe.
+  const injected = o.inject ? `globalThis.__injectConfig = ${o['inject-config'] ?? '{}'};\n${fs.readFileSync(o.inject, 'utf8')}` : '';
 
   const site = path.join(here, 'build/site'), desktop = process.env.PACIFIC_DEVTOOLS;
   const {server, port} = await serve(site, desktop ? sitePort : 0);
@@ -146,7 +151,7 @@ async function main() {
       try {
         await call('Browser.grantPermissions', {permissions: ['vr'], origin: base});
         const config = w.input ? `globalThis.__pacificInputConfig = ${JSON.stringify(w.input)};` : '';
-        script = (await page('Page.addScriptToEvaluateOnNewDocument', {source: `${iwer}\n${config}\n${shim}\n${w.probe ?? ''}`})).identifier;
+        script = (await page('Page.addScriptToEvaluateOnNewDocument', {source: `${iwer}\n${config}\n${shim}\n${w.probe ?? ''}\n${injected}`})).identifier;
         if (w.routes?.length) {
           // Answer the app's other hosts from staged files, so an offline headset
           // behaves like a connected one and no telemetry leaves the lab.
@@ -232,6 +237,8 @@ async function main() {
         // What the app's own probe saw says more about a failed step than the timeout does.
         if (w.external && w.status && record.app === undefined) record.app = await evaluate(w.status, false, 5000).catch(() => undefined);
       }
+      // A diagnostic script's own account, read whether the run passed or not.
+      if (o.report) record.report = await evaluate(o.report, false, 10000).catch(e => `report failed: ${e.message}`);
       if (w.routes?.length) {
         Object.assign(record, {answered, missing, unrouted: [...unrouted], otherHostsAfterSteps: late});
         await page('Fetch.disable').catch(() => {});
