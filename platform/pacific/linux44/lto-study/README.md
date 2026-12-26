@@ -171,3 +171,29 @@ been rerun from this location.
   for the same version-check reason as `__cold`. Not fixed.
 
 See [PGO-DEVICE.md](PGO-DEVICE.md) for collecting a profile on the Go.
+
+## The compiler LineageOS uses
+
+LineageOS builds its kernels from `vendor/lineage` (`config/BoardConfigKernel.mk`, `build/tasks/kernel.mk`).
+For a kernel older than 5.10 the defaults are: compile with clang (`TARGET_KERNEL_CLANG_COMPILE`),
+use the AOSP prebuilt clang the platform itself uses (`LLVM_AOSP_PREBUILTS_VERSION`) unless the device sets
+`TARGET_KERNEL_CLANG_VERSION`, link and assemble with LLVM (`LLVM=1 LLVM_IAS=1`), and keep the GCC 4.9
+prebuilt on `PATH` for the few tools that still ask for it. The marlin device config
+(`android_device_google_marlin`, `BoardConfigCommon.mk`, lineage-22.2) sets only the kernel source and
+`m1s1_defconfig`, so it takes these defaults. So do wahoo and the OnePlus msm8998 config.
+
+| LineageOS branch | Prebuilt (`build/soong`, `cc/config/global.go`) | LLVM |
+|---|---|---|
+| lineage-22.2 | clang-r536225 | 19.0.1 |
+| lineage-23.0 | clang-r547379 | 20 |
+| lineage-23.2 | clang-r563880c | 21 |
+
+Marlin is built officially from lineage-22.2 only.
+
+Measured here: the unmodified prepared tree with `pacific_defconfig`, built by `make.sh` with clang-r536225
+(`Android (12701618, +pgo, +bolt, +lto, +mlgo, based on r536225) clang version 19.0.1`, LLD 19.0.1) from
+`android.googlesource.com/platform/prebuilts/clang/host/linux-x86`, branch `android15-qpr2-release`.
+It builds with 11 warnings and no error, in 14 min 23 s on 4 jobs. Against the LLVM 23.1.8 baseline of this
+study its `.text` is 59.9 KiB (0.44%) larger, kernel content 67.8 KiB larger, and the memory the kernel keeps
+is the same. It was not booted. None of the patches in this directory is needed to build with this compiler;
+they are needed for LLVM 23, for LTO, or to remove undefined behaviour that this compiler happens to tolerate.
