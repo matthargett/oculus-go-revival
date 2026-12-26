@@ -30,6 +30,7 @@ Not diffed: 385 bc00834 and 401 436c23c (between 384 and 415; msm8998 builds, he
   `tools2/back.py` maps a function of a later build back along the chain to its 384 address.
 * Reachability is a LOWER bound: the driver dispatches most command-buffer work through vtables, which the static call graph does not follow
   (e.g. many render-pass functions show only "vkEndCommandBuffer").
+  * CORRECTION (recheck round, see reports/recheck.md R7): for the 384 draw/dispatch flush and the descriptor bind helper the indirect calls have now been resolved with Ghidra's reference manager; the entry-point lists given for LB-1, LB-2 and LB-4 are complete, not a lower bound. Other rows keep the lower-bound caveat.
 * Three steps are "clean" (same compiler family, most functions byte-identical): 415->415b, 490->502a->502b->502c. Three are "noisy"
   (almost every function re-generated): 415b->490 (compiler 27 -> 31, object layouts shifted), 502c->502d, 502d->502e. On noisy steps only
   guard-shaped insertions in functions with >= 0.8 stream similarity were looked at; everything else there is NOT DECODED.
@@ -256,6 +257,10 @@ all builds still read `qgl_config.txt` from /data/vendor/gpu/, /data/misc/gpu/ a
 so the mechanism described for 384/415 exists, but forcing an extension the A5x class was never validated for is a new source of crashes, not a fix.
 FDM on A530: gated off by chip id in every build (384 gate: only id 0x40021c keeps it). Forcing it on the Go is unvalidated.
 
+[CORRECTION (recheck round, R4): decoded. In 490 and 502c the settings file and the properties are applied after the A5x chip routine and have a writer for every extension support word, so a qgl_config.txt line can switch these back on.]
+
+[CORRECTION (recheck round, R5): the settings file is read from two directories only, /data/vendor/gpu/ and /data/misc/gpu/. /data/local/tmp/vulkan/ is the directory of the optional profiler layer library (libVKLayer_q3dtools.so, loaded when debug.vulkan.profiler is set), not a qgl_config.txt location. The property prefix is `ro.vendor.qcom.adreno.qgl.`.]
+
 ## (e) Performance-relevant changes actually decoded
 
 Decoded to code level: none beyond the structural facts above (FDM no longer disabled for "incompatible blt"/"not all binning" in 502a;
@@ -263,18 +268,24 @@ BeginRenderPass pNext parsing; trace fwrite sites removed in 490; lock added in 
 tile load/store, multiview, MSAA resolve, pipeline cache and descriptor update paths changed in the noisy steps but were NOT DECODED;
 no claim is made about their direction.
 
+[CORRECTION (recheck round, R7): the "lock added in submit path" (490 0xd2700 -> 502) is in the worker of the GPU SCOPE profiling log (it drains a queue to a log file and atrace), not in vkQueueSubmit. It matters only when that logging is enabled.]
+
 ## (f) Regression / risk summary for a 4.4-kernel A530 target
 
 | risk | 415 | 490 | 502a / 502c | 502b / 502d / 502e |
 |---|---|---|---|---|
 | loads with 384-style vendor libs (DT_NEEDED) | yes | yes | yes | NO: needs QTI display mapper HIDL libs + libion |
 | needs matching libgsl + libadreno_utils + libllvm-glnext | recommended | required | required | required |
-| KGSL ioctls beyond 384's set | none | sparse 0x50..0x55 present in libgsl (use not established) | same | same |
+| KGSL ioctls beyond 384's set | none | sparse 0x50..0x55 present in libgsl (use not established -- CORRECTED below the table) | same | same |
 | GLES GL_EXT_semaphore(_fd) | dropped | dropped | dropped | dropped |
 | trace fwrite sites in command paths | many (added in 415) | mostly removed | +11 | similar |
 | field evidence on A530 (SITE) | 15 reports | LG G5, Mi 5 | Mi 5 (Android 11-13), ZUK Z2 Plus | none specific to these three builds |
 | known stale-layout crash | present | present | present | present |
-| unbound-set NULL dereference in flush (latent_bugs.md LB-3) | present (0xf4940, 0xf49cc, 0xf4a24) | present (0x94594, 0x94628, 0x94684) | present in 502a (0x995fc, 0x99690, 0x996ec); 502c not re-checked | present in 502e (0xa62f0.., unrolled); 502b/502d not re-checked |
+| unbound-set NULL dereference in flush (latent_bugs.md LB-3 -- CORRECTED below the table) | present (0xf4940, 0xf49cc, 0xf4a24) | present (0x94594, 0x94628, 0x94684) | present in 502a (0x995fc, 0x99690, 0x996ec); 502c not re-checked | present in 502e (0xa62f0.., unrolled); 502b/502d not re-checked |
+
+[CORRECTION (recheck round, R1): use established. The sparse calls are reached only from vkCreateBuffer/vkCreateImage with a sparse create flag, from two extra memory types that exist only when the sparseBinding setting is 1, and from vkQueueBindSparse; the feature settings default to 0 in 384, 490 and 502c.]
+
+[CORRECTION (recheck round, R2): these three loops run only when the setting HwBindlessMode equals 9. Default is 0 in 384 and the A5x chip routine forces 0 in 384 and 490, so the loops are not executed on Adreno 530/540 in the default configuration. LB-3 is withdrawn as a default-configuration bug.]
 
 Kernel-side requirements that static analysis of user space cannot settle: KGSL_PROP_* queries, UBWC/format support, secure-memory and
 ION heap ids used by the 502 libgsl (`gsl_ion_heap_id_mask`). These need a boot test.

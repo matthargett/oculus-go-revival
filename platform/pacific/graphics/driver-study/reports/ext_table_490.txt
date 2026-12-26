@@ -1,0 +1,78 @@
+ 0 VK_EXT_depth_range_unrestricted              S=0x14b8 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+ 1 VK_EXT_subgroup_size_control                 S=0x14bc def=1 hide=0 cls=0 spec=2 gate=0(all)   cfg=y prop=y
+ 2 VK_KHR_external_memory                       S=0x14c0 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+ 3 VK_EXT_pipeline_creation_feedback            S=0x14c4 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+ 4 VK_KHR_shader_float16_int8                   S=0x14c8 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+ 5 VK_KHR_get_physical_device_properties2       S=0x14cc def=1 hide=0 cls=1 spec=1 gate=-        cfg=y prop=y
+ 6 VK_KHR_get_memory_requirements2              S=0x14d0 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+ 7 VK_KHR_spirv_1_4                             S=0x14d4 def=1 hide=0 cls=0 spec=1 gate=0(all)+api<1.1 cfg=y prop=y
+ 8 VK_EXT_fragment_density_map                  S=0x14d8 def=1 hide=0 cls=0 spec=1 gate=0(530)   cfg=y prop=y
+ 9 VK_KHR_external_semaphore_fd                 S=0x14dc def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+10 VK_KHR_swapchain                             S=0x14e0 def=0 hide=0 cls=0 spec=68 gate=-        cfg=y prop=y
+11 VK_QCOM_render_pass_store_ops                S=0x14e4 def=1 hide=0 cls=0 spec=2 gate=-        cfg=y prop=y
+12 VK_EXT_astc_decode_mode                      S=0x14e8 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+13 VK_KHR_external_memory_fd                    S=0x14ec def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+14 VK_QCOM_render_pass_shader_resolve           S=0x14f0 def=1 hide=0 cls=0 spec=4 gate=-        cfg=y prop=y
+15 VK_KHR_surface                               S=0x14f4 def=0 hide=0 cls=1 spec=25 gate=-        cfg=y prop=y
+16 VK_KHR_maintenance1                          S=0x14f8 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+17 VK_KHR_maintenance2                          S=0x14fc def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+18 VK_KHR_maintenance3                          S=0x1500 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+19 VK_KHR_separate_depth_stencil_layouts        S=0x1504 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+20 VK_KHR_buffer_device_address                 S=0x1508 def=1 hide=0 cls=0 spec=1 gate=0(all)+sdk<30 cfg=y prop=y
+21 VK_KHR_external_semaphore_capabilities       S=0x150c def=1 hide=0 cls=1 spec=1 gate=-        cfg=y prop=y
+22 VK_EXT_queue_family_foreign                  S=0x1510 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+23 VK_QCOM_render_pass_external_format          S=0x1514 def=0 hide=1 cls=0 spec=1 gate=-        cfg=y prop=y
+24 VK_KHR_bind_memory2                          S=0x1518 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+25 VK_KHR_external_semaphore                    S=0x151c def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+26 VK_EXT_scalar_block_layout                   S=0x1520 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+27 VK_KHR_sampler_ycbcr_conversion              S=0x1524 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+28 VK_EXT_vertex_attribute_divisor              S=0x1528 def=1 hide=0 cls=0 spec=3 gate=0(all)   cfg=y prop=y
+29 VK_KHR_variable_pointers                     S=0x152c def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+30 VK_KHR_push_descriptor                       S=0x1530 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+31 VK_KHR_timeline_semaphore                    S=0x1534 def=0 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+32 VK_EXT_device_memory_report                  S=0x1538 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+33 VK_KHR_imageless_framebuffer                 S=0x153c def=0 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+34 VK_KHR_device_group                          S=0x1540 def=1 hide=0 cls=0 spec=2 gate=-        cfg=y prop=y
+35 VK_KHR_relaxed_block_layout                  S=0x1544 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+36 VK_KHR_external_memory_capabilities          S=0x1548 def=1 hide=0 cls=1 spec=1 gate=-        cfg=y prop=y
+37 VK_KHR_external_fence                        S=0x154c def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+38 VK_EXT_host_query_reset                      S=0x1550 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+39 VK_EXT_index_type_uint8                      S=0x1554 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+40 VK_KHR_multiview                             S=0x1558 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+41 VK_KHR_storage_buffer_storage_class          S=0x155c def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+42 VK_EXT_fragment_density_map2                 S=0x1560 def=0 hide=0 cls=0 spec=1 gate=0(530)   cfg=y prop=y
+43 VK_KHR_shader_subgroup_extended_types        S=0x1564 def=1 hide=0 cls=0 spec=1 gate=0(all)+sdk<30 cfg=y prop=y
+44 VK_EXT_pipeline_creation_cache_control       S=0x1568 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+45 VK_EXT_separate_stencil_usage                S=0x156c def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+46 VK_IMG_filter_cubic                          S=0x1570 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+47 VK_EXT_filter_cubic                          S=0x1574 def=1 hide=0 cls=0 spec=3 gate=0(all)   cfg=y prop=y
+48 VK_QCOM_profiling                            S=0x1578 def=1 hide=1 cls=1 spec=1 gate=-        cfg=y prop=y
+49 VK_KHR_image_format_list                     S=0x157c def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+50 VK_EXT_sampler_filter_minmax                 S=0x1580 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+51 VK_KHR_16bit_storage                         S=0x1584 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+52 VK_QCOM_render_pass_transform                S=0x1588 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+53 VK_KHR_create_renderpass2                    S=0x158c def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+54 VK_EXT_transform_feedback                    S=0x1590 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+55 VK_EXT_provoking_vertex                      S=0x1594 def=1 hide=0 cls=0 spec=3 gate=0(all)   cfg=y prop=y
+56 VK_KHR_depth_stencil_resolve                 S=0x1598 def=1 hide=0 cls=0 spec=1 gate=0(all)+sdk<29 cfg=y prop=y
+57 VK_KHR_shader_float_controls                 S=0x159c def=1 hide=0 cls=0 spec=4 gate=0(all)   cfg=y prop=y
+58 VK_EXT_texture_compression_astc_hdr          S=0x15a0 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+59 VK_EXT_global_priority                       S=0x15a4 def=1 hide=0 cls=0 spec=2 gate=-        cfg=y prop=y
+60 VK_KHR_shader_draw_parameters                S=0x15a8 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+61 VK_KHR_vulkan_memory_model                   S=0x15ac def=1 hide=0 cls=0 spec=3 gate=0(all)+sdk<29 cfg=y prop=y
+62 VK_EXT_descriptor_indexing                   S=0x15b0 def=0 hide=0 cls=0 spec=2 gate=0(all)   cfg=y prop=y
+63 VK_EXT_line_rasterization                    S=0x15b4 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+64 VK_KHR_descriptor_update_template            S=0x15b8 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+65 VK_KHR_device_group_creation                 S=0x15bc def=1 hide=0 cls=1 spec=1 gate=-        cfg=y prop=y
+66 VK_KHR_draw_indirect_count                   S=0x15c0 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+67 VK_KHR_driver_properties                     S=0x15c4 def=1 hide=0 cls=0 spec=1 gate=sdk<29   cfg=y prop=y
+68 VK_KHR_uniform_buffer_standard_layout        S=0x15c8 def=1 hide=0 cls=0 spec=1 gate=0(all)+sdk<30 cfg=y prop=y
+69 VK_ANDROID_external_memory_android_hardware_buffer S=0x15cc def=1 hide=0 cls=0 spec=2 gate=sdk<28   cfg=y prop=y
+70 VK_KHR_wayland_surface                       S=0x15d0 def=0 hide=0 cls=1 spec=6 gate=-        cfg=y prop=y
+71 VK_KHR_win32_surface                         S=0x15d4 def=0 hide=0 cls=1 spec=5 gate=-        cfg=y prop=y
+72 VK_KHR_dedicated_allocation                  S=0x15d8 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+73 VK_KHR_external_fence_capabilities           S=0x15dc def=1 hide=0 cls=1 spec=1 gate=-        cfg=y prop=y
+74 VK_EXT_sample_locations                      S=0x15e0 def=1 hide=0 cls=0 spec=1 gate=0(all)   cfg=y prop=y
+75 VK_ANDROID_native_buffer                     S=0x15e4 def=1 hide=0 cls=0 spec=5 gate=-        cfg=y prop=y
+76 VK_KHR_sampler_mirror_clamp_to_edge          S=0x15e8 def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y
+77 VK_KHR_external_fence_fd                     S=0x15ec def=1 hide=0 cls=0 spec=1 gate=-        cfg=y prop=y

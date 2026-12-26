@@ -97,11 +97,29 @@ drivers use the old interface only.
 
 The 502 Vulkan driver imports the three library entry points that issue
 these calls (`gsl_memory_phys_alloc_pure`, `gsl_memory_virt_alloc_pure`,
-`gsl_memory_bind`). The Quest kernel has the same switch-off and ships a
-newer driver of this family, so a driver of this family can run without
-sparse memory. Whether the 502 build calls a sparse allocation outside
-Vulkan sparse binding is not determined yet: its three wrappers are
-reached only through function pointers.
+`gsl_memory_bind`). They sit in a function table, which is why no direct
+caller exists. With the calls through that table resolved
+(`reports/recheck.md`, item R1), each has exactly one use:
+
+- The virtual-range allocation is reached only from `vkCreateBuffer` and
+  `vkCreateImage` with a sparse create flag.
+- The physical allocation is reached only through two extra memory types,
+  which exist only when the driver's `sparseBinding` setting is 1.
+- The bind is reached only from `vkQueueBindSparse`.
+
+None is reached at instance or device creation or in non-sparse use. The
+sparse feature bits are plain settings that default to 0; there is no chip
+test and no kernel probe. If a settings line turned them on, the driver
+would report sparse binding and every sparse buffer or image creation
+would then fail on this kernel with `VK_ERROR_INITIALIZATION_FAILED`;
+`libgsl` maps the kernel error to a return code and nothing is
+dereferenced. Build 490 is the same. In build 384 the `libgsl` sparse
+routines are stubs that issue no ioctl.
+
+The one command word missing from the kernel, `0x40080925`, is built only
+in `gsl_context_setbinbaseoffset` and one branch of
+`ioctl_kgsl_device_setproperty`. Neither has a caller in `libgsl`, and no
+library in the driver sets held here imports them (item R8).
 
 Not covered: KGSL property ids and behavioural differences. This check
 compares ioctl command words only.

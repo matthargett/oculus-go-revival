@@ -20,21 +20,50 @@ was found, with its size and SHA-256.
   512.502 builds.
 - The draw-time crash seen on the Go is present, unchanged, in every
   build. The driver takes per-set data from the pipeline layout passed to
-  the most recent bind or push-descriptor call. It assumes that layout is
-  the bound pipeline's layout and that every set index below its count is
-  bound.
-- Three more predicted faults share that root cause. One wrapper-side rule
-  covers all four (see `reports/latent_bugs.md`).
-- Fragment density map is hidden by a chip test on every chip except the
-  540, in every build.
+  the most recent bind or push-descriptor call and assumes that layout is
+  the bound pipeline's layout.
+- Two more predicted faults share that root cause (LB-2 and LB-4 in
+  `reports/latent_bugs.md`). One wrapper-side rule covers all three.
+- Extension settings lines in `qgl_config.txt` use the extension name as
+  the key. They are applied after the chip test in 384, 490 and 502, and
+  every extension support word has a writer.
+- All driver settings are global to the device. Nothing in the driver is
+  per application, apart from an optional profile library that none of
+  the examined sets ships.
+- On every A5x chip `VK_KHR_multiview` replays the subpass once per view.
+  No settings line selects hardware multiview.
+- The 384 driver does nothing extra when `robustBufferAccess` is enabled.
+  Build 502 can turn on shader bounds code, but only for every process at
+  once, through the `VK_EXT_robustness2` setting.
+
+## Second pass with a decompiler
+
+`reports/recheck.md` records a second pass with Ghidra 11.3.2 (headless,
+static only) that resolved calls through function tables and corrected
+the first pass:
+
+- The unbound-index fault (LB-3) is withdrawn. Its three loops run only
+  when the setting `HwBindlessMode` is 9, and the A5x chip routine forces
+  0. Its trampoline patch is not needed.
+- The settings file is read from `/data/vendor/gpu/` and then
+  `/data/misc/gpu/` only. `/data/local/tmp/vulkan/` is where the driver
+  looks for an optional profiler layer.
+- Properties use the prefix `ro.vendor.qcom.adreno.qgl.`.
+- LB-10 is in a profiling log writer, not the submit path. LB-14 is a
+  layout change for three internal formats, not a divide guard.
+- The entry-point lists for LB-1, LB-2 and LB-4 are complete.
+
+Two spot checks were repeated outside the decompiler: the `cmp w11, #9`
+gate at 0xf0828 in the 384 listing, and that the hashes of fifteen
+extension names appear as settings keys in each of 384, 490 and 502c
+that has the extension.
 
 ## Corrections to the reports
 
-- `reports/latent_bugs.md` says Dawn binds every bind group, so WebGPU
-  content should not reach the unbound-index fault (LB-3). That is not
-  true for a pipeline that skips a group index. At the pinned Dawn
-  revision the Vulkan pipeline layout gets an empty set layout at the
-  skipped index and no set is ever bound there.
+- `reports/latent_bugs.md` says Dawn binds every bind group. That is not
+  true for a pipeline that skips a group index: at the pinned Dawn
+  revision the skipped index gets an empty set layout and no set is bound
+  there. With LB-3 withdrawn this no longer leads to a predicted fault.
 - Dawn's `vulkan_clear_stale_dynamic_descriptor_sets` toggle only clears
   slots that held dynamic-offset buffers. It does not cover the general
   case of the observed crash.
@@ -46,9 +75,11 @@ was found, with its size and SHA-256.
 | `reports/trawl_inventory.md` | Builds found, sources, hashes, chip support evidence, compatibility facts |
 | `reports/diff_chain.md` | Build-to-build differences from 415 to 502 |
 | `reports/latent_bugs.md` | Predicted faults in 512.384, evidence addresses, patch bytes, wrapper rule |
+| `reports/recheck.md` | Second pass with a decompiler: sparse memory, settings scope, chip routine, robustness, multiview and foveation, corrections |
+| `reports/ext_table_490.txt`, `reports/ext_table_502c.txt` | Per-extension default, chip gate and settings writers in 490 and 502 |
 | `reports/crash_sidebyside.txt` | The observed crash site in 384 and 415 |
 | `reports/patch_candidates.txt` | The 24-byte patch for the observed crash |
-| `reports/patch_unbound_set_384.txt` | Trampoline patch for the unbound-index fault |
+| `reports/patch_unbound_set_384.txt` | Trampoline patch for the withdrawn unbound-index fault, kept for reference |
 | `reports/ext_gating.txt` | Extension table, chip gates and the `qgl_config.txt` mechanism in 384 and 415 |
 | `reports/extdefaults384.txt`, `reports/extdefaults415.txt` | Default extension flags |
 | `reports/ext_matrix_gpuinfo.txt` | Extensions advertised in public capability reports, by build and chip |
@@ -57,6 +88,7 @@ was found, with its size and SHA-256.
 | `reports/kgsl_ioctl_check.md`, `reports/kgsl_kernel_ioctls.txt` | Kernel ioctl compatibility of the 490 and 502 driver sets with the Go kernel, including sparse memory |
 | `tools/` | Scripts used for the 384 to 415 comparison |
 | `tools2/` | Scripts used for the wider search and the diff chain |
+| `tools3/` | Ghidra query scripts, jump-table decoder and settings-name hash tools used for the second pass |
 
 The patch bytes for 512.384 were checked against the file with SHA-256
 `f6458b294b40e0d60cb89b831207969896e7082d074b357b9705543526997075`. The
@@ -81,8 +113,11 @@ outside it, and run Python with `-I`.
 ## Limits
 
 - Function matching uses unwind-table boundaries on stripped binaries.
-  Reachability from Vulkan entry points is a lower bound, because calls
-  through function tables are not followed.
+  Reachability from Vulkan entry points is a lower bound outside the
+  functions covered by the second pass.
+- Two predicted faults stay partly decoded (LB-9 and LB-11), and whether
+  the 384 driver clamps uniform and storage buffer ranges is not decoded.
+- Only four settings names are recovered. The rest are known by hash.
 - Performance-relevant changes between builds were not decoded.
 - The larger diff steps were sampled for added checks only. The fix lists
   are a sample, not a changelog.
