@@ -1,7 +1,7 @@
 {
   "note": "Training and benchmark set for the Pacific browser. 'page' entries are served by train.mjs from build/site. Others need the named harness.",
   "plans": {
-    "pgo": ["babylon-webgpu", "babylon-webgl2", "playcanvas-webgpu", "playcanvas-webgl2", "three-radiance-webgpu", "audio-worklet-webgl2"],
+    "pgo": ["babylon-webgpu", "babylon-webgl2", "babylon-tick-webgpu", "playcanvas-webgpu", "playcanvas-webgl2", "three-radiance-webgpu", "audio-worklet-webgl2"],
     "bench": ["babylon-webgpu", "babylon-webgl2", "playcanvas-webgpu", "playcanvas-webgl2", "three-radiance-webgpu", "audio-worklet-webgl2"]
   },
   "workloads": [
@@ -9,6 +9,9 @@
      "page": "pages/babylon-interactivity.html?api=webgpu&load=low"},
     {"id": "babylon-webgl2", "engine": "Babylon.js", "api": "webgl2", "formats": ["umd", "wasm"],
      "page": "pages/babylon-interactivity.html?api=webgl2&load=low"},
+    {"id": "babylon-tick-webgpu", "engine": "Babylon.js", "api": "webgpu", "formats": ["umd", "wasm"],
+     "page": "pages/babylon-interactivity.html?api=webgpu&load=low&model=events,perf",
+     "note": "Adds an event/onTick graph for profile coverage. Not in the bench plan: slower than the low set."},
     {"id": "playcanvas-webgpu", "engine": "PlayCanvas", "api": "webgpu", "formats": ["esm", "wasm"],
      "page": "pages/playcanvas-vat.html?api=webgpu&load=low"},
     {"id": "playcanvas-webgl2", "engine": "PlayCanvas", "api": "webgl2", "formats": ["esm", "wasm"],

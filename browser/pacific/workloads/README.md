@@ -19,6 +19,18 @@ off its own origin.
 | `pages/three-radiance.html` | three.js r188 with the radiance-cascades module from an open upstream pull request | WebGPU only | ES modules, CommonJS (Rapier) with embedded WASM |
 | `pages/audio-worklet.html` | no engine: raw WebGL2 scene, Web Audio graph from GoogleChromeLabs/web-audio-samples | WebGL2 only | ES-module worklets, a classic Worker with a SharedArrayBuffer ring, Emscripten WASM compiled inside the audio worklet scope |
 
+Page switches used when measuring:
+
+- Babylon: `model=` takes a comma-separated list of graph assets and replaces
+  the preset's list. The low set is the Events graph alone. Flocking runs a
+  2,134-node graph on every tick, which costs about 43 ms of script per frame
+  on a desktop core and about 590 ms on the Oculus Go, so it is only in the
+  mid and high sets. The `pgo` plan adds one run with `model=events,perf` so
+  that an on-tick graph is still trained.
+- three.js radiance: `gi=0` keeps the scene and replaces the cascades with
+  flat ambient light. `every=N` (1 to 16) overrides how often the probes are
+  updated.
+
 `workloads.json` also lists what this directory does not serve: the lab's
 own WebGPU scene, external apps, and Chromium's benchmark set.
 

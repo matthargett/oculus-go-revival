@@ -78,8 +78,11 @@ const materials = {
   dragon: [samples + 'DragonAttenuation/glTF-Meshopt-EXT/DragonAttenuation.gltf', 1.5, 1.2, -2.4, 0.9, -30],   // meshopt
   chair: [samples + 'SheenChair/glTF-Binary/SheenChair.glb', -2.2, 0.4, -1.7, 0.7, 60],
   toycar: [samples + 'ToyCar/glTF-Binary/ToyCar.glb', 2.2, 0.35, -1.7, 0.55, 140]};
+// Flocking evaluates its 2134-node graph on every tick: about 43 ms of script per frame on a desktop core
+// against 1.1 ms for Events and 2.7 ms for the performance test, and about 590 ms per frame on the Oculus Go.
+// It is therefore not in the low set; model=flocking,events adds it back.
 const sets = {
-  low: [['flocking', 'events'], ['lamp', 'sunglasses', 'sofa', 'carpaint']],
+  low: [['events'], ['lamp', 'sunglasses', 'sofa', 'carpaint']],
   mid: [['flocking', 'events', 'perf'], ['lamp', 'sunglasses', 'sofa', 'carpaint', 'suzanne', 'dragon']],
   high: [['flocking', 'events', 'perf', 'magicball'],
     ['lamp', 'sunglasses', 'sofa', 'carpaint', 'suzanne', 'dragon', 'chair', 'toycar']]};

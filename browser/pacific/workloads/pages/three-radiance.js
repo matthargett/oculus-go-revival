@@ -27,7 +27,9 @@ const api = query.get('api') === 'webgl2' ? 'webgl2' : 'webgpu';
 const load = query.get('load') in LOADS ? query.get('load') : 'low';
 const testInput = api === 'webgl2' && query.get('test') === 'input';
 const useGI = api === 'webgpu' && query.get('gi') !== '0';   // gi=0: same scene with flat ambient, as a baseline
-const cfg = LOADS[load];
+const cfg = {...LOADS[load]};
+// every=N overrides the preset's GI update interval (1..16 frames), to separate probe updates from shading.
+if (/^(?:[1-9]|1[0-6])$/.test(query.get('every') || '')) cfg.every = Number(query.get('every'));
 
 const status = {api, backend: 'none', load, frames: 0, xrFrames: 0, selects: 0, errors: [], pad: 0, gi: null, physics: null};
 const fail = e => {
