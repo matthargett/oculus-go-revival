@@ -37,6 +37,25 @@ OpenXR loop submits two projection views. Pacific XR then presents through
 VrApi, which handles asynchronous timewarp. The application does no CPU
 copy or readback during rendering.
 
+## Dawn toggles for measurements
+
+Two properties pass Dawn toggle names to the device, separated by commas.
+They apply to the GLES demo, the checks and the
+[Vulkan variant](../../prism14/dawn-vk/README.md), because all three create
+their device in `start.h`. Each affects only the process that reads it.
+The log lists every toggle in use as `Toggle <name>`.
+
+```sh
+adb shell setprop debug.go.dawn_on disable_robustness
+adb shell setprop debug.go.dawn_off enable_integer_range_analysis_in_robustness
+adb shell 'setprop debug.go.dawn_on ""; setprop debug.go.dawn_off ""'
+```
+
+`disable_robustness` removes the shader bounds checks and stops Dawn
+enabling the driver's robust buffer access. Use it for measurement on
+trusted content only. Compiled against the pinned headers on a host; not
+yet run on a device.
+
 ## How stereo works
 
 1. Dawn creates the EGL context. The demo passes that context to OpenXR.
