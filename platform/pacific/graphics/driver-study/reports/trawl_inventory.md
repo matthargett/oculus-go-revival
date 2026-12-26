@@ -246,3 +246,24 @@ NOT OBTAINED (binary): 393 (Oculus Go stock), 454, 472 (A5x builds), 529 and 555
 `adb pull /vendor/lib64/hw/vulkan.*.so` (plus /vendor/lib64/libgsl.so, libadreno_utils.so, libllvm-glnext.so, egl/libGLESv2_adreno.so) from the user's own Go and Quest 1.
 Because the blob is built per GPU family, the Quest 1 build 529/555 (msm8998, A540) almost certainly contains the A530 branch too (INFERRED from every other
 A5x-family build examined; not measured).
+
+## 6. Recheck of the Snapdragon 835 vendor trees (26 December 2026)
+
+Question: does any LineageOS-supported 835 device carry an A5x build newer than those in section 1?
+
+* MEASURED: none does. `git ls-remote` on TheMuppets `proprietary_vendor_oneplus_msm8998-common`, `_oneplus_cheeseburger`,
+  `_xiaomi_msm8998-common`, `_razer_cheryl`, `_essential_mata`, `_nokia_msm8998-common`, `_lge_joan-common`, `_motorola_msm8998-common`,
+  `_fxtec_pro1`, `_google_taimen` and `_google_walleye` shows branches lineage-20 .. lineage-22.2 only (Nokia and LG lack some); no 835 tree
+  has a lineage-23.x branch. LineageOS `hudson/lineage-build-targets` builds cheeseburger, dumpling, sagit, chiron, cheryl, mata, nash, NB1,
+  joan, taimen and walleye from lineage-22.2.
+* MEASURED: on lineage-22.2 the OnePlus 5/5T, Xiaomi Mi 6 / Mi MIX 2 and Razer Phone trees hold the same six 64-bit driver files (identical
+  git blob ids). Their `vulkan.msm8998.so` is git blob d762a25f, 1,469,880 bytes, SHA-256
+  904ce44cd954fa20847d989317ff2163867ab7bc391360a82c468dd7b91ffc6e, "Driver Build: 6209c5d, Ifdcc64d6e8", compiler EV031.27.05.03:
+  the 512.415 build of 12/12/19 already in section 1. Pixel 2 / 2 XL hold 512.490 (section 1). So the newest A5x build in any LineageOS
+  835 tree is 490, and the newest in any LineageOS tree at all remains the 502 line from sdm660/msm8953 devices.
+* The Snapdragon Galaxy S8 (dreamqlte) is not in the LineageOS build targets and has no TheMuppets tree; not checked further.
+* SITE: vulkan.gpuinfo.org report 47699 is a OnePlus 5 (ONEPLUS A5000) on stock Android 10, android.BuildID QKQ1.191014.012,
+  BuildVersionIncremental 2012030314, Adreno 540, deviceID 0x5040001, driverVersion 512.555.0, API 1.1.128, 44 device extensions, submitted
+  2026-04-08. This is the same driver version as the Quest 1 engineering build (report 12292), on a phone whose manufacturer publishes full
+  firmware packages. Whether that package can be obtained from the manufacturer's own servers, and what the build contains, is recorded
+  separately once analysed.
