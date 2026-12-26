@@ -54,6 +54,7 @@ was found, with its size and SHA-256.
 | `reports/ext_matrix_gpuinfo.txt` | Extensions advertised in public capability reports, by build and chip |
 | `reports/quest1_extensions.txt` | Quest 1 extension lists from public capability reports |
 | `reports/vk_changed_summary.txt`, `reports/strdiff_chain.txt` | Changed functions and strings |
+| `reports/kgsl_ioctl_check.md`, `reports/kgsl_kernel_ioctls.txt` | Kernel ioctl compatibility of the 490 and 502 driver sets with the Go kernel, including sparse memory |
 | `tools/` | Scripts used for the 384 to 415 comparison |
 | `tools2/` | Scripts used for the wider search and the diff chain |
 
