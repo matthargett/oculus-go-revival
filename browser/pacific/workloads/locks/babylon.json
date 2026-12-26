@@ -1,0 +1,280 @@
+{
+  "files": [
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/babylon.js",
+      "to": "vendor/babylon/9.40.0/babylon.js",
+      "sha256": "d252dd1d16e568d1194273179c227341c602e5be3536eb84e118b160d72883a0",
+      "bytes": 9118086
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/loaders/babylonjs.loaders.min.js",
+      "to": "vendor/babylon/9.40.0/loaders/babylonjs.loaders.min.js",
+      "sha256": "54569c5373c3834e8d94c62a25d0390d2d513266101b7b41c07b60944ccba88c",
+      "bytes": 904159
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/draco_wasm_wrapper_gltf.js",
+      "to": "vendor/babylon/9.40.0/draco_wasm_wrapper_gltf.js",
+      "sha256": "81f4b0efec08cdc233595c5a35a45c4591611b23aa15882f3a0c648af2d2bf49",
+      "bytes": 58569
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/draco_decoder_gltf.wasm",
+      "to": "vendor/babylon/9.40.0/draco_decoder_gltf.wasm",
+      "sha256": "a680d927bed9cb864ddbd63521868891af2bfbe755092761b4837487618df8ac",
+      "bytes": 192420
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/babylon.ktx2Decoder.js",
+      "to": "vendor/babylon/9.40.0/babylon.ktx2Decoder.js",
+      "sha256": "6ce797cf06be28b38fdcafc709222f1964234cf6a719db7d3fc36d979c0f43d5",
+      "bytes": 26543
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/ktx2Transcoders/1/msc_basis_transcoder.js",
+      "to": "vendor/babylon/9.40.0/ktx2Transcoders/1/msc_basis_transcoder.js",
+      "sha256": "b8906bae7e55606aba070642eb3bce790a2b5aea774874e120e9fd41f7c7d60b",
+      "bytes": 63318
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/ktx2Transcoders/1/msc_basis_transcoder.wasm",
+      "to": "vendor/babylon/9.40.0/ktx2Transcoders/1/msc_basis_transcoder.wasm",
+      "sha256": "29becbf0eef2ce9f6d72109ad217704ec3799c432da0c26e3893b793ecab6bdc",
+      "bytes": 455582
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/ktx2Transcoders/1/uastc_astc.wasm",
+      "to": "vendor/babylon/9.40.0/ktx2Transcoders/1/uastc_astc.wasm",
+      "sha256": "6846c972b4a52d938866f43896fd2b2450052da807cdd1285e898be80614d612",
+      "bytes": 12212
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/ktx2Transcoders/1/uastc_bc7.wasm",
+      "to": "vendor/babylon/9.40.0/ktx2Transcoders/1/uastc_bc7.wasm",
+      "sha256": "be442ab8c0cbf734ded98e6ad38112aaba23c83bfeecac4213ded54631fc4eef",
+      "bytes": 14650
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/ktx2Transcoders/1/uastc_r8_unorm.wasm",
+      "to": "vendor/babylon/9.40.0/ktx2Transcoders/1/uastc_r8_unorm.wasm",
+      "sha256": "0467c98b150a630e5a51f7810843e8b7fd9aad22e3888baf70aad255c55d02bc",
+      "bytes": 14139
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/ktx2Transcoders/1/uastc_rg8_unorm.wasm",
+      "to": "vendor/babylon/9.40.0/ktx2Transcoders/1/uastc_rg8_unorm.wasm",
+      "sha256": "fb45a2c103c59cec21c3708a6534d43cd4381669f66d3292dd8a6e4e1956d773",
+      "bytes": 17611
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/ktx2Transcoders/1/uastc_rgba8_srgb_v2.wasm",
+      "to": "vendor/babylon/9.40.0/ktx2Transcoders/1/uastc_rgba8_srgb_v2.wasm",
+      "sha256": "1f4d2e8bfef4e31679b23d473e1c410c29f7e485a739e76c5b357628f4190874",
+      "bytes": 24158
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/ktx2Transcoders/1/uastc_rgba8_unorm_v2.wasm",
+      "to": "vendor/babylon/9.40.0/ktx2Transcoders/1/uastc_rgba8_unorm_v2.wasm",
+      "sha256": "b7470b26a847994cdeb9226eeba1e3711688e378ee438b7dd941e83cb598b694",
+      "bytes": 30121
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/zstddec.wasm",
+      "to": "vendor/babylon/9.40.0/zstddec.wasm",
+      "sha256": "67d12d34f82ef700ec3a3795a77590252858c70330908a87ed1e73efc268cb4b",
+      "bytes": 29232
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/meshopt_decoder.js",
+      "to": "vendor/babylon/9.40.0/meshopt_decoder.js",
+      "sha256": "a706bbac4cfbea66798936a2c35d1036f594fec955514508e9c14ec329f020fd",
+      "bytes": 25486
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/havok/HavokPhysics_umd.js",
+      "to": "vendor/babylon/9.40.0/havok/HavokPhysics_umd.js",
+      "sha256": "f378353fc44b33ee2c66b3110490ecfa72993a47652a3e57ba49c752f175f864",
+      "bytes": 67605
+    },
+    {
+      "url": "https://cdn.babylonjs.com/v9.40.0/havok/HavokPhysics.wasm",
+      "to": "vendor/babylon/9.40.0/havok/HavokPhysics.wasm",
+      "sha256": "cfd9769b27dbd77aa8cf6bd9940d3a2bc69f6729dcb36030756ee22fae8ca65a",
+      "bytes": 2094566
+    },
+    {
+      "url": "https://raw.githubusercontent.com/BabylonJS/Assets/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5/environments/studio.env",
+      "to": "vendor/babylon/assets-45ed004/studio.env",
+      "sha256": "88639560e8e444eea5ebb15f0f97896f549f469f90afd6839f6ac9f67a40c9e1",
+      "bytes": 205260
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.20/dist/profiles/profilesList.json",
+      "to": "vendor/babylon/xr-input-profiles-1.0.20/profiles/profilesList.json",
+      "sha256": "fe0442d7b206e74d1d3d597ed5a28759e9f0a26d5814dabd179acdf1560b4ad4",
+      "bytes": 3173
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.20/dist/profiles/oculus-go/profile.json",
+      "to": "vendor/babylon/xr-input-profiles-1.0.20/profiles/oculus-go/profile.json",
+      "sha256": "25ce6f441a0d02bb891fa117eddc997153f0103941e2d7a5f3fd37488f57d3e3",
+      "bytes": 12304
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.20/dist/profiles/oculus-go/none.glb",
+      "to": "vendor/babylon/xr-input-profiles-1.0.20/profiles/oculus-go/none.glb",
+      "sha256": "103cf30dbbd181f9c99d5361f74d314101497229db574fdd8d80afdd7f1ec87a",
+      "bytes": 397212
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Test-Assets-Interactivity/2df474fc6754b4882d4bea99ca305a2d6ff50b81/Models/Flocking/glTF-Binary/Flocking.glb",
+      "to": "vendor/babylon/interactivity-2df474f/Flocking.glb",
+      "sha256": "62b76c0a745f8205e61f138873dfd91ecfa88bc122b8c6d947883e4443d1bf71",
+      "bytes": 341380
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Test-Assets-Interactivity/2df474fc6754b4882d4bea99ca305a2d6ff50b81/Models/Events/glTF-Binary/Events.glb",
+      "to": "vendor/babylon/interactivity-2df474f/Events.glb",
+      "sha256": "7eb9404e1438849d8722c502afa8ec7e356885831b24d4be71c83e8d70fe1bad",
+      "bytes": 294296
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Test-Assets-Interactivity/2df474fc6754b4882d4bea99ca305a2d6ff50b81/Models/PerformanceTest/glTF-Binary/PerformanceTest.glb",
+      "to": "vendor/babylon/interactivity-2df474f/PerformanceTest.glb",
+      "sha256": "ea3fc99a3cf0f1d6d04ed94a922519e74436b53db462df7a3a074e126b1d3639",
+      "bytes": 496164
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Test-Assets-Interactivity/2df474fc6754b4882d4bea99ca305a2d6ff50b81/Models/MagicBall/glTF-Binary/MagicBall.glb",
+      "to": "vendor/babylon/interactivity-2df474f/MagicBall.glb",
+      "sha256": "5d3f98dcebfa38b1ac0db013673cc0993f607b7b9e575d850edcedb55bd64f4d",
+      "bytes": 6249120
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Test-Assets-Interactivity/2df474fc6754b4882d4bea99ca305a2d6ff50b81/Models/Puzzle/glTF-Binary/PlaceOnClickPuzzle.glb",
+      "to": "vendor/babylon/interactivity-2df474f/PlaceOnClickPuzzle.glb",
+      "sha256": "f53e1276b2e939962a7a8c2bd9a59fb0ce1fa0470082cc048f4737dbb948097f",
+      "bytes": 6365596
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Test-Assets-Interactivity/2df474fc6754b4882d4bea99ca305a2d6ff50b81/Models/ConstructionSite/glTF-Binary/ConstructionSite.glb",
+      "to": "vendor/babylon/interactivity-2df474f/ConstructionSite.glb",
+      "sha256": "792e7d6532de2e848bbac683159e78d36a21f66e4557d86deadea63b8d6491e3",
+      "bytes": 7172024
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Test-Assets-Interactivity/2df474fc6754b4882d4bea99ca305a2d6ff50b81/Models/SnailRace/glTF-Binary/SnailRace.glb",
+      "to": "vendor/babylon/interactivity-2df474f/SnailRace.glb",
+      "sha256": "957c7f45f04b992d8d4e73ccdbbf04b814b18dfe87ce5c8ddcac108c68f4cb14",
+      "bytes": 5062800
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp.gltf",
+      "to": "vendor/babylon/sample-assets-6927e3f/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp.gltf",
+      "sha256": "71a528dfc329c6df9f3651d2fdbaf4ea5ee5e8dab668596f126bc7c2425c4543",
+      "bytes": 6979
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp.bin",
+      "to": "vendor/babylon/sample-assets-6927e3f/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp.bin",
+      "sha256": "50f196f7613c3cf40886c0058c8f4a51f6118d5654879f41bb2fcdb5ba989871",
+      "bytes": 409580
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp_anisotropy.ktx2",
+      "to": "vendor/babylon/sample-assets-6927e3f/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp_anisotropy.ktx2",
+      "sha256": "4f2ee6ad27b50eb1497c73369d42154234c23d06292d4163cb61c0e65a02c68a",
+      "bytes": 1017986
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp_basecolor.ktx2",
+      "to": "vendor/babylon/sample-assets-6927e3f/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp_basecolor.ktx2",
+      "sha256": "9887c98d487f2415f9221f37c14f185edfded7c9438e83ce75a753ae27a4ae53",
+      "bytes": 2127072
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp_normalbump.ktx2",
+      "to": "vendor/babylon/sample-assets-6927e3f/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp_normalbump.ktx2",
+      "sha256": "c04db9be21ca5f2d57c86854b9608c240e13b47e7d7329b696b62a79b262f839",
+      "bytes": 91214
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp_occlusionroughnessmetal.ktx2",
+      "to": "vendor/babylon/sample-assets-6927e3f/AnisotropyBarnLamp/glTF-KTX-BasisU/AnisotropyBarnLamp_occlusionroughnessmetal.ktx2",
+      "sha256": "73a1ba6dfa0fbf1b1edc158b119623acbff894d62ce5ac3edaa20bedfe812383",
+      "bytes": 1572895
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/SunglassesKhronos/glTF-Draco/SunglassesKhronos.gltf",
+      "to": "vendor/babylon/sample-assets-6927e3f/SunglassesKhronos/glTF-Draco/SunglassesKhronos.gltf",
+      "sha256": "b83d4073ea7064c2d9ec67aa226943f2261f996988668220493d68c4f5c33ae0",
+      "bytes": 15082
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/SunglassesKhronos/glTF-Draco/SunglassesKhronos.data.bin",
+      "to": "vendor/babylon/sample-assets-6927e3f/SunglassesKhronos/glTF-Draco/SunglassesKhronos.data.bin",
+      "sha256": "13ecf40786d7a7365494320646cf0652e878f0464bb13fcb0a7420fe057b4e0e",
+      "bytes": 32160
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/SunglassesKhronos/glTF-Draco/SunglassesKhronos.webp",
+      "to": "vendor/babylon/sample-assets-6927e3f/SunglassesKhronos/glTF-Draco/SunglassesKhronos.webp",
+      "sha256": "7456274b6ef28f36ef8e3deb6de714ff80e6ae5735573444ae47f54c6f725f23",
+      "bytes": 15904
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DragonAttenuation/glTF-Meshopt-EXT/DragonAttenuation.gltf",
+      "to": "vendor/babylon/sample-assets-6927e3f/DragonAttenuation/glTF-Meshopt-EXT/DragonAttenuation.gltf",
+      "sha256": "db72d70b3127f67f12015106a3f3201416ebd7fadd853144167570f4eb87ff73",
+      "bytes": 8492
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DragonAttenuation/glTF-Meshopt-EXT/DragonAttenuation.bin",
+      "to": "vendor/babylon/sample-assets-6927e3f/DragonAttenuation/glTF-Meshopt-EXT/DragonAttenuation.bin",
+      "sha256": "b3e53e88e00dda5525e5cb652a0fd414a09a4b1b0be21fabe3927ec44d63b35d",
+      "bytes": 1137148
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DragonAttenuation/glTF-Meshopt-EXT/Dragon_ThicknessMap.jpg",
+      "to": "vendor/babylon/sample-assets-6927e3f/DragonAttenuation/glTF-Meshopt-EXT/Dragon_ThicknessMap.jpg",
+      "sha256": "d43e2467430bbbf5601faa062c71b968f62580fe63b197a7677460758475e118",
+      "bytes": 578150
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DragonAttenuation/glTF-Meshopt-EXT/checkerboard.png",
+      "to": "vendor/babylon/sample-assets-6927e3f/DragonAttenuation/glTF-Meshopt-EXT/checkerboard.png",
+      "sha256": "e60974e759e54f64e660676017b2565f8246c0b9e142338ffe51f7c4dcf6dce0",
+      "bytes": 2509
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb",
+      "to": "vendor/babylon/sample-assets-6927e3f/GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb",
+      "sha256": "67202c74a1a33377771f162dc7fad612a6c9bd51ee15124c488e9851d9ac5266",
+      "bytes": 3149844
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/ClearCoatCarPaint/glTF-Binary/ClearCoatCarPaint.glb",
+      "to": "vendor/babylon/sample-assets-6927e3f/ClearCoatCarPaint/glTF-Binary/ClearCoatCarPaint.glb",
+      "sha256": "4d4b32f2ef6d341191f6b6d6834f2b192762c878cd25d44e6b4b14514cd4be93",
+      "bytes": 116948
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/IridescenceSuzanne/glTF-Binary/IridescenceSuzanne.glb",
+      "to": "vendor/babylon/sample-assets-6927e3f/IridescenceSuzanne/glTF-Binary/IridescenceSuzanne.glb",
+      "sha256": "866762602d60a0942b7608bfabf4e8686a29033636224f4b55c5e56abe8abf8f",
+      "bytes": 507608
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/SheenChair/glTF-Binary/SheenChair.glb",
+      "to": "vendor/babylon/sample-assets-6927e3f/SheenChair/glTF-Binary/SheenChair.glb",
+      "sha256": "f0af2a2b102d28d540236306ae19f8fb36842df76bd38cf76f063f9bd2853399",
+      "bytes": 4125648
+    },
+    {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/ToyCar/glTF-Binary/ToyCar.glb",
+      "to": "vendor/babylon/sample-assets-6927e3f/ToyCar/glTF-Binary/ToyCar.glb",
+      "sha256": "01a60862de55cd4b9f3acfab0b0def86451800f9c42467fcd61052c16cb9838c",
+      "bytes": 5422412
+    }
+  ]
+}

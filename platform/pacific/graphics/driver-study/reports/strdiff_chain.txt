@@ -1,0 +1,87 @@
+
+===== 415 -> 415b : +69 / -51 strings (showing keyword/wordy)
+  + Compiler Version: EV031.27.05.10
+  + Shader Compiler Version : EV031.27.05.10
+  - Compiler Version: EV031.27.05.02
+  - Shader Compiler Version : EV031.27.05.02
+
+===== 415b -> 490 : +670 / -401 strings (showing keyword/wordy)
+  + ApplyApplicationProfile
+  + Compiler Version: EV031.31.04.00
+  + Compute pipeline created without a pipeline cache.
+  + Could not allocate shadow fragment density map, subsequent reads will be slow
+  + Failed to find function pointer in %s
+  + GpuScopeGetVersion
+  + Graphics pipeline created without a pipeline cache.
+  + Initializing Fragment Density State
+  + Msaa Resolve
+  + Occlusion Query Only Subpass
+  + Preinstalled game or prerelease driver
+  + Reading Fragment Density Map
+  + Shader Compiler Version : EV031.31.04.00
+  + Updatable game driver
+  + VK_EXT_fragment_density_map2
+  + VK_EXT_line_rasterization
+  + VK_EXT_pipeline_creation_cache_control
+  + VK_EXT_texture_compression_astc_hdr
+  + VK_QCOM_render_pass_shader_resolve
+  + gsl_ion_heap_id_mask
+  + iResolve Attachment Index
+  + iResolveFillColor0
+  + iResolveFillColor1
+  + iResolveFillColor2
+  + iResolveFillColor3
+  + libadreno_app_profiles.so
+  + ro.build.version.sdk
+  - %s: Buffer is not an ION buffer
+  - Compiler Version: EV031.27.05.10
+  - Could not determine a valid bin configuration, falling back to less optimal path
+  - GslSharedMemoryImportProfile
+  - Pipeline created without a pipeline cache.
+  - Shader Compiler Version : EV031.27.05.10
+
+===== 490 -> 502a : +182 / -166 strings (showing keyword/wordy)
+  + BinFragmentDensityData
+  + Compiler Version: EV031.32.02.02
+  + GslDeviceGetNameProfile
+  + Shader Compiler Version : EV031.32.02.02
+  + aoBinFragmentDensityData
+  - Compiler Version: EV031.31.04.00
+  - Failed to find function pointer in %s
+  - Shader Compiler Version : EV031.31.04.00
+
+===== 502a -> 502b : +85 / -66 strings (showing keyword/wordy)
+  + Compiler Version: EV031.32.02.09
+  + Shader Compiler Version : EV031.32.02.09
+  + android.hardware.graphics.mapper@2.0.so
+  + android.hardware.graphics.mapper@3.0.so
+  + vendor.qti.hardware.display.mapper@2.0.so
+  + vendor.qti.hardware.display.mapper@3.0.so
+  + vendor.qti.hardware.display.mapperextensions@1.1.so
+  - Compiler Version: EV031.32.02.02
+  - Shader Compiler Version : EV031.32.02.02
+
+===== 502b -> 502c : +69 / -94 strings (showing keyword/wordy)
+  + Compiler Version: EV031.32.02.12
+  + Shader Compiler Version : EV031.32.02.12
+  - Compiler Version: EV031.32.02.09
+  - Shader Compiler Version : EV031.32.02.09
+  - android.hardware.graphics.mapper@2.0.so
+  - android.hardware.graphics.mapper@3.0.so
+  - vendor.qti.hardware.display.mapper@2.0.so
+  - vendor.qti.hardware.display.mapper@3.0.so
+  - vendor.qti.hardware.display.mapperextensions@1.1.so
+
+===== 502c -> 502d : +348 / -386 strings (showing keyword/wordy)
+  + Compiler Version: EV031.32.02.17
+  + Shader Compiler Version : EV031.32.02.17
+  + VK_EXT_external_memory_dma_buf
+  + android.hardware.graphics.mapper@2.0.so
+  + android.hardware.graphics.mapper@3.0.so
+  + vendor.qti.hardware.display.mapper@2.0.so
+  + vendor.qti.hardware.display.mapper@3.0.so
+  + vendor.qti.hardware.display.mapperextensions@1.1.so
+  - Compiler Version: EV031.32.02.12
+  - Shader Compiler Version : EV031.32.02.12
+
+===== 502d -> 502e : +388 / -341 strings (showing keyword/wordy)

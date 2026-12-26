@@ -1,0 +1,179 @@
+# Oculus Quest (1st generation, Adreno 540) Vulkan extension lists from vulkan.gpuinfo.org
+# (gpuinfo displays the device as 'AG Mobile Quest'; android.ProductManufacturer=Oculus, android.ProductModel=Quest, GPU 'Adreno (TM) 540', deviceID 0x5040001)
+# Only two reports exist for this device (query devicename='Adreno (TM) 540', 171 reports total, fetched 2026-12-26).
+
+########## NEWEST: report 12292  https://vulkan.gpuinfo.org/displayreport.php?id=12292
+# NOTE: build 'eng.<user>.20210404.160535' is an ENGINEERING build (submitted by an Oculus engineer), driver 512.555.0
+Name                               Android
+Display Name                       AG Mobile Quest
+Driver version                     512.555.0
+Type                               INTEGRATED_GPU
+API Version                        1.1.128
+Vendor                             Qualcomm
+Architecture                       arm64
+Version                            10.0
+Submitted at                       2021-08-26 19:09:48
+Last update at                     2025-07-24 04:11:57
+Reportversion                      3.0
+Profile JSON [?]                   Full JSON profile
+android.BuildID                    QQ3A.200805.001
+android.BuildVersionIncremental    eng.<user>.20210404.160535
+android.ProductManufacturer        Oculus
+android.ProductModel               Quest
+device extensions (44):
+  VK_ANDROID_external_memory_android_hardware_buffer         rev 2
+  VK_EXT_device_memory_report                                rev 2
+  VK_EXT_fragment_density_map                                rev 1
+  VK_EXT_fragment_density_map2                               rev 1
+  VK_EXT_global_priority                                     rev 2
+  VK_EXT_index_type_uint8                                    rev 1
+  VK_EXT_line_rasterization                                  rev 1
+  VK_EXT_pipeline_creation_cache_control                     rev 1
+  VK_EXT_pipeline_creation_feedback                          rev 1
+  VK_EXT_private_data                                        rev 1
+  VK_EXT_queue_family_foreign                                rev 1
+  VK_EXT_sampler_filter_minmax                               rev 1
+  VK_EXT_texture_compression_astc_hdr                        rev 1
+  VK_GOOGLE_display_timing                                   rev 1
+  VK_KHR_bind_memory2                                        rev 1
+  VK_KHR_create_renderpass2                                  rev 1
+  VK_KHR_dedicated_allocation                                rev 1
+  VK_KHR_descriptor_update_template                          rev 1
+  VK_KHR_device_group                                        rev 2
+  VK_KHR_driver_properties                                   rev 1
+  VK_KHR_external_fence                                      rev 1
+  VK_KHR_external_fence_fd                                   rev 1
+  VK_KHR_external_memory                                     rev 1
+  VK_KHR_external_memory_fd                                  rev 1
+  VK_KHR_external_semaphore                                  rev 1
+  VK_KHR_external_semaphore_fd                               rev 1
+  VK_KHR_get_memory_requirements2                            rev 1
+  VK_KHR_incremental_present                                 rev 1
+  VK_KHR_maintenance1                                        rev 1
+  VK_KHR_maintenance2                                        rev 1
+  VK_KHR_maintenance3                                        rev 1
+  VK_KHR_multiview                                           rev 1
+  VK_KHR_push_descriptor                                     rev 1
+  VK_KHR_relaxed_block_layout                                rev 1
+  VK_KHR_sampler_mirror_clamp_to_edge                        rev 1
+  VK_KHR_sampler_ycbcr_conversion                            rev 1
+  VK_KHR_separate_depth_stencil_layouts                      rev 1
+  VK_KHR_shader_draw_parameters                              rev 1
+  VK_KHR_shared_presentable_image                            rev 1
+  VK_KHR_storage_buffer_storage_class                        rev 1
+  VK_KHR_swapchain                                           rev 70
+  VK_KHR_variable_pointers                                   rev 1
+  VK_QCOM_render_pass_shader_resolve                         rev 4
+  VK_QCOM_render_pass_store_ops                              rev 2
+instance extensions (11):
+  VK_KHR_surface                                             rev 25
+  VK_KHR_android_surface                                     rev 6
+  VK_EXT_debug_report                                        rev 9
+  VK_KHR_get_physical_device_properties2                     rev 1
+  VK_KHR_external_fence_capabilities                         rev 1
+  VK_KHR_external_memory_capabilities                        rev 1
+  VK_KHR_external_semaphore_capabilities                     rev 1
+  VK_KHR_get_surface_capabilities2                           rev 1
+  VK_KHR_device_group_creation                               rev 1
+  VK_EXT_debug_utils                                         rev 2
+  VK_EXT_swapchain_colorspace                                rev 3
+features_core_10 supported: alphaToOne depthBiasClamp depthClamp dualSrcBlend fillModeNonSolid fragmentStoresAndAtomics fullDrawIndexUint32 imageCubeArray independentBlend inheritedQueries largePoints multiDrawIndirect robustBufferAccess sampleRateShading samplerAnisotropy shaderClipDistance shaderCullDistance shaderImageGatherExtended shaderInt16 shaderSampledImageArrayDynamicIndexing shaderStorageBufferArrayDynamicIndexing shaderStorageImageArrayDynamicIndexing shaderStorageImageWriteWithoutFormat shaderUniformBufferArrayDynamicIndexing textureCompressionASTC_LDR textureCompressionETC2 vertexPipelineStoresAndAtomics
+features_core_10 UNsupported: depthBounds drawIndirectFirstInstance geometryShader logicOp multiViewport occlusionQueryPrecise pipelineStatisticsQuery shaderFloat64 shaderInt64 shaderResourceMinLod shaderResourceResidency shaderStorageImageExtendedFormats shaderStorageImageMultisample shaderStorageImageReadWithoutFormat shaderTessellationAndGeometryPointSize sparseBinding sparseResidency16Samples sparseResidency2Samples sparseResidency4Samples sparseResidency8Samples sparseResidencyAliased sparseResidencyBuffer sparseResidencyImage2D sparseResidencyImage3D tessellationShader textureCompressionBC variableMultisampleRate wideLines
+extension features:
+  prop maxImageDimension2D                      16384
+  prop maxPushConstantsSize                     128
+  prop maxBoundDescriptorSets                   4
+  prop maxPerStageDescriptorUniformBuffers      14
+  prop maxDescriptorSetUniformBuffers           84
+  prop maxColorAttachments                      8
+  prop subgroupSize                             32
+  prop maxFramebufferLayers                     2048
+  prop maxSamplerAnisotropy                     16
+  prop framebufferColorSampleCounts             1, 2, 4, 8, 16, 32, 64
+
+########## PUBLIC BUILD: report 11350  https://vulkan.gpuinfo.org/displayreport.php?id=11350
+# build incremental 15849800145900000 (a normal Oculus release build number), driver 512.529.0
+Name                               Android
+Display Name                       AG Mobile Quest
+Driver version                     512.529.0
+Type                               INTEGRATED_GPU
+API Version                        1.1.128
+Vendor                             Qualcomm
+Architecture                       arm64
+Version                            10.0
+Submitted at                       2021-05-06 16:58:51
+Reportversion                      3.0
+Profile JSON [?]                   Full JSON profile
+android.BuildID                    QQ3A.200805.001
+android.BuildVersionIncremental    15849800145900000
+android.ProductManufacturer        Oculus
+android.ProductModel               Quest
+device extensions (44):
+  VK_ANDROID_external_memory_android_hardware_buffer         rev 2
+  VK_EXT_device_memory_report                                rev 1
+  VK_EXT_fragment_density_map                                rev 1
+  VK_EXT_fragment_density_map2                               rev 1
+  VK_EXT_global_priority                                     rev 2
+  VK_EXT_index_type_uint8                                    rev 1
+  VK_EXT_line_rasterization                                  rev 1
+  VK_EXT_pipeline_creation_cache_control                     rev 1
+  VK_EXT_pipeline_creation_feedback                          rev 1
+  VK_EXT_private_data                                        rev 1
+  VK_EXT_queue_family_foreign                                rev 1
+  VK_EXT_sampler_filter_minmax                               rev 1
+  VK_EXT_texture_compression_astc_hdr                        rev 1
+  VK_GOOGLE_display_timing                                   rev 1
+  VK_KHR_bind_memory2                                        rev 1
+  VK_KHR_create_renderpass2                                  rev 1
+  VK_KHR_dedicated_allocation                                rev 1
+  VK_KHR_descriptor_update_template                          rev 1
+  VK_KHR_device_group                                        rev 2
+  VK_KHR_driver_properties                                   rev 1
+  VK_KHR_external_fence                                      rev 1
+  VK_KHR_external_fence_fd                                   rev 1
+  VK_KHR_external_memory                                     rev 1
+  VK_KHR_external_memory_fd                                  rev 1
+  VK_KHR_external_semaphore                                  rev 1
+  VK_KHR_external_semaphore_fd                               rev 1
+  VK_KHR_get_memory_requirements2                            rev 1
+  VK_KHR_incremental_present                                 rev 1
+  VK_KHR_maintenance1                                        rev 1
+  VK_KHR_maintenance2                                        rev 1
+  VK_KHR_maintenance3                                        rev 1
+  VK_KHR_multiview                                           rev 1
+  VK_KHR_push_descriptor                                     rev 1
+  VK_KHR_relaxed_block_layout                                rev 1
+  VK_KHR_sampler_mirror_clamp_to_edge                        rev 1
+  VK_KHR_sampler_ycbcr_conversion                            rev 1
+  VK_KHR_separate_depth_stencil_layouts                      rev 1
+  VK_KHR_shader_draw_parameters                              rev 1
+  VK_KHR_shared_presentable_image                            rev 1
+  VK_KHR_storage_buffer_storage_class                        rev 1
+  VK_KHR_swapchain                                           rev 70
+  VK_KHR_variable_pointers                                   rev 1
+  VK_QCOM_render_pass_shader_resolve                         rev 4
+  VK_QCOM_render_pass_store_ops                              rev 2
+instance extensions (10):
+  VK_KHR_surface                                             rev 25
+  VK_KHR_android_surface                                     rev 6
+  VK_EXT_debug_report                                        rev 9
+  VK_KHR_get_physical_device_properties2                     rev 1
+  VK_KHR_external_fence_capabilities                         rev 1
+  VK_KHR_external_memory_capabilities                        rev 1
+  VK_KHR_external_semaphore_capabilities                     rev 1
+  VK_KHR_get_surface_capabilities2                           rev 1
+  VK_KHR_device_group_creation                               rev 1
+  VK_EXT_swapchain_colorspace                                rev 3
+features_core_10 supported: alphaToOne depthBiasClamp depthClamp dualSrcBlend fillModeNonSolid fragmentStoresAndAtomics fullDrawIndexUint32 imageCubeArray independentBlend inheritedQueries largePoints multiDrawIndirect robustBufferAccess sampleRateShading samplerAnisotropy shaderClipDistance shaderCullDistance shaderImageGatherExtended shaderInt16 shaderSampledImageArrayDynamicIndexing shaderStorageBufferArrayDynamicIndexing shaderStorageImageArrayDynamicIndexing shaderStorageImageWriteWithoutFormat shaderUniformBufferArrayDynamicIndexing textureCompressionASTC_LDR textureCompressionETC2 vertexPipelineStoresAndAtomics
+features_core_10 UNsupported: depthBounds drawIndirectFirstInstance geometryShader logicOp multiViewport occlusionQueryPrecise pipelineStatisticsQuery shaderFloat64 shaderInt64 shaderResourceMinLod shaderResourceResidency shaderStorageImageExtendedFormats shaderStorageImageMultisample shaderStorageImageReadWithoutFormat shaderTessellationAndGeometryPointSize sparseBinding sparseResidency16Samples sparseResidency2Samples sparseResidency4Samples sparseResidency8Samples sparseResidencyAliased sparseResidencyBuffer sparseResidencyImage2D sparseResidencyImage3D tessellationShader textureCompressionBC variableMultisampleRate wideLines
+extension features:
+  prop maxImageDimension2D                      16384
+  prop maxPushConstantsSize                     128
+  prop maxBoundDescriptorSets                   4
+  prop maxPerStageDescriptorUniformBuffers      14
+  prop maxDescriptorSetUniformBuffers           84
+  prop maxColorAttachments                      8
+  prop subgroupSize                             32
+  prop maxFramebufferLayers                     2048
+  prop maxSamplerAnisotropy                     16
+  prop framebufferColorSampleCounts             1, 2, 4, 8, 16, 32, 64

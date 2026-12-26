@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Offline WebXR workload: Web Audio worklets and workers from GoogleChromeLabs/web-audio-samples
+     (JavaScript processors, an Emscripten WebAssembly synth, a Worker feeding a worklet through
+     SharedArrayBuffer), spatialised with HRTF panners around the viewer. Raw WebGL2, no engine.
+     ?api=webgl2 (only)  ?load=low|mid|high
+     ?clock=sample|spin  time process() with a clock lent by a worker (sample: 5 % duty; spin: a whole core)
+     Needs cross-origin isolation (COOP same-origin + COEP require-corp) for the SharedArrayBuffer source. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio worklet XR workload</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+canvas { display: block; width: 100%; height: 100%; }
+#enter-xr { position: fixed; left: 12px; bottom: 12px; padding: 10px 16px; font: 16px sans-serif; }
+#hud { position: fixed; left: 12px; top: 8px; color: #ccc; font: 12px monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<button id="enter-xr">Enter XR</button>
+<div id="hud"></div>
+<script type="module" src="audio-worklet.js"></script>
+</body>
+</html>
