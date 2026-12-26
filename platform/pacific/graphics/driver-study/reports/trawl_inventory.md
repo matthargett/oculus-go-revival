@@ -264,6 +264,12 @@ Question: does any LineageOS-supported 835 device carry an A5x build newer than 
 * The Snapdragon Galaxy S8 (dreamqlte) is not in the LineageOS build targets and has no TheMuppets tree; not checked further.
 * SITE: vulkan.gpuinfo.org report 47699 is a OnePlus 5 (ONEPLUS A5000) on stock Android 10, android.BuildID QKQ1.191014.012,
   BuildVersionIncremental 2012030314, Adreno 540, deviceID 0x5040001, driverVersion 512.555.0, API 1.1.128, 44 device extensions, submitted
-  2026-04-08. This is the same driver version as the Quest 1 engineering build (report 12292), on a phone whose manufacturer publishes full
-  firmware packages. Whether that package can be obtained from the manufacturer's own servers, and what the build contains, is recorded
-  separately once analysed.
+  2026-04-08. Every parsed field of that report equals the Quest 1 engineering-build report 12292 (same 44 extensions and revisions).
+* MEASURED: the manufacturer's own server still serves the full OxygenOS 10.0.1 package for the OnePlus 5
+  (`OnePlus5Oxygen_23_OTA_069_all_2010292138_6700.zip`, 1,942,256,383 bytes, SHA-256
+  660db8238cde8734ff6b4b05a0f92f9a7986952b640363e257c6875cb3002954, post-build `10/QKQ1.191014.012/2010292059`). Its
+  `/vendor/lib64/hw/vulkan.msm8998.so` is the same 512.415 6209c5d file as above. Kept: `work/trawl/set_oos1001_op5_069_is415/`.
+* NOT OBTAINED: a package with the report's build number 2012030314. The manufacturer's update-check service answers 204 to every query
+  and its file server gives no listing. Third-party mirrors were not used.
+* INFERRED: the phone in report 47699 was running a driver its owner installed (the Quest 1 build), not one the manufacturer shipped.
+  The only known home of 512.529 and 512.555 is therefore Quest 1 firmware; the route is a read-only pull from the owner's Quest 1.
