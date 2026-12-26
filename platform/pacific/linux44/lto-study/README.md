@@ -156,6 +156,13 @@ devices, so those stay unprofiled. Every profile-use kernel pushes `.text` acros
 config, so with `CONFIG_DEBUG_ALIGN_RODATA=y` it keeps 2 MiB more for 124 to 283 KiB of content.
 Details, coverage by subsystem and limits are in `facsimile/README.md`.
 
+The merged, filtered profile is `facsimile/both-nz.proftext` (SHA-256 `b17817e776cf0460d2f332208fd4ff72a9b6ebc6e74a6eeb197aa39b1c8cefe4`; turn it into the
+binary form with `llvm-profdata merge -o both-nz.profdata both-nz.proftext`). It was trained on the `virt`
+configuration. Applied to `pacific_defconfig` with ThinLTO and `CONFIG_DEBUG_ALIGN_RODATA` off
+(`KCFLAGS=-fprofile-use=...`), the kernel and modules build with the same four profile warnings as under `virt`.
+Against the baseline of this study: `.text` +320.2 KiB (+2.34%), kernel content +298.8 KiB, memory the kernel
+keeps -904 KiB (the alignment change outweighs the growth). That kernel was not booted anywhere.
+
 The instrumented kernel and the profile-use kernel must be built from the same source: one function
 (`credit_entropy_bits`) lost its profile here because the instrumented build predated five commits.
 
