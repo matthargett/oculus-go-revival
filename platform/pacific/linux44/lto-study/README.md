@@ -135,6 +135,30 @@ changed size, 64 bytes in total, because the inliner behaves differently
 once a profile is in use. To leave a directory byte-identical it would
 have to be compiled without `-fprofile-use`; that was not tried.
 
+## Off-device training workload
+
+`facsimile/` holds a second QEMU workload and its results: Monado's service with the simulated headset and the
+null compositor, an OpenXR Vulkan client on lavapipe, and binder, ashmem and sw_sync loops. It was used to train
+a profile and to measure how well a profile transfers to a workload it was not trained on. Summary, kernel-mode
+instructions against the no-profile kernel, all profiles filtered with `tools/dropzero.py`:
+
+| Profile | syscall benchmark | 300 XR frames | binder | ashmem | sw_sync |
+|---|---|---|---|---|---|
+| syscall benchmark | -14.30% | -7.55% | -9.42% | -9.60% | -6.19% |
+| Monado + Android loops | -10.94% | -10.17% | -12.39% | -13.66% | -9.83% |
+| both merged | -13.75% | -10.89% | -12.70% | -13.75% | -10.11% |
+| both merged, ThinLTO (against ThinLTO) | -14.98% | -12.20% | -13.55% | -15.37% | -12.93% |
+
+About three quarters of the gain survives a workload mismatch, and the merged profile is within 0.6 points of the
+better of its inputs in every column. The frame-loop column is noisy (runs of one kernel differ by up to 1.3%,
+3.0% with ThinLTO). The workload cannot reach ION, the GPU driver or the display driver: `virt` has no such
+devices, so those stay unprofiled. Every profile-use kernel pushes `.text` across a 2 MiB boundary in the `virt`
+config, so with `CONFIG_DEBUG_ALIGN_RODATA=y` it keeps 2 MiB more for 124 to 283 KiB of content.
+Details, coverage by subsystem and limits are in `facsimile/README.md`.
+
+The instrumented kernel and the profile-use kernel must be built from the same source: one function
+(`credit_entropy_bits`) lost its profile here because the instrumented build predated five commits.
+
 ## Patches
 
 `patches/` holds 19 patches on top of the tree `prepare.py` produces.
