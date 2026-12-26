@@ -196,4 +196,4 @@ Measured here: the unmodified prepared tree with `pacific_defconfig`, built by `
 It builds with 11 warnings and no error, in 14 min 23 s on 4 jobs. Against the LLVM 23.1.8 baseline of this
 study its `.text` is 59.9 KiB (0.44%) larger, kernel content 67.8 KiB larger, and the memory the kernel keeps
 is the same. It was not booted. None of the patches in this directory is needed to build with this compiler;
-they are needed for LLVM 23, for LTO, or to remove undefined behaviour that this compiler happens to tolerate.
+they are needed for LLVM 23 or for LTO, or they remove undefined behaviour (`gfp_zone()`); whether this compiler's code for that function is correct was not checked.

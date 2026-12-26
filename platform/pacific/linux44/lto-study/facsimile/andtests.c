@@ -679,9 +679,9 @@ int main(int argc, char **argv)
 		printf("ANDTESTS perf kernel_fd=%d user_fd=%d\n", perf_k, perf_u);
 	}
 	for (int pass = 1; pass <= (train ? 1 : 2); pass++) {
-		t_binder(train ? 300000 : 20000);
-		t_ashmem(train ? 20000 : 2000);
-		t_sync(train ? 50000 : 5000);
+		t_binder(train ? 200000 : 20000);
+		t_ashmem(train ? 10000 : 2000);
+		t_sync(train ? 30000 : 5000);
 	}
 	if (access("/dev/ion", F_OK))
 		printf("ANDTESTS SKIP ion: no /dev/ion (the msm ION driver did not probe on this machine)\n");

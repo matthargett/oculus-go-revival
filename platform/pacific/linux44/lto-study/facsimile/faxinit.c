@@ -13,6 +13,8 @@
  *   fax.null=0|1             Monado null compositor (default 1)
  *   fax.hello=SECONDS        train only: also run hello_xr for this long
  *   fax.and=ARGS             argument for /fax/andtests ("train", "measure", "none")
+ *   fax.strace=1             dry only: run the service and the client under
+ *                            "strace -f -c" and print the syscall histograms
  *
  * Output goes to the kernel log (the PL011 never binds on this kernel under
  * QEMU, earlycon + keep_bootcon prints the log). RESULT lines have the format
@@ -35,12 +37,11 @@
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
-#include <sys/sysmacros.h>
 #include <sys/wait.h>
 
 static int perf_k = -1, perf_u = -1;
 static char mode[32] = "train", andarg[32] = "";
-static long frames = 300, warm = 30, use_null = 1, hello_s = 0;
+static long frames = 300, warm = 30, use_null = 1, hello_s = 0, use_strace = 0;
 
 static char *const child_env[] = {
 	"PATH=/usr/bin:/bin:/usr/sbin:/sbin:/fax",
@@ -237,11 +238,12 @@ static int reap(pid_t pid, long timeout_ms)
 static pid_t start_service(void)
 {
 	char *argv[] = { "/usr/bin/monado-service", NULL };
+	char *sargv[] = { "/usr/bin/strace", "-f", "-c", "-o", "/tmp/strace-service.txt", argv[0], NULL };
 	struct stat st;
 	pid_t pid;
 
 	unlink("/run/xdg/monado_comp_ipc");
-	pid = spawn(argv, "/tmp/service.log", -1);
+	pid = spawn(use_strace ? sargv : argv, "/tmp/service.log", -1);
 	for (long t = 0; t < 900000; t += 20) {
 		int ws;
 
@@ -260,11 +262,34 @@ static pid_t start_service(void)
 	return -1;
 }
 
+/* under strace the signal has to go to the service itself, so that strace sees it exit and writes its summary */
+static pid_t pid_by_comm(const char *comm)
+{
+	char path[64], name[64];
+
+	for (pid_t p = 2; p < 32768; p++) {
+		FILE *f;
+
+		snprintf(path, sizeof(path), "/proc/%d/comm", p);
+		f = fopen(path, "r");
+		if (!f)
+			continue;
+		name[0] = 0;
+		if (fgets(name, sizeof(name), f))
+			name[strcspn(name, "\n")] = 0;
+		fclose(f);
+		if (!strcmp(name, comm))
+			return p;
+	}
+	return -1;
+}
+
 static void stop_service(pid_t pid)
 {
+	pid_t target = use_strace ? pid_by_comm("monado-service") : pid;
 	int st;
 
-	kill(pid, SIGTERM);
+	kill(target > 0 ? target : pid, SIGTERM);
 	st = reap(pid, 20000);
 	say("FAXINIT monado-service stopped, status 0x%x", st);
 }
@@ -275,6 +300,8 @@ static int run_xr(int measure)
 	int c2m[2], m2c[2], st, ok = 0;
 	char a_warm[24], a_frames[24], a_mark[16], a_ack[16], c;
 	char *argv[] = { "/fax/xrloop", a_warm, a_frames, a_mark, a_ack, NULL };
+	char *sargv[] = { "/usr/bin/strace", "-f", "-c", "-o", "/tmp/strace-client.txt",
+			  argv[0],	   a_warm, a_frames, a_mark, a_ack, NULL };
 	struct meas m_setup, m_win;
 	pid_t svc, cli;
 
@@ -291,7 +318,7 @@ static int run_xr(int measure)
 	snprintf(a_frames, sizeof(a_frames), "%ld", frames);
 	snprintf(a_mark, sizeof(a_mark), "%d", c2m[1]);
 	snprintf(a_ack, sizeof(a_ack), "%d", m2c[0]);
-	cli = spawn(argv, "/tmp/client.log", -1);
+	cli = spawn(use_strace ? sargv : argv, "/tmp/client.log", -1);
 	close(c2m[1]);
 	close(m2c[0]);
 
@@ -318,6 +345,10 @@ static int run_xr(int measure)
 	dump_file("CLIENT", "/tmp/client.log", 60);
 	stop_service(svc);
 	dump_file("SERVICE", "/tmp/service.log", ok ? 60 : 300);
+	if (use_strace) {
+		dump_file("STRACE-CLIENT", "/tmp/strace-client.txt", 80);
+		dump_file("STRACE-SERVICE", "/tmp/strace-service.txt", 80);
+	}
 	return ok && st == 0 ? 0 : -1;
 }
 
@@ -441,6 +472,7 @@ int main(void)
 	warm = cmdline_num(cl, "fax.warm=", warm);
 	use_null = cmdline_num(cl, "fax.null=", use_null);
 	hello_s = cmdline_num(cl, "fax.hello=", hello_s);
+	use_strace = cmdline_num(cl, "fax.strace=", 0) && !strcmp(mode, "dry");
 	train = !strcmp(mode, "train");
 	measure = !strcmp(mode, "measure");
 	strcpy(andarg, measure ? "measure" : "train");
