@@ -7,21 +7,34 @@ same config. Nothing here is applied by `prepare.py`.
 
 ## Result
 
-| Change | Instructions on the syscall workload | Resident kernel memory |
-|---|---|---|
-| clang ThinLTO | -0.5% | +70 KiB |
-| clang full LTO | -4.2% | +1,435 KiB |
-| clang full LTO at `-O2` | -9.7% | +6,888 KiB |
-| `--gc-sections`, no LTO | not measured | -321 KiB |
-| GCC 16.2 | +1.3% | -205 KiB |
-| GCC 16.2 LTO | +1.0% | -405 KiB |
-| clang PGO | -13.8% | not measured |
-| clang full LTO with PGO | -28.9% | not measured |
+| Change | Instructions on the syscall workload | Kernel content | Memory the kernel keeps |
+|---|---|---|---|
+| clang ThinLTO | -0.5% | +70 KiB | -8 KiB |
+| clang full LTO | -4.2% | +1,435 KiB | +2,028 KiB |
+| clang full LTO at `-O2` | -9.7% | +6,888 KiB | not tabulated |
+| `--gc-sections`, no LTO | not measured | -321 KiB | -20 KiB |
+| GCC 16.2 | +1.3% | -205 KiB | +28 KiB |
+| GCC 16.2 LTO | +1.0% | -405 KiB | +24 KiB |
+| clang PGO | -13.8% | +264 KiB | +2,048 KiB |
+| clang ThinLTO with PGO | -15.7% | +255 KiB | +2,044 KiB |
+| clang full LTO with PGO | -28.9% | +2,020 KiB | +2,032 KiB |
+| `CONFIG_DEBUG_ALIGN_RODATA` off, no LTO | not measured | +12 KiB | -1,216 KiB |
 
+- "Kernel content" sums the text, read-only data, data and bss sections.
+  "Memory the kernel keeps" is the span from `_text` to `_end` minus the
+  init range, which is what stays reserved after boot. `tools/sizes.py`
+  prints them as `resident_content` and `resident_span`.
+- The two differ because `pacific_defconfig` sets
+  `CONFIG_DEBUG_ALIGN_RODATA=y`, which pads each segment to 2 MiB. The
+  baseline text ends 145 KiB below a boundary, so any variant that adds
+  more text than that keeps a further 2 MiB, and savings smaller than the
+  padding save nothing. See "Segment alignment" below.
+- The three PGO rows are from the QEMU config. The other rows are from
+  `pacific_defconfig`.
 - Baseline is clang 23.1.8 at the tree's `-Os`, no LTO.
-- The profile was trained on the measured workload itself, so the two PGO
+- The profile was trained on the measured workload itself, so the PGO
   rows are an upper bound that proves the pipeline. They do not predict a
-  device result.
+  device result. See "Profile coverage" below before using any profile.
 - Full LTO gains 5 to 6% on futex, pipe, `sched_yield` and open/fstat, and
   costs memory. The memory saving comes from `--gc-sections` or GCC.
 - `-mcpu=kryo` shows no change. Instruction counts cannot see tuning.
@@ -74,6 +87,37 @@ runs, the others of two.
 Treat differences under about 1% on futex, `sched_yield` and fork as
 noise. Runs are not bit-identical because `-icount sleep=off` hangs this
 kernel. Binder is not in the workload.
+
+## Segment alignment
+
+`CONFIG_DEBUG_ALIGN_RODATA=y` aligns the text, read-only data and init
+segments to 2 MiB so the kernel image maps with block entries. The
+padding stays reserved. In the baseline it is 145 KiB after the text and
+about 1.1 MiB after the read-only data. A baseline build with the option
+off (64 KiB alignment) keeps 1,216 KiB less. That was built and measured
+with `tools/sizes.py`; it was not booted, and the cost in kernel TLB
+misses at the segment edges is not measured.
+
+## Profile coverage
+
+The syscall workload entered 1,449 of the 54,440 instrumented functions.
+A build that uses the profile as collected marks every other function
+cold. In `out-virt-pgouse` the whole of `drivers/gpu/msm` (593 KiB),
+`drivers/video/fbdev/msm` (1,075 KiB), `drivers/android` and the ION
+driver moved to `.text.unlikely.`, because none of them runs under QEMU.
+A device kernel built that way would treat the GPU, display and binder
+drivers as cold code.
+
+`tools/dropzero.py` removes the records whose counters are all zero from
+a text-format profile, so that a function which never ran has no record:
+
+```sh
+llvm-profdata merge --text -o all.proftext vmlinux.profdata
+python3 tools/dropzero.py all.proftext used.proftext
+llvm-profdata merge -o used.profdata used.proftext
+```
+
+Any profile that does not cover the device's own drivers needs this step.
 
 ## Patches
 
