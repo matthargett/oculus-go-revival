@@ -42,10 +42,16 @@ export function external(file) {
   for (const key of ['id', 'page', 'api', 'formats']) if (!w[key]) throw Error(`${file}: missing ${key}`);
   if (!w.enter?.click && !w.enter?.expression) throw Error(`${file}: enter needs click or expression`);
   for (const r of w.routes ?? []) {
-    if (!/^https?:\/\/[^*]+\*$|^https?:\/\/\*\.[^*]+\/\*$/.test(r.pattern)) throw Error(`${file}: route pattern ${r.pattern}`);
+    // "https://*" is a last entry that fails every other https host, so an online headset reaches nothing.
+    const rest = r.pattern === 'https://*' && r.fail !== undefined;
+    if (!rest && !/^https?:\/\/[^*]+\*$|^https?:\/\/\*\.[^*]+\/\*$/.test(r.pattern)) throw Error(`${file}: route pattern ${r.pattern}`);
     if ([r.dir, r.status, r.fail].filter(v => v !== undefined).length !== 1) throw Error(`${file}: route ${r.pattern} needs one of dir, status, fail`);
   }
-  return {...w, external: true};
+  for (const step of w.steps ?? [])
+    if (Object.keys(step).filter(k => ['wait', 'config', 'press', 'eval', 'until'].includes(k)).length !== 1) throw Error(`${file}: a step needs one of wait, config, press, eval, until`);
+  if (w.probe && w.probeFile) throw Error(`${file}: probe and probeFile are alternatives`);
+  const probe = w.probeFile ? fs.readFileSync(path.resolve(path.dirname(file), w.probeFile), 'utf8') : w.probe;
+  return {...w, probe, external: true};
 }
 
 // Where an intercepted URL is answered from. Null when no route matches.
@@ -132,7 +138,8 @@ async function main() {
     };
 
     for (const w of runs) {
-      const record = {id: w.id, page: w.page, seconds: o.seconds}, unrouted = new Set(), answered = {};
+      const record = {id: w.id, page: w.page, seconds: o.seconds}, unrouted = new Set(), answered = {}, late = {}, missing = [];
+      let afterSteps = false;
       // Babylon's stock XR button only appears on https or on the host name localhost.
       const base = `http://${w.host || '127.0.0.1'}:${sitePort}`;
       let script;
@@ -146,14 +153,22 @@ async function main() {
           onEvent = msg => {
             if (msg.method !== 'Fetch.requestPaused') return;
             const {requestId, request} = msg.params, r = route(w.routes, request.url);
+            // Requests to other hosts once the steps are done land inside the measured part of the run.
+            if (afterSteps) { const host = new URL(request.url).host; late[host] = (late[host] || 0) + 1; }
             const headers = [{name: 'Access-Control-Allow-Origin', value: '*'}, {name: 'Cross-Origin-Resource-Policy', value: 'cross-origin'}];
             let reply;
             if (!r) { unrouted.add(new URL(request.url).origin); reply = ['Fetch.continueRequest', {requestId}]; }
-            else if (r.fail) reply = ['Fetch.failRequest', {requestId, errorReason: r.fail}];
+            else if (r.fail) {
+              const key = `${r.pattern} failed`;
+              answered[key] = (answered[key] || 0) + 1;
+              if (r.pattern === 'https://*') unrouted.add(new URL(request.url).origin);
+              reply = ['Fetch.failRequest', {requestId, errorReason: r.fail}];
+            }
             else {
               const file = r.file && path.join(site, r.file), found = file && fs.existsSync(file) && fs.statSync(file).isFile();
               const code = r.file ? (found ? 200 : 404) : r.status;
               answered[`${r.pattern} ${code}`] = (answered[`${r.pattern} ${code}`] || 0) + 1;
+              if (code === 404 && missing.length < 20) missing.push(request.url.split(/[?#]/)[0]);
               reply = ['Fetch.fulfillRequest', {requestId, responseCode: code, responseHeaders: headers,
                 body: (found ? fs.readFileSync(file) : Buffer.from(r.body ?? '')).toString('base64')}];
             }
@@ -181,9 +196,19 @@ async function main() {
           for (const step of w.steps ?? []) {
             if (step.config) await evaluate(`void Object.assign(__pacificInput.config, ${JSON.stringify(step.config)})`);
             if (step.press) await evaluate(`__pacificInput.press(${Number(step.press)})`);
-            if (step.eval) await evaluate(`void (${step.eval})`);
+            // eval waits for a promise, so one step can hold a whole scripted action. until polls.
+            if (step.eval) await evaluate(`Promise.resolve(${step.eval}).then(() => undefined)`, false, step.timeoutMs ?? 30000);
+            if (step.until) {
+              const deadline = Date.now() + (step.timeoutMs ?? 30000);
+              while (!await evaluate(`!!(${step.until})`).catch(() => false)) {
+                if (Date.now() > deadline) throw Error(`never true: ${step.until.slice(0, 80)}`);
+                await wait(250);
+              }
+            }
             if (step.wait) await wait(step.wait);
           }
+          record.stepsSeconds = +((o.seconds * 1000 - (end - Date.now())) / 1000).toFixed(1);
+          afterSteps = true;
           await wait(Math.max(0, end - Date.now()));
           record.input = await evaluate('({...__pacificInput.stats})');
           if (w.status) record.app = await evaluate(w.status).catch(e => e.message);
@@ -202,9 +227,13 @@ async function main() {
           // A run that drew no XR frames or took no input trains the wrong code.
           record.ok = record.xr.xrFrames > 0 && record.xr.selects > 0 && record.input.select > 0 && !record.xr.errors?.length;
         }
-      } catch (e) { record.ok = false; record.error = e.message; }
+      } catch (e) {
+        record.ok = false; record.error = e.message;
+        // What the app's own probe saw says more about a failed step than the timeout does.
+        if (w.external && w.status && record.app === undefined) record.app = await evaluate(w.status, false, 5000).catch(() => undefined);
+      }
       if (w.routes?.length) {
-        Object.assign(record, {answered, unrouted: [...unrouted]});
+        Object.assign(record, {answered, missing, unrouted: [...unrouted], otherHostsAfterSteps: late});
         await page('Fetch.disable').catch(() => {});
         onEvent = () => {};
       }

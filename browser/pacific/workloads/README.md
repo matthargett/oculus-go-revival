@@ -154,16 +154,29 @@ node train.mjs --external /path/to/app.workload.json --seconds 120 --dump --pull
 | `id`, `api`, `formats` | as in `workloads.json` |
 | `copy` | `[{from, to}]`: built files and mirrored assets to place under `build/site`. `from` is relative to the description file |
 | `page`, `host` | path under the site, and the host name to load it from. Babylon's stock XR button needs `localhost`, not `127.0.0.1` |
-| `routes` | `[{pattern, dir}]`, `[{pattern, status, body}]` or `[{pattern, fail}]`. Requests to other hosts are answered from staged files, with a fixed reply, or failed, through DevTools request interception. Patterns are `https://host/path*` or `https://*.domain/*` |
+| `routes` | `[{pattern, dir}]`, `[{pattern, status, body}]` or `[{pattern, fail}]`. Requests to other hosts are answered from staged files, with a fixed reply, or failed, through DevTools request interception. Patterns are `https://host/path*` or `https://*.domain/*`. A last route `{"pattern": "https://*", "fail": "NameNotResolved"}` fails every other HTTPS request at once |
 | `ready`, `enter` | selector that appears when the app has loaded, and the element to click (a real pointer click) or an expression to run |
 | `input` | initial settings for `xr-input.js`, such as a fixed aim in `local-floor` space with timed presses off |
-| `steps` | after the session starts: `wait` ms, `config` changes, one `press`, or `eval` |
-| `probe`, `status`, `check` | script injected with the controller, an expression recorded at the end, and an expression that must be true for the run to count |
+| `steps` | after the session starts, one of each per step: `wait` ms, `config` changes, one `press`, `eval` (a returned promise is awaited), or `until` (an expression polled until true). `eval` and `until` take `timeoutMs`, 30000 by default |
+| `probe` or `probeFile`, `status`, `check` | script injected with the controller (inline, or a file beside the description), an expression recorded at the end, and an expression that must be true for the run to count |
 
 Use routes for every telemetry host the app has, so that training runs
 report nothing. Without an app-side signal the trainer can only confirm
 that the session drew frames and received input, so give `check` a real
 one, for example a rise in instanced draws per frame once playback starts.
+
+A headset that is online must not let internet latency into a
+measurement. Mirror every file the app fetches at run time, end the
+routes with the catch-all, and start the browser with
+`--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"`,
+which also stops plain HTTP and WebSocket lookups that request
+interception does not see. Each record then shows what the page asked
+for: `answered` counts replies by route, `missing` lists mirrored paths
+that were not on disk, `unrouted` lists hosts that only the catch-all
+caught, and `otherHostsAfterSteps` counts off-site requests made after
+the steps finished, which is the measured part of a run. `stepsSeconds`
+is how long the steps took. When a step fails, the record carries the
+`status` expression's value from that moment.
 
 To rehearse on a desktop without a headset or adb, start Chromium with
 `--remote-debugging-port=9222` and a software Vulkan adapter, then set

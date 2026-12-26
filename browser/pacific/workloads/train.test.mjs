@@ -48,6 +48,10 @@ test('routes map other hosts onto staged files, fixed answers or failures', () =
   assert.equal(route(routes, 'https://cdn.example.net/%2e%2e/%2e%2e/secret').status, 404);
   assert.equal(route(routes, 'https://nottelemetry.example/x'), null);
   assert.equal(route(routes, 'https://elsewhere.example/'), null);
+  const closed = [...routes, {pattern: 'https://*', fail: 'NameNotResolved'}];
+  assert.equal(route(closed, 'https://elsewhere.example/').fail, 'NameNotResolved');
+  assert.equal(route(closed, 'https://cdn.example.net/a/b.glb').file, 'vendor/external/app/cdn/a/b.glb');
+  assert.equal(route(closed, 'http://localhost:37920/app/'), null);
 });
 
 test('an external description is checked before anything is driven', () => {
@@ -57,9 +61,14 @@ test('an external description is checked before anything is driven', () => {
   fs.writeFileSync(file, JSON.stringify(good));
   assert.deepEqual(select({}, {external: file}).map(w => [w.id, w.external]), [['app', true]]);
   for (const bad of [{...good, enter: {}}, {...good, routes: [{pattern: 'https://*', dir: 'x'}]},
-    {...good, routes: [{pattern: 'https://cdn.example.net/*', dir: 'x', status: 200}]}, {...good, page: ''}]) {
+    {...good, routes: [{pattern: 'https://cdn.example.net/*', dir: 'x', status: 200}]}, {...good, page: ''},
+    {...good, steps: [{wait: 5, press: 100}]}, {...good, steps: [{click: 'x'}]}, {...good, probe: '1', probeFile: 'p.js'}]) {
     fs.writeFileSync(file, JSON.stringify(bad));
     assert.throws(() => external(file));
   }
+  fs.writeFileSync(path.join(dir, 'p.js'), 'globalThis.__probe = 1;');
+  fs.writeFileSync(file, JSON.stringify({...good, probeFile: 'p.js', steps: [{until: '__probe', timeoutMs: 100}, {eval: 'go()'}],
+    routes: [...good.routes, {pattern: 'https://*', fail: 'NameNotResolved'}]}));
+  assert.equal(external(file).probe, 'globalThis.__probe = 1;');
   fs.rmSync(dir, {recursive: true});
 });
