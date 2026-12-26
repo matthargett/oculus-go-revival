@@ -119,6 +119,22 @@ llvm-profdata merge -o used.profdata used.proftext
 
 Any profile that does not cover the device's own drivers needs this step.
 
+Measured with the study profile filtered this way (QEMU config):
+
+| Build | Instructions | Kernel content | `drivers/gpu/msm` text marked cold |
+|---|---|---|---|
+| PGO, profile as collected | -13.82% | +264 KiB | all 593 KiB |
+| PGO, filtered profile | -13.71% | +136 KiB | none |
+| ThinLTO with PGO, as collected | -15.72% | +255 KiB | not tabulated |
+| ThinLTO with PGO, filtered | -15.78% | +203 KiB | not tabulated |
+
+The filter keeps the gain and halves the growth of the non-LTO build.
+Code without a record is no longer cold, but it is not identical to a
+build without a profile: in `drivers/gpu/msm`, 192 of 2,266 functions
+changed size, 64 bytes in total, because the inliner behaves differently
+once a profile is in use. To leave a directory byte-identical it would
+have to be compiled without `-fprofile-use`; that was not tried.
+
 ## Patches
 
 `patches/` holds 19 patches on top of the tree `prepare.py` produces.
