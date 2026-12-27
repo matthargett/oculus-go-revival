@@ -15,6 +15,8 @@ test('arguments', () => {
   assert.throws(() => parse(['--bogus']));
   assert.equal(parse(['--inject', 'diag/gpu-trace.js', '--inject-config', '{"fillEmptyGroups":true}', '--report', 'x()']).report, 'x()');
   assert.throws(() => parse(['--inject-config', '{}']));
+  assert.equal(parse(['--query', 'noMultiview']).query, 'noMultiview');
+  assert.throws(() => parse(['--query', '?noMultiview']));
   assert.throws(() => parse(['--inject', 'a.js', '--inject-config', '{not json']));
 });
 

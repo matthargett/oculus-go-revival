@@ -154,6 +154,10 @@ the two `adb` ports, resets the permission and exits with code 2, within
 `marks`: host clock times of `navigate`, `ready`, `session`, `stepsDone`
 and `measuredEnd`, for lining it up with other traces.
 
+`--query text` appends `text` to the page's address (`?text`, or `&text`
+if the page already has a query), for a switch the page reads from there.
+The record then carries the address used as `url`.
+
 ## External apps
 
 An app that is private, or built elsewhere, stays out of this repository.

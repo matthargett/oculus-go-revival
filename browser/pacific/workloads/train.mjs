@@ -10,6 +10,7 @@
 //   node train.mjs --external ../private/app.workload.json --seconds 120
 //   node train.mjs --only playcanvas-webgpu --inject diag/gpu-trace.js --report '__gpuTrace.report()'
 //   node train.mjs --external ../private/app.workload.json --seconds 600 --budget
+//   node train.mjs --external ../private/app.workload.json --query noMultiview
 //
 // The first line printed is the longest the whole command can take. Size any
 // watchdog from it, or from --budget, which prints it and exits. --seconds is
@@ -31,13 +32,13 @@ import {serve} from './serve.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 export function parse(argv) {
-  const o = {plan: 'pgo', seconds: 45, only: null, dump: false, budget: false, pull: null, external: null, inject: null, report: null,
+  const o = {plan: 'pgo', seconds: 45, only: null, dump: false, budget: false, pull: null, external: null, inject: null, report: null, query: null,
     'inject-config': null, manifest: path.join(here, 'workloads.json')};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dump') o.dump = true;
     else if (a === '--budget') o.budget = true;
-    else if (['--plan', '--seconds', '--only', '--pull', '--manifest', '--external', '--inject', '--inject-config', '--report'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
+    else if (['--plan', '--seconds', '--only', '--pull', '--manifest', '--external', '--inject', '--inject-config', '--report', '--query'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
     else throw Error(`unknown argument ${a}`);
   }
   o.seconds = Number(o.seconds);
@@ -45,6 +46,7 @@ export function parse(argv) {
   if (o.only) o.only = o.only.split(',');
   if (o['inject-config']) JSON.parse(o['inject-config']);
   if (o['inject-config'] && !o.inject) throw Error('--inject-config needs --inject');
+  if (o.query && /^[?&#]|\s/.test(o.query)) throw Error('--query is the bare text, without ? or &');
   return o;
 }
 
@@ -220,7 +222,10 @@ async function main() {
         }
         await page('Page.bringToFront');
         mark('navigate');
-        await page('Page.navigate', {url: `${base}/${w.page}`});
+        // --query adds a switch the page reads from its address, without a second workload file.
+        const url = `${base}/${w.page}` + (o.query ? (w.page.includes('?') ? '&' : '?') + o.query : '');
+        if (o.query) record.url = url;
+        await page('Page.navigate', {url});
         const ready = w.external ? `!!document.querySelector(${JSON.stringify(w.ready?.selector ?? w.enter.click)})` :
           'globalThis.__pacificWorkload?.ready === true';
         const until = Date.now() + (w.ready?.timeoutSeconds ?? 180) * 1000;
