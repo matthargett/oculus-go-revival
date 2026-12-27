@@ -9,6 +9,14 @@
 //
 //   node train.mjs --external ../private/app.workload.json --seconds 120
 //   node train.mjs --only playcanvas-webgpu --inject diag/gpu-trace.js --report '__gpuTrace.report()'
+//   node train.mjs --external ../private/app.workload.json --seconds 600 --budget
+//
+// The first line printed is the longest the whole command can take. Size any
+// watchdog from it, or from --budget, which prints it and exits. --seconds is
+// only the part after the immersive session starts; loading comes before it.
+// SIGTERM, SIGINT or SIGHUP end the run early: the record is still written,
+// the session ended and the ports and the permission undone, and the exit
+// code is 2. Further signals are ignored while that happens.
 //
 // Environment: ANDROID_SERIAL (default PACIFICRAM), PACIFIC_PACKAGE
 // (default org.chromium.chrome), PACIFIC_SITE_PORT (default 37920).
@@ -23,11 +31,12 @@ import {serve} from './serve.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 export function parse(argv) {
-  const o = {plan: 'pgo', seconds: 45, only: null, dump: false, pull: null, external: null, inject: null, report: null,
+  const o = {plan: 'pgo', seconds: 45, only: null, dump: false, budget: false, pull: null, external: null, inject: null, report: null,
     'inject-config': null, manifest: path.join(here, 'workloads.json')};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dump') o.dump = true;
+    else if (a === '--budget') o.budget = true;
     else if (['--plan', '--seconds', '--only', '--pull', '--manifest', '--external', '--inject', '--inject-config', '--report'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
     else throw Error(`unknown argument ${a}`);
   }
@@ -85,9 +94,21 @@ export function select(manifest, o) {
   });
 }
 
+// The longest the command can take, in seconds, from the limits it applies to itself.
+export function budget(runs, o) {
+  // Three reads of 30 s, 20 s to end the session, two page calls of 30 s, and the report.
+  const enter = 60, collect = 3 * 30 + 20 + 2 * 30 + (o.report ? 10 : 0), cleanup = 30;
+  const perRun = runs.map(w => ({id: w.id, load: w.ready?.timeoutSeconds ?? 180, enter, measured: o.seconds, collect}));
+  const worst = 15 + perRun.reduce((n, r) => n + r.load + r.enter + r.measured + r.collect, 0) + (o.dump ? 300 : 0) + (o.pull ? 120 : 0) + cleanup;
+  return {worstCaseSeconds: worst, perRun, afterSignalSeconds: 45,
+    note: 'measured starts when the immersive session starts; load and enter come before it'};
+}
+
 async function main() {
   const o = parse(process.argv.slice(2));
   const runs = select(JSON.parse(fs.readFileSync(o.manifest, 'utf8')), o);
+  console.log(JSON.stringify({t: Date.now(), budget: budget(runs, o)}));
+  if (o.budget) return;
   const serial = process.env.ANDROID_SERIAL || 'PACIFICRAM', pkg = process.env.PACIFIC_PACKAGE || 'org.chromium.chrome';
   const sitePort = Number(process.env.PACIFIC_SITE_PORT || 37920), origin = `http://127.0.0.1:${sitePort}`;
   const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], {encoding: 'utf8', maxBuffer: 1 << 30}).trim();
@@ -102,7 +123,19 @@ async function main() {
   const devtools = desktop ? new URL(desktop).port : adb('forward', 'tcp:0', 'localabstract:chrome_devtools_remote');
   const iwer = desktop && process.env.PACIFIC_IWER ? fs.readFileSync(process.env.PACIFIC_IWER, 'utf8') +
     ';globalThis.__iwer = new IWER.XRDevice(IWER.metaQuest3, {stereoEnabled: true}); __iwer.installRuntime({forceInstall: true});' : '';
-  let ws, failed = false;
+  let ws, failed = false, stopping = null, interrupt = () => {};
+  // A signal ends the current wait and the current DevTools call; the run then
+  // writes its record and cleans up once, however many more signals arrive.
+  const stop = new AbortController();
+  const pause = ms => wait(ms, undefined, {signal: stop.signal});
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => {
+    if (stopping) { console.error(`${sig} ignored: already stopping after ${stopping}`); return; }
+    stopping = sig;
+    out({signal: sig, action: 'ending the run, then cleaning up'});
+    // Nothing below may hang for ever once a stop was asked for.
+    setTimeout(() => { console.error('cleanup overran 45 s'); process.exit(3); }, 45000).unref();
+    stop.abort(); interrupt();
+  });
   try {
     const version = await (await fetch(`http://127.0.0.1:${devtools}/json/version`)).json();
     out({browser: version.Browser, command: version['Protocol-Version']});
@@ -110,6 +143,7 @@ async function main() {
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(Error('DevTools socket failed')); });
     let next = 1;
     const pending = new Map();
+    interrupt = () => { for (const p of [...pending.values()]) p.reject(Error(`interrupted by ${stopping}`)); pending.clear(); };
     let onEvent = () => {};
     ws.onmessage = m => {
       const msg = JSON.parse(m.data), p = pending.get(msg.id);
@@ -120,7 +154,7 @@ async function main() {
     };
     const call = (method, params = {}, sessionId, limit = 30000) => new Promise((resolve, reject) => {
       const id = next++, timer = setTimeout(() => { pending.delete(id); reject(Error(`${method}: timeout`)); }, limit);
-      pending.set(id, {method, resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); }});
+      pending.set(id, {method, resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); pending.delete(id); reject(e); }});
       ws.send(JSON.stringify({id, method, params, sessionId}));
     });
 
@@ -143,8 +177,11 @@ async function main() {
     };
 
     for (const w of runs) {
+      if (stopping) break;
       const record = {id: w.id, page: w.page, seconds: o.seconds}, unrouted = new Set(), answered = {}, late = {}, missing = [];
-      let afterSteps = false;
+      let afterSteps = false, entered = false;
+      // Host clock, epoch ms, for lining the record up with the lab's own traces.
+      const marks = record.marks = {}, mark = name => { marks[name] = Date.now(); out({id: w.id, mark: name}); };
       // Babylon's stock XR button only appears on https or on the host name localhost.
       const base = `http://${w.host || '127.0.0.1'}:${sitePort}`;
       let script;
@@ -182,21 +219,25 @@ async function main() {
           await page('Fetch.enable', {patterns: w.routes.map(r => ({urlPattern: r.pattern}))});
         }
         await page('Page.bringToFront');
+        mark('navigate');
         await page('Page.navigate', {url: `${base}/${w.page}`});
         const ready = w.external ? `!!document.querySelector(${JSON.stringify(w.ready?.selector ?? w.enter.click)})` :
           'globalThis.__pacificWorkload?.ready === true';
         const until = Date.now() + (w.ready?.timeoutSeconds ?? 180) * 1000;
         while (!await evaluate(ready).catch(() => false)) {
           if (Date.now() > until) throw Error('page never became ready');
-          await wait(500);
+          await pause(500);
         }
+        mark('ready');
         if (w.external) {
           w.enter.click ? await click(w.enter.click) : await evaluate(w.enter.expression, true, 60000);
+          entered = true;
           const started = Date.now() + 60000;
           while (!((await evaluate('__pacificInput.stats.announced')) > 0)) {
             if (Date.now() > started) throw Error('no immersive session started');
-            await wait(250);
+            await pause(250);
           }
+          mark('session');
           const end = Date.now() + o.seconds * 1000;
           for (const step of w.steps ?? []) {
             if (step.config) await evaluate(`void Object.assign(__pacificInput.config, ${JSON.stringify(step.config)})`);
@@ -207,14 +248,16 @@ async function main() {
               const deadline = Date.now() + (step.timeoutMs ?? 30000);
               while (!await evaluate(`!!(${step.until})`).catch(() => false)) {
                 if (Date.now() > deadline) throw Error(`never true: ${step.until.slice(0, 80)}`);
-                await wait(250);
+                await pause(250);
               }
             }
-            if (step.wait) await wait(step.wait);
+            if (step.wait) await pause(step.wait);
           }
           record.stepsSeconds = +((o.seconds * 1000 - (end - Date.now())) / 1000).toFixed(1);
           afterSteps = true;
-          await wait(Math.max(0, end - Date.now()));
+          mark('stepsDone');
+          await pause(Math.max(0, end - Date.now()));
+          mark('measuredEnd');
           record.input = await evaluate('({...__pacificInput.stats})');
           if (w.status) record.app = await evaluate(w.status).catch(e => e.message);
           const checked = w.check ? await evaluate(`!!(${w.check})`).catch(() => false) : true;
@@ -225,7 +268,10 @@ async function main() {
         } else {
           record.inline = await evaluate('({...__pacificWorkload.status})');
           await evaluate('__pacificWorkload.enterXR()', true, 60000);
-          await wait(o.seconds * 1000);
+          entered = true;
+          mark('session');
+          await pause(o.seconds * 1000);
+          mark('measuredEnd');
           record.xr = await evaluate('({...__pacificWorkload.status})');
           record.input = await evaluate('({...__pacificInput.stats})');
           await evaluate('__pacificWorkload.exitXR()', false, 20000).catch(e => { record.exit = e.message; });
@@ -233,9 +279,13 @@ async function main() {
           record.ok = record.xr.xrFrames > 0 && record.xr.selects > 0 && record.input.select > 0 && !record.xr.errors?.length;
         }
       } catch (e) {
-        record.ok = false; record.error = e.message;
+        record.ok = false; record.error = stopping ? `interrupted by ${stopping}` : e.message;
+        if (stopping) { record.interrupted = stopping; mark('interrupted'); }
         // What the app's own probe saw says more about a failed step than the timeout does.
         if (w.external && w.status && record.app === undefined) record.app = await evaluate(w.status, false, 5000).catch(() => undefined);
+        // Whatever was counted before the stop, and a session that is not left running.
+        if (record.input === undefined) record.input = await evaluate('({...globalThis.__pacificInput?.stats})', false, 5000).catch(() => undefined);
+        if (entered) await evaluate(w.external ? '__pacificInput.end()' : '__pacificWorkload.exitXR()', false, 10000).catch(x => { record.exit = x.message; });
       }
       // A diagnostic script's own account, read whether the run passed or not.
       if (o.report) record.report = await evaluate(o.report, false, 10000).catch(e => `report failed: ${e.message}`);
@@ -250,13 +300,13 @@ async function main() {
     }
     await page('Page.navigate', {url: 'about:blank'}).catch(() => {});
 
-    if (o.dump) {
+    if (o.dump && !stopping) {
       // Child processes write on request. Whether the browser process also
       // writes here is unverified on Android: check the pulled file names.
       await call('NativeProfiling.dumpProfilingDataOfAllProcesses', {}, undefined, 300000);
       out({dumped: true});
     }
-    if (o.pull) {
+    if (o.pull && !stopping) {
       const dir = process.env.PACIFIC_PROFILE_DIR || `/data/data/${pkg}/cache/pgo_profiles`;
       fs.mkdirSync(o.pull, {recursive: true});
       const tar = execFileSync('adb', ['-s', serial, 'exec-out', 'tar', '-C', dir, '-cf', '-', '.'], {maxBuffer: 1 << 31});
@@ -271,7 +321,8 @@ async function main() {
       try { adb(...args); } catch (e) { console.error(`cleanup failed: adb ${args.join(' ')}`); failed = true; }
     server.close();
   }
-  process.exit(failed ? 1 : 0);
+  out({done: true, failed, interrupted: stopping});
+  process.exit(stopping ? 2 : failed ? 1 : 0);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) await main();

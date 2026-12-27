@@ -138,6 +138,22 @@ for the given time, asks the browser to write child-process profiles
 `cache/pgo_profiles` as a tar file. It prints one JSON line per run. A
 run counts only if XR frames were drawn and the scene acted on `select`.
 
+### How long it runs, and stopping it
+
+`--seconds` is the time after the immersive session starts. Loading the
+page comes before it and collecting the record after it, so the command
+runs longer than `--seconds`. The first line printed gives the longest it
+can take (`budget.worstCaseSeconds`, from the limits the trainer applies
+to itself); `--budget` prints that line and exits without touching the
+device. Start any watchdog from that number, not from `--seconds`.
+
+To stop a run early, send `SIGTERM` once. The trainer ends the session,
+writes the record with what it counted so far (`interrupted`), removes
+the two `adb` ports, resets the permission and exits with code 2, within
+45 s. More signals while it does that are ignored. Each record carries
+`marks`: host clock times of `navigate`, `ready`, `session`, `stepsDone`
+and `measuredEnd`, for lining it up with other traces.
+
 ## External apps
 
 An app that is private, or built elsewhere, stays out of this repository.

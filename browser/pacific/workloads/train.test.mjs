@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import os from 'node:os';
 import path from 'node:path';
-import {external, parse, route, select} from './train.mjs';
+import {budget, external, parse, route, select} from './train.mjs';
 
 const manifest = JSON.parse(fs.readFileSync(new URL('workloads.json', import.meta.url), 'utf8'));
 
@@ -74,4 +74,12 @@ test('an external description is checked before anything is driven', () => {
     routes: [...good.routes, {pattern: 'https://*', fail: 'NameNotResolved'}]}));
   assert.equal(external(file).probe, 'globalThis.__probe = 1;');
   fs.rmSync(dir, {recursive: true});
+});
+
+test('the budget covers loading and collection, not only the measured seconds', () => {
+  const b = budget([{id: 'a', ready: {timeoutSeconds: 240}}, {id: 'b'}], {seconds: 600});
+  assert.deepEqual(b.perRun.map(r => r.load), [240, 180]);
+  assert.equal(b.worstCaseSeconds, 15 + (240 + 60 + 600 + 170) + (180 + 60 + 600 + 170) + 30);
+  assert.ok(budget([{id: 'a'}], {seconds: 600, dump: true, report: 'x()'}).worstCaseSeconds > budget([{id: 'a'}], {seconds: 600}).worstCaseSeconds);
+  assert.equal(parse(['--budget']).budget, true);
 });
