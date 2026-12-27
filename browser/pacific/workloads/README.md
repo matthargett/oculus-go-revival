@@ -201,6 +201,26 @@ smoke run. On 25 December 2026 two bundled pages and one external app
 (a webpack-bundled Babylon.js WebGL2 app with a mirrored asset host, an
 input-profile mirror and telemetry answered locally) ran this way.
 
+## Diagnosing a session that starts and draws nothing
+
+```sh
+node train.mjs --external /path/to/app.workload.json --seconds 30 \
+  --inject diag/xr-graphics.js --report '__xrGraphics.report()'
+```
+
+`diag/xr-graphics.js` records, for any workload: the graphics backend of
+the page's WebGL context and whether it offers multiview; the features
+the session was asked for and given; whether the page attached a base
+layer or WebXR layers, and each layer's texture type and size; every one
+of those calls that threw; and how many frames ran. The report is read
+even when the run fails with "no immersive session started".
+
+A page that asks for a `texture-array` projection layer, which engines do
+when they draw both eyes in one pass, makes this Chromium back the layer
+with a two-layer hardware buffer. `ahbprobe` in
+`platform/pacific/graphics/driver-tests` tests that buffer path on the
+device without the browser.
+
 ## Diagnosing a WebGPU page that loses the GPU process
 
 `--inject file.js` adds a script to any workload, after the controller
