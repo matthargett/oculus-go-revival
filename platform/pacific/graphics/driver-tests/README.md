@@ -9,6 +9,8 @@ the run.
 | `bindseq.cpp` | Fourteen descriptor-set bind sequences that are valid Vulkan (checked with the Khronos validation layers) and that a driver must draw correctly. Prints the pixel produced against the pixel expected, or the fatal signal with the fault address and the program counter as module plus offset. |
 | `bindfix.h` | A rebinding shim: it withholds the application's bind calls and, before each draw or dispatch, gives the driver binds that name the bound pipeline's own layout, with placeholder sets where the application's set does not belong to that layout. `bindseq --shim` runs every case through it. |
 | `boundsprobe.cpp` | One out-of-range shader access per case, with no clamp in the shader: storage and uniform buffers (also with dynamic offsets and a 65,536-byte range), texel fetch, image load and store, and vertex fetch through an index buffer. Buffers hold patterns that name the word read, so each line says where the access landed. Runs with and without `robustBufferAccess`. |
+| `vkcaps.cpp` | Prints the extensions, feature bits, limits and selected format support the driver reports, one `key=value` per line in a fixed order, for `diff`. |
+| `caps-matrix.sh` | Runs `vkcaps` once per optional line of the Qualcomm settings file (`qgl_config.txt`) and saves the difference from the baseline. Only the `vkcaps` process sees each line; the file is removed after every arm. |
 | `common.h` | Device set-up and the process-per-case harness. |
 | `shaders/` | GLSL sources and the SPIR-V headers built from them with `glslangValidator -V --vn`. |
 | `build.sh` | Builds for the headset with the Android NDK, or for the host with `HOST=1`. |

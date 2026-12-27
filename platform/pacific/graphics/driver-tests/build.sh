@@ -9,11 +9,11 @@ cd "$(dirname "$0")"
 mkdir -p out
 flags=(-std=c++17 -O2 -g -Wall -Wno-unused-function)
 if [[ "${HOST:-0}" == 1 ]]; then
-    for t in bindseq boundsprobe; do "${CXX:-c++}" "${flags[@]}" "$t.cpp" -lvulkan -o "out/$t-host"; done
+    for t in bindseq boundsprobe vkcaps; do "${CXX:-c++}" "${flags[@]}" "$t.cpp" -lvulkan -o "out/$t-host"; done
     "${CXX:-c++}" "${flags[@]}" -DNEGATIVE_CONTROL bindseq.cpp -lvulkan -o out/bindseq-negative-host
 else
     tools=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
-    for t in bindseq boundsprobe; do
+    for t in bindseq boundsprobe vkcaps; do
         "${tools[0]}/aarch64-linux-android28-clang++" "${flags[@]}" -static-libstdc++ "$t.cpp" -lvulkan -o "out/$t"
     done
 fi
