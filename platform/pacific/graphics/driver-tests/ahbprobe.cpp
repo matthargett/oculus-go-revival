@@ -87,7 +87,8 @@ static std::string glInfo() {
             "GL_EXT_multisampled_render_to_texture","GL_EXT_multisampled_render_to_texture2"})
         out+=fmt(" %s=%d",x,has(g.glext,x));
     for(const char *x:{"EGL_KHR_image_base","EGL_ANDROID_image_native_buffer","EGL_ANDROID_get_native_client_buffer",
-            "EGL_KHR_gl_texture_2D_image","EGL_KHR_surfaceless_context"})
+            "EGL_KHR_gl_texture_2D_image","EGL_KHR_surfaceless_context","EGL_KHR_mutable_render_buffer",
+            "EGL_ANDROID_front_buffer_auto_refresh","EGL_ANDROID_presentation_time","EGL_ANDROID_get_frame_timestamps"})
         out+=fmt(" %s=%d",x,has(g.eglext,x));
     GLint v=0; glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS,&v); out+=fmt(" max_array_layers=%d",v);
     glGetIntegerv(GL_MAX_TEXTURE_SIZE,&v); out+=fmt(" max_texture_size=%d",v);
