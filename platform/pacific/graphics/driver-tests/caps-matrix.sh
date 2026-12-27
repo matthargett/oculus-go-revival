@@ -38,12 +38,12 @@ adb shell "[ -d $cfgdir ]" || { adb shell "mkdir -p $cfgdir && chmod 755 $cfgdir
 cleanup() { adb shell "rm -f $cfg"; [ "$made" = 1 ] && adb shell "rmdir $cfgdir" 2>/dev/null; }
 trap cleanup EXIT
 arm() {   # name, file contents
-    adb logcat -c >/dev/null 2>&1
+    local since; since=$(adb shell "date +'%m-%d %H:%M:%S.000'" | tr -d '\r')
     if [ -n "$2" ]; then printf '%s\n' "$2" | adb shell "cat > $cfg && chmod 644 $cfg"; fi
     adb shell "ls -lZ $cfg 2>&1" >"$out/$1.file.txt"
     adb shell "$dir/vkcaps" >"$out/$1.txt" 2>&1; echo "exit=$?" >>"$out/$1.txt"
     adb shell "rm -f $cfg"
-    adb logcat -d >"$out/$1.logcat.txt" 2>&1
+    adb logcat -d -T "$since" >"$out/$1.logcat.txt" 2>&1
     adb shell 'dmesg | grep -i "avc.*gpu\|avc.*qgl" | tail -5' >"$out/$1.avc.txt" 2>&1
     echo "== $1: $(grep -c '^extension\.' "$out/$1.txt") extensions, settings-file log lines: $(grep -c -i 'QGL Settings' "$out/$1.logcat.txt")"
 }

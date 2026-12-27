@@ -24,13 +24,14 @@ adb shell "chmod 755 $dir/bindseq $dir/boundsprobe $dir/vkcaps"
 
 run() {   # name, command...
     local name=$1; shift
-    adb shell 'dmesg -c' >/dev/null 2>&1
-    adb logcat -c >/dev/null 2>&1
+    # Mark the kernel log and note the device time, so only this arm's lines are saved. No log is cleared.
+    adb shell "echo 'pacific-driver-tests begin $name' > /dev/kmsg" 2>/dev/null
+    local since; since=$(adb shell "date +'%m-%d %H:%M:%S.000'" | tr -d '\r')
     echo "== $name: $*"
     adb shell "cd $dir && $*" >"$out/$name.txt" 2>&1
     echo "exit=$?" >>"$out/$name.txt"
-    adb shell 'dmesg' >"$out/$name.dmesg.txt" 2>&1
-    adb logcat -d -b main,system,crash >"$out/$name.logcat.txt" 2>&1
+    adb shell 'dmesg' | awk -v m="pacific-driver-tests begin $name" 'index($0,m){buf=""} {buf=buf $0 "\n"} END{printf "%s",buf}' >"$out/$name.dmesg.txt" 2>&1
+    adb logcat -d -b main,system,crash -T "$since" >"$out/$name.logcat.txt" 2>&1
     grep -c -i 'kgsl\|adreno' "$out/$name.dmesg.txt" | sed 's/^/   kernel GPU lines: /'
     grep '^summary\|^cost' "$out/$name.txt"
 }
