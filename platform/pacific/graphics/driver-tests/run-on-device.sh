@@ -11,11 +11,11 @@ mkdir -p "$out"
 dir=/data/local/tmp/pacific-driver-tests
 adb root >/dev/null 2>&1; sleep 2
 adb shell "mkdir -p $dir"
-adb push out/bindseq out/boundsprobe out/vkcaps "$dir/" >/dev/null
-adb shell "chmod 755 $dir/bindseq $dir/boundsprobe $dir/vkcaps"
+adb push out/bindseq out/boundsprobe out/vkcaps out/ahbprobe "$dir/" >/dev/null
+adb shell "chmod 755 $dir/bindseq $dir/boundsprobe $dir/vkcaps $dir/ahbprobe"
 {
     date -u
-    sha256sum out/bindseq out/boundsprobe out/vkcaps
+    sha256sum out/bindseq out/boundsprobe out/vkcaps out/ahbprobe
     adb shell 'getprop ro.build.fingerprint; getprop ro.hardware; uname -a'
     adb shell 'sha256sum /vendor/lib64/hw/vulkan.*.so /vendor/lib64/libgsl.so /vendor/lib64/libllvm-glnext.so 2>&1'
     adb shell 'cat /sys/class/kgsl/kgsl-3d0/preemption /sys/class/kgsl/kgsl-3d0/gpu_model 2>&1'
@@ -36,6 +36,8 @@ run() {   # name, command...
     grep '^summary\|^cost' "$out/$name.txt"
 }
 run vkcaps                   ./vkcaps
+run ahb                      ./ahbprobe
+run ahb-1440                 ./ahbprobe --size 1440
 run bindseq-direct           ./bindseq
 run bindseq-shim             ./bindseq --shim
 run bindseq-shim-rebind-only ./bindseq --shim-rebind-only

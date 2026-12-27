@@ -16,5 +16,8 @@ else
     for t in bindseq boundsprobe vkcaps; do
         "${tools[0]}/aarch64-linux-android28-clang++" "${flags[@]}" -static-libstdc++ "$t.cpp" -lvulkan -o "out/$t"
     done
+    # Android only: hardware buffers have no desktop equivalent, so this one has no host build.
+    "${tools[0]}/aarch64-linux-android28-clang++" "${flags[@]}" -static-libstdc++ ahbprobe.cpp \
+        -lvulkan -lEGL -lGLESv3 -lnativewindow -o out/ahbprobe
 fi
 ( cd out && sha256sum * )
