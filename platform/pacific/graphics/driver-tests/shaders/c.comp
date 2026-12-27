@@ -1,0 +1,6 @@
+#version 450
+// Compute pipeline for the compute bind point: copies one value.
+layout(local_size_x=1) in;
+layout(set=0, binding=0) uniform U { vec4 color; } u;
+layout(set=1, binding=0) buffer O { vec4 v; } o;
+void main() { o.v = u.color; }

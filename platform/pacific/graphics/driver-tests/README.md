@@ -1,0 +1,34 @@
+# Driver tests
+
+Headless Vulkan programs that record how the installed driver behaves. Each case runs in its
+own process and prints one result line, so a crash or a hang is a result and not the end of
+the run.
+
+| File | Purpose |
+|---|---|
+| `bindseq.cpp` | Fourteen descriptor-set bind sequences that are valid Vulkan (checked with the Khronos validation layers) and that a driver must draw correctly. Prints the pixel produced against the pixel expected, or the fatal signal with the fault address and the program counter as module plus offset. |
+| `bindfix.h` | A rebinding shim: it withholds the application's bind calls and, before each draw or dispatch, gives the driver binds that name the bound pipeline's own layout, with placeholder sets where the application's set does not belong to that layout. `bindseq --shim` runs every case through it. |
+| `boundsprobe.cpp` | One out-of-range shader access per case, with no clamp in the shader: storage and uniform buffers (also with dynamic offsets and a 65,536-byte range), texel fetch, image load and store, and vertex fetch through an index buffer. Buffers hold patterns that name the word read, so each line says where the access landed. Runs with and without `robustBufferAccess`. |
+| `common.h` | Device set-up and the process-per-case harness. |
+| `shaders/` | GLSL sources and the SPIR-V headers built from them with `glslangValidator -V --vn`. |
+| `build.sh` | Builds for the headset with the Android NDK, or for the host with `HOST=1`. |
+| `run-on-device.sh` | Pushes the binaries over adb, runs every arm, and collects output, kernel log and logcat into one archive. |
+
+`bindseq --model` adds, for each case, what a reading of Qualcomm driver 512.384 predicts:
+the driver pairs each set still bound at an index with the table of the pipeline layout named
+by the most recent bind or push call. The prediction is there to be compared with the device.
+
+Host check, on Mesa lavapipe:
+
+```bash
+HOST=1 ./build.sh
+```
+
+```bash
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation out/bindseq-host --shim --model
+```
+
+`out/bindseq-negative-host --only X1` runs one deliberately invalid sequence; the validation
+layers must report `VUID-vkCmdDrawIndexed-None-08600` for it, which shows they are active.
+The four `dynwhole_*` cases of `boundsprobe` are outside the specification on purpose and the
+layers report them.

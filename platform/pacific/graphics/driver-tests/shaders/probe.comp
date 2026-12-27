@@ -1,0 +1,23 @@
+#version 450
+// One access per dispatch, chosen by the control block. No clamping is written here:
+// what comes back is whatever the driver and hardware do with the index.
+layout(local_size_x=1) in;
+layout(set=0, binding=0) uniform Ctl { uint op; uint index; int x; int y; int lod; uint value; } ctl;
+layout(set=0, binding=1) buffer Out { uint v[8]; } o;
+layout(set=0, binding=2) buffer S { uint d[]; } s;                 // storage buffer under test
+layout(set=0, binding=3) uniform U { uvec4 d[16]; } u;             // uniform buffer under test (256 bytes declared)
+layout(set=0, binding=4) uniform sampler2D tex;                     // 4x4, 3 mips
+layout(set=0, binding=5, rgba8) uniform image2D img;                // 4x4 storage image
+layout(set=0, binding=6) uniform UBig { uvec4 d[4096]; } big;      // 65,536 bytes declared
+void main() {
+    o.v[1] = 0x600DF00Du;                                           // the shader ran
+    if (ctl.op == 1u) o.v[0] = s.d[ctl.index];
+    else if (ctl.op == 2u) { s.d[ctl.index] = ctl.value; o.v[0] = 1u; }
+    else if (ctl.op == 3u) o.v[0] = u.d[ctl.index >> 2].x * 0u + u.d[ctl.index >> 2][ctl.index & 3u];
+    else if (ctl.op == 4u) { vec4 t = texelFetch(tex, ivec2(ctl.x, ctl.y), ctl.lod); o.v[0] = uint(t.r * 255.0 + 0.5) | uint(t.g * 255.0 + 0.5) << 8 | uint(t.b * 255.0 + 0.5) << 16 | uint(t.a * 255.0 + 0.5) << 24; }
+    else if (ctl.op == 5u) { vec4 t = imageLoad(img, ivec2(ctl.x, ctl.y)); o.v[0] = uint(t.r * 255.0 + 0.5) | uint(t.g * 255.0 + 0.5) << 8 | uint(t.b * 255.0 + 0.5) << 16 | uint(t.a * 255.0 + 0.5) << 24; }
+    else if (ctl.op == 6u) { imageStore(img, ivec2(ctl.x, ctl.y), vec4(1.0, 0.0, 1.0, 1.0)); o.v[0] = 1u; }
+    else if (ctl.op == 7u) o.v[0] = uint(s.d.length());
+    else if (ctl.op == 8u) o.v[0] = big.d[ctl.index >> 2][ctl.index & 3u];
+    o.v[2] = 0xD0D0D0D0u;                                           // reached the end
+}
