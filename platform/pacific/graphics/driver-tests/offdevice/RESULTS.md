@@ -180,3 +180,29 @@ So a second test, in the validation part of the suite, reaches the colour-target
 - The WGSL runner at first read only error scopes. A driver failure in a synchronous
   pipeline creation is a lost device, so that first pass reported no driver failures. The
   counts above are from the corrected runner.
+
+## Where the driver lets the GPU be taken away (29 December 2026)
+
+Gate 13 measured on the headset, with `gpuchunk` at a fixed 8.6 ms of work per frame
+beside the compositor: one draw, or 8 scissored draws in one pass, held the compositor
+out for up to 8 to 12 ms; 32 scissored draws for up to 2.8 ms; 8 render passes, command
+buffers or submits for up to 1.4 ms (the last had one 4.3 ms outlier).
+
+The command streams of the same shapes, dumped here with `FAKE_KGSL_DUMP` and read with
+`scripts/pm4.py`, show what the driver writes (MEASURED here; it does not show timing):
+
+- The driver writes no yield packet of its own in any shape. Every render pass is its own
+  called buffer, bracketed by render-mode packets, a local preemption enable and an idle
+  wait. So a pass boundary is a place where the GPU has drained.
+- Inside a pass, scissored draws follow each other with one state packet between them and
+  no wait. That 8 draws did not help and 32 did fits a pipeline that holds roughly ten
+  draws before the command processor has to stop and can be switched (INFERRED from the
+  two headset numbers; not a measured depth).
+- `vkCmdWriteTimestamp` between two draws makes the driver write an idle wait and a
+  register read there. An occlusion query around a draw writes only an event, no wait.
+
+`gpuchunk` now has the shapes `stamps` (timestamp between draws) and `counted`
+(occlusion query per draw) so the headset can say whether an idle wait inside a pass is
+enough for the compositor to get in. If it is, the split can be done under an unmodified
+application, in our Vulkan wrapper, and it then also covers WebGPU pages, which cannot
+restrict a render pass to a strip.

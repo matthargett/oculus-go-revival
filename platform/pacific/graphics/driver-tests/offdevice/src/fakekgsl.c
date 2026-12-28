@@ -66,7 +66,7 @@ static const char *nameOf(unsigned long cmd) {
 }
 
 // ---- GPU memory: one sparse shared file backs every allocation, offset = slot
-struct Mem { unsigned id; uint64_t gpuaddr,size,flags,boff; void *cpu; int live; int cpumap; };
+struct Mem { unsigned id; uint64_t gpuaddr,size,flags,boff; void *cpu; int live; int cpumap; int imported; };
 // The table is large so that a test meets the driver's limits, not this layer's. FAKE_KGSL_MAXMEM
 // lowers the number of live objects on purpose: allocation then fails with ENOMEM, which shows
 // how the driver takes a refusal from the kernel.
@@ -107,6 +107,27 @@ static struct Mem *newMem(uint64_t size,uint64_t flags) {
 static void dropMem(struct Mem *m){ m->live=0; --memLive; }
 static struct Mem *byId(unsigned id){ for(int i=0;i<memHi;++i) if(mems[i].live&&mems[i].id==id) return &mems[i]; return NULL; }
 static struct Mem *byGpu(uint64_t a){ for(int i=0;i<memHi;++i) if(mems[i].live&&mems[i].gpuaddr&&a>=mems[i].gpuaddr&&a<mems[i].gpuaddr+mems[i].size) return &mems[i]; return NULL; }
+// FAKE_KGSL_DUMP=file: write every submitted command buffer, and the buffers it calls, as hex words.
+// One line per buffer: "IB ctx ts depth gpuaddr words: w0 w1 ...". Read with scripts/pm4.py.
+static void dumpIb(unsigned ctx,unsigned ts,int depth,uint64_t addr,uint64_t words) {
+    static FILE *f; static int tried;
+    if(!tried) { tried=1; const char *e=getenv("FAKE_KGSL_DUMP"); if(e&&*e) f=fopen(e,"a"); }
+    if(!f||depth>3||!words||words>(1u<<22)) return;
+    struct Mem *m=byGpu(addr); if(!m||addr+words*4>m->gpuaddr+m->size) { fprintf(f,"IB %u %u %d 0x%llx %llu: unmapped\n",ctx,ts,depth,(unsigned long long)addr,(unsigned long long)words); return; }
+    uint32_t *w=malloc(words*4); if(!w) return;
+    const uint32_t *src=m->imported&&m->cpu?(const uint32_t*)((char*)m->cpu+(addr-m->gpuaddr)):NULL;
+    if(src) memcpy(w,src,words*4); else if(pread(backing,w,words*4,(off_t)(m->boff+(addr-m->gpuaddr)))!=(ssize_t)(words*4)) { free(w); return; }
+    fprintf(f,"IB %u %u %d 0x%llx %llu:",ctx,ts,depth,(unsigned long long)addr,(unsigned long long)words);
+    for(uint64_t i=0;i<words;++i) fprintf(f," %x",w[i]);
+    fputc('\n',f); fflush(f);
+    for(uint64_t i=0;i<words;) {            // follow CP_INDIRECT_BUFFER (type 7, opcode 0x3f: lo, hi, words)
+        uint32_t h=w[i]; uint64_t n=1;
+        if((h>>28)==7) { n=1+(h&0x7fff); if(((h>>16)&0x7f)==0x3f&&i+3<words) dumpIb(ctx,ts,depth+1,w[i+1]|((uint64_t)w[i+2]<<32),w[i+3]&0xfffff); }
+        else if((h>>28)==4) n=1+(h&0x7f);
+        i+=n;
+    }
+    free(w);
+}
 static void giveGpu(struct Mem *m){ if(!m->gpuaddr){ m->gpuaddr=nextGpu; nextGpu+=m->size+0x10000; } }
 
 // ---- contexts and timestamps
@@ -197,11 +218,11 @@ static int kgslIoctl(int fd,unsigned long cmd,void *arg,char *detail,size_t dn) 
     case IOCTL_KGSL_GPUOBJ_SET_INFO: { struct kgsl_gpuobj_set_info *p=arg; snprintf(detail,dn,"id=%u",p->id); return 0; }
     case IOCTL_KGSL_GPUOBJ_SYNC: case IOCTL_KGSL_GPUMEM_SYNC_CACHE: case IOCTL_KGSL_GPUMEM_SYNC_CACHE_BULK: case IOCTL_KGSL_SHAREDMEM_FLUSH_CACHE: return 0;
     case IOCTL_KGSL_MAP_USER_MEM: { struct kgsl_map_user_mem *p=arg; struct Mem *m=newMem(p->len,p->flags); if(!m) return -ENOMEM;
-        m->cpu=(void*)p->hostptr; if(p->flags&KGSL_MEMFLAGS_USE_CPU_MAP) m->gpuaddr=p->hostptr; else giveGpu(m); p->gpuaddr=m->gpuaddr;
+        m->cpu=(void*)p->hostptr; m->imported=1; if(p->flags&KGSL_MEMFLAGS_USE_CPU_MAP) m->gpuaddr=p->hostptr; else giveGpu(m); p->gpuaddr=m->gpuaddr;
         snprintf(detail,dn,"fd=%d len=0x%zx hostptr=0x%lx memtype=%d flags=0x%x -> id=%u gpuaddr=0x%lx",p->fd,p->len,p->hostptr,(int)p->memtype,p->flags,m->id,p->gpuaddr); return 0; }
     case IOCTL_KGSL_GPUOBJ_IMPORT: { struct kgsl_gpuobj_import *p=arg; uint64_t len=0x1000,va=0;
         if(p->type==KGSL_USER_MEM_TYPE_ADDR&&p->priv_len>=sizeof(struct kgsl_gpuobj_import_useraddr)) { struct kgsl_gpuobj_import_useraddr *u=(void*)(uintptr_t)p->priv; va=u->virtaddr; }
-        struct Mem *m=newMem(len,p->flags); if(!m) return -ENOMEM; m->cpu=(void*)(uintptr_t)va;
+        struct Mem *m=newMem(len,p->flags); if(!m) return -ENOMEM; m->cpu=(void*)(uintptr_t)va; m->imported=1;
         if((p->flags&KGSL_MEMFLAGS_USE_CPU_MAP)&&va) m->gpuaddr=va; else giveGpu(m); p->id=m->id;
         snprintf(detail,dn,"type=%u flags=0x%llx -> id=%u gpuaddr=0x%llx",p->type,(unsigned long long)p->flags,m->id,(unsigned long long)m->gpuaddr); return 0; }
     case IOCTL_KGSL_GPU_COMMAND: { struct kgsl_gpu_command *p=arg; unsigned c=p->context_id<MAXCTX?p->context_id:0;
@@ -209,6 +230,7 @@ static int kgslIoctl(int fd,unsigned long cmd,void *arg,char *detail,size_t dn) 
         // As the kernel does: entries are sizeof(struct kgsl_command_object) apart whatever cmdsize says.
         // libgsl passes the size of the whole list there once a submission has more than one entry.
         uint64_t ibsz=0; for(unsigned i=0;i<p->numcmds;++i){ struct kgsl_command_object *o=(void*)(uintptr_t)(p->cmdlist+(uint64_t)i*sizeof *o); ibsz+=o->size; }
+        for(unsigned i=0;i<p->numcmds;++i){ struct kgsl_command_object *o=(void*)(uintptr_t)(p->cmdlist+(uint64_t)i*sizeof *o); dumpIb(p->context_id,p->timestamp,0,o->gpuaddr,o->size/4); }
         snprintf(detail,dn,"ctx=%u flags=0x%llx numcmds=%u ib_bytes=%llu numobjs=%u numsyncs=%u -> ts=%u (retired at once)",p->context_id,(unsigned long long)p->flags,p->numcmds,(unsigned long long)ibsz,p->numobjs,p->numsyncs,p->timestamp); return 0; }
     case IOCTL_KGSL_SUBMIT_COMMANDS: { struct kgsl_submit_commands *p=arg; unsigned c=p->context_id<MAXCTX?p->context_id:0;
         if(p->flags&KGSL_CONTEXT_USER_GENERATED_TS) ctxs[c].ts=p->timestamp; else p->timestamp=++ctxs[c].ts; retire(c,ctxs[c].ts);

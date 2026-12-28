@@ -2,10 +2,12 @@
 // A steady GPU load of known size whose shape can be changed without changing the work.
 //
 // The compositor has to get the GPU between pieces of an application's work. This program
-// draws the same pixels with the same shader in five shapes, so a trace taken while it runs
+// draws the same pixels with the same shader in seven shapes, so a trace taken while it runs
 // (gpu-preempt-trace.sh) shows how small a piece the driver and kernel can switch at:
 //   one      one render pass, one full-screen draw
 //   strips   one render pass, N draws, each scissored to a horizontal strip
+//   stamps   strips, with a timestamp query written between the draws
+//   counted  strips, each draw inside its own occlusion query
 //   passes   N render passes, one strip each, in one command buffer
 //   cmdbufs  N command buffers, one strip each, in one vkQueueSubmit
 //   submits  N vkQueueSubmit calls, one strip each, issued back to back
@@ -25,12 +27,14 @@ static void sleepUntil(double ms) {
     timespec t; t.tv_sec=(time_t)(ms/1e3); t.tv_nsec=(long)((ms-t.tv_sec*1e3)*1e6);
     clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&t,nullptr);
 }
-enum Shape { ONE, STRIPS, PASSES, CMDBUFS, SUBMITS };
-static const char *shapeNames[]={"one","strips","passes","cmdbufs","submits"};
+enum Shape { ONE, STRIPS, PASSES, CMDBUFS, SUBMITS, STAMPS, COUNTED };
+static const char *shapeNames[]={"one","strips","passes","cmdbufs","submits","stamps","counted"};
+const int shapeCount=7;
 
 struct Rig {
     Ctx c; Img target; VkRenderPass pass{}; VkFramebuffer fb{}; VkPipelineLayout layout{}; VkPipeline pipe{};
     uint32_t w=1024,h=1024;
+    VkQueryPool stamps{}, counts{};
 };
 static void setup(Rig &r) {
     initCtx(r.c,false);
@@ -66,6 +70,9 @@ static void setup(Rig &r) {
     gi.pInputAssemblyState=&ia; gi.pViewportState=&vp; gi.pRasterizationState=&rs; gi.pMultisampleState=&ms; gi.pColorBlendState=&bl;
     gi.pDynamicState=&ds; gi.layout=r.layout; gi.renderPass=r.pass;
     CHECK(vkCreateGraphicsPipelines(r.c.dev,VK_NULL_HANDLE,1,&gi,nullptr,&r.pipe));
+    VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO}; qi.queryCount=256;
+    qi.queryType=VK_QUERY_TYPE_TIMESTAMP; CHECK(vkCreateQueryPool(r.c.dev,&qi,nullptr,&r.stamps));
+    qi.queryType=VK_QUERY_TYPE_OCCLUSION; CHECK(vkCreateQueryPool(r.c.dev,&qi,nullptr,&r.counts));
     VkCommandBuffer cb=beginCmd(r.c);
     barrier(cb,r.target,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     CHECK(submitWait(r.c,cb)); vkFreeCommandBuffers(r.c.dev,r.c.pool,1,&cb);
@@ -85,8 +92,20 @@ static void beginPass(const Rig &r,VkCommandBuffer cb,VkRect2D area,int iters) {
 static double frame(const Rig &r,Shape s,int n,int iters) {
     const Ctx &c=r.c; std::vector<VkCommandBuffer> cbs;
     VkRect2D full{{0,0},{r.w,r.h}};
-    if(s==ONE || s==STRIPS || s==PASSES) {
+    if(s==ONE || s==STRIPS || s==PASSES || s==STAMPS || s==COUNTED) {
         VkCommandBuffer cb=beginCmd(c); cbs.push_back(cb);
+        if(s==STAMPS) vkCmdResetQueryPool(cb,r.stamps,0,n);
+        if(s==COUNTED) vkCmdResetQueryPool(cb,r.counts,0,n);
+        if(s==STAMPS || s==COUNTED) {
+            beginPass(r,cb,full,iters);
+            for(int i=0;i<n;++i) {
+                VkRect2D q=strip(r,i,n); vkCmdSetScissor(cb,0,1,&q);
+                if(s==COUNTED) vkCmdBeginQuery(cb,r.counts,i,0);
+                vkCmdDraw(cb,3,1,0,0);
+                if(s==COUNTED) vkCmdEndQuery(cb,r.counts,i); else vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,r.stamps,i);
+            }
+            vkCmdEndRenderPass(cb);
+        }
         if(s==ONE) { beginPass(r,cb,full,iters); vkCmdSetScissor(cb,0,1,&full); vkCmdDraw(cb,3,1,0,0); vkCmdEndRenderPass(cb); }
         if(s==STRIPS) {
             beginPass(r,cb,full,iters);
@@ -132,7 +151,7 @@ int main(int argc,char **argv) {
     Rig r; Shape shape=ONE; int n=8, iters=64; double seconds=10, fps=36, calibrate=0;
     for(int i=1;i<argc;++i) {
         std::string a=argv[i]; auto next=[&]{ if(i+1>=argc) fail("%s needs a value",a.c_str()); return argv[++i]; };
-        if(a=="--shape") { std::string v=next(); int k=-1; for(int j=0;j<5;++j) if(v==shapeNames[j]) k=j; if(k<0) fail("unknown shape %s",v.c_str()); shape=(Shape)k; }
+        if(a=="--shape") { std::string v=next(); int k=-1; for(int j=0;j<shapeCount;++j) if(v==shapeNames[j]) k=j; if(k<0) fail("unknown shape %s",v.c_str()); shape=(Shape)k; }
         else if(a=="--n") n=atoi(next());
         else if(a=="--iters") iters=atoi(next());
         else if(a=="--seconds") seconds=atof(next());

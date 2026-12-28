@@ -65,3 +65,12 @@ seconds of intervals begin after a five-second warm-up and count calls
 that submitted a stereo layer through xrEndFrame. Collect Monado and
 SurfaceFlinger logs separately to measure fresh pairs, timewarps and
 missed presentations. Keep the entire guest and its signing key private.
+
+## Splitting the shading passes
+
+`PRISM_SPLIT=1 bash build.sh OUT` gives `native-split.apk` (with `PRISM_RUNG=n`,
+`native-rn-split.apk`). It reads two more launch extras, `--ei split N` (1 to 64) and
+`--ei splitmode M` (0 render passes, 1 scissored draws, 2 scissored draws with a timestamp
+query between), and logs `PrismSplit split=N mode=M`. `split.py` explains why. The pixels
+are the same in every mode; with `split 1` the frame is recorded as in the pinned build
+apart from a dynamic scissor. Built on 29 December 2026 and not yet run on a headset.
