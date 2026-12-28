@@ -87,8 +87,9 @@ jobs:
           mkdir -p "$WORK/profiles"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'go-*.profraw' --dir "$WORK/profiles"
           ls -l "$WORK/profiles"
-          "$WORK/dawn/third_party/llvm-build/Release+Asserts/bin/llvm-profdata" merge \
-            -o "$WORK/go.profdata" "$WORK"/profiles/*.profraw
+          bash openxr/scene/js/tools/merge-profiles.sh \
+            "$WORK/dawn/third_party/llvm-build/Release+Asserts/bin/llvm-profdata" \
+            "$WORK/profiles" "$WORK/go.profdata"
       - name: Build
         run: |
           prof=; [ ! -s "$WORK/go.profdata" ] || prof=$WORK/go.profdata
@@ -126,7 +127,8 @@ jobs:
           merge-multiple: true
       - name: Publish
         run: |
-          cd files
+          mkdir -p files && cd files
+          [ -n "$(ls)" ] || { echo "nothing was built"; exit 1; }
           case $ROUND in 1) sums=SHA256SUMS ;; 2) sums=SHA256SUMS-round2 ;; *) sums= ;; esac
           if [ -n "$sums" ]; then
             sha256sum * >"../$sums" && mv "../$sums" .

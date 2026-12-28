@@ -98,7 +98,10 @@ existing checkout, so its `gclient sync` step is untested in that form.
 machines and puts the files on a pre-release: round 1 is the plain and
 profile-recording builds with the conformance tools, round 2 the
 optimised builds (Chrome's levels, Os, O2, O3, and rung 0) from the
-`go-*.profraw` files attached to that release. Each job is
+`go-*.profraw` files attached to that release, merged by
+`tools/merge-profiles.sh` (it scales the two clients' counts up to the
+conformance runner's total, so that the frame loop is not ranked cold
+beside 40 minutes of shader compiling). Each job is
 `tools/ci-build.sh`. Start a round from the Actions page, or by changing
 `ci/request` on the branch the workflow names. It reports on the
 branch's pull request. Written 28 December 2026 and not yet seen to
