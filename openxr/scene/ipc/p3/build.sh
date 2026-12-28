@@ -31,6 +31,17 @@ printf '#define PRISM_DAWN_ENCODE 0\n' >clients/dawn-encode-mode.h
   printf ')wgsl";\n'
 } >clients/shader.h
 shasum -a 256 -c "$here/staged.sha256"
+# Optional effect ladder, PRISM_RUNG=0..5, applied after the staged sources are verified.
+rung=${PRISM_RUNG:-}
+if [[ -n $rung ]]; then
+  python3 -B "$scene/ladder/ladder.py" "$rung" clients/prism.wgsl clients/prism.cpp
+  {
+    printf 'constexpr const char prismShader[]=R"wgsl('
+    cat clients/prism.wgsl
+    printf ')wgsl";\n'
+  } >clients/shader.h
+fi
+apk=$out/p3${rung:+-r$rung}.apk
 if [[ ${2:-} == --source-only ]]; then exit 0; fi
 : "${ANDROID_NDK_HOME:?NDK r30}" "${ANDROID_JAR:?API 34 android.jar}" "${BUILD_TOOLS:?SDK build-tools directory}"
 : "${JAVA_HOME:?JDK}" "${OPENXR_INCLUDE:?OpenXR include directory}" "${KHR_LOADER:?arm64 libopenxr_loader.so}"
@@ -40,7 +51,7 @@ kit=${DAWN_BUILD:-"$scene/build/dawn"}
 llvm=("$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)
 cc=${llvm[0]}/aarch64-linux-android34-clang
 glue=$ANDROID_NDK_HOME/sources/android/native_app_glue
-if [[ -e "$out/p3.apk" || -L "$out/p3.apk" ]]; then
+if [[ -e "$apk" || -L "$apk" ]]; then
   echo 'Use a fresh output directory' >&2
   exit 2
 fi
@@ -62,6 +73,6 @@ printf '1c43dfd13b306e5bac47839ea90cd1882249a75c92963ade400d4c1165e42228  %s\n' 
 aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o base.apk
 zip -q base.apk "$abi/libopenxr_loader.so" "$abi/libprism.so" assets/licenses/dawn-license.txt
 zipalign -f -p 4 base.apk aligned.apk
-apksigner sign --ks "$P3_KEYSTORE" --out "$out/p3.apk" aligned.apk
-apksigner verify "$out/p3.apk"
-shasum -a 256 "$abi/libprism.so" "$out/p3.apk"
+apksigner sign --ks "$P3_KEYSTORE" --out "$apk" aligned.apk
+apksigner verify "$apk"
+shasum -a 256 "$abi/libprism.so" "$apk"

@@ -18,12 +18,15 @@ printf '49a3cb45735a23e596711ba3127e407cd34a0ce2ed09dbd4f1d1839006b96d0f  %s\n' 
 )
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-cp ../{prism.cpp,prism.h,quality.h,shaders.py,vulkan.cpp,*.glsl} capture.h settings.h guest.patch "$d/"
+cp ../{prism.cpp,prism.h,quality.h,shaders.py,vulkan.cpp,*.glsl} ../ladder/ladder.py capture.h settings.h guest.patch "$d/"
 sed -e 's/package="org.gorevival.prism"/package="org.gorevival.prism.ipc"/' \
     -e 's/Version="25"/Version="34"/g' -e '/android:glEsVersion/d' \
     -e '/com.samsung.android.vr.application.mode/d' ../AndroidManifest.xml >"$d/AndroidManifest.xml"
 cd "$d"
 patch -f -p1 -F 0 <guest.patch
+# Optional effect ladder, PRISM_RUNG=0..5. Unset builds the pinned scene. See ../ladder/README.md.
+rung=${PRISM_RUNG:-}
+if [[ -n $rung ]]; then python3 -B ladder.py "$rung" scene.glsl bounce.glsl prism.cpp; fi
 abi=lib/arm64-v8a
 mkdir -p "$abi" build
 cp "$KHR_LOADER" "$abi/libopenxr_loader.so"
@@ -36,5 +39,5 @@ python3 -B shaders.py "$SHADER_TOOLS"
 aapt2 link -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o base.apk
 zip -q base.apk lib/arm64-v8a/*.so
 zipalign -f -p 4 base.apk aligned.apk
-apksigner sign --ks "$out/guest.keystore" --ks-pass pass:android --out "$out/native.apk" aligned.apk
-apksigner verify "$out/native.apk"
+apksigner sign --ks "$out/guest.keystore" --ks-pass pass:android --out "$out/native${rung:+-r$rung}.apk" aligned.apk
+apksigner verify "$out/native${rung:+-r$rung}.apk"
