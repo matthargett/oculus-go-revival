@@ -82,10 +82,22 @@ bash build.sh "$PWD/dawn" "$out" optimize "$out/prism.profdata"
 
 Each phase builds Dawn's own `dawn_standalone_cts_runner` first, as a
 check of the checkout, and copies it to `$out`. Run instrumented, it
-adds the WebGPU conformance suite to the profile; see Dawn's
-`docs/standalone_cts_runner.md` for `run-cts standalone -adb`. It
-writes `default_*.profraw` in its working directory on the headset.
-Merge those files with the two above.
+adds the WebGPU conformance suite to the profile. `run-cts standalone
+-adb` (Dawn's `docs/standalone_cts_runner.md`) starts the runner from
+`/`, where it cannot write its profile, so use `tools/profile-cts.sh`
+for this. Merge its files with the two above.
+
+`tools/host-setup.sh WORK` makes everything the script needs on a bare
+Linux x86-64 machine (depot_tools, the checkout above, `llvm-profdata`,
+the NDK's `native_app_glue`, the Khronos loader and headers, a throwaway
+signing key) and writes `WORK/env.sh` to source. It records the commands
+of the 28 December build; as a script it has been run only over an
+existing checkout, so its `gclient sync` step is untested in that form.
+
+`tools/profile-cts.sh` runs the instrumented runner on the headset over
+`adb`, one process per line of `tools/profile-queries.txt`, and pulls
+the profile back. Tested against the off-headset rig with a stand-in
+`adb`; not yet run on a headset.
 
 The script was first run end to end on 28 December 2026, on a 4-core
 x86-64 Linux machine with 15 GB of memory. The checkout is 11 GB and one
