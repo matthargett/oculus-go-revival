@@ -5,7 +5,8 @@
 // The frame is encoded by the script from bundle.mjs, which holds the browser page's own
 // renderer() and WGSL. Built only inside a Dawn checkout; see BUILD.gn and README.md.
 //
-// NOT YET COMPILED. Written against Dawn 08ce7086 (src/dawn/node/standalone/main.cpp).
+// NOT YET BUILT OR RUN. Written against Dawn 08ce7086 (src/dawn/node/standalone/main.cpp).
+// It passes a syntax-only check with the NDK compiler against V8 16.2 and Dawn's headers.
 #include "prism.h"
 #include "vk-bridge.h"
 #include "bundle.h"
@@ -44,6 +45,7 @@ struct Engine {
     v8::Global<v8::Object> state;      // globalThis.__prism
     v8::Global<v8::Function> frame;    // __prism.frame
     v8::Global<v8::Float32Array> data; // the 32 floats of Frame
+    void* bytes{};                     // its storage, alive as long as data
     bool closed = false;
 };
 Engine* js;
@@ -151,6 +153,7 @@ bool start() {
     }
     engine.frame.Reset(engine.isolate, frame.As<v8::Function>());
     auto buffer = v8::ArrayBuffer::New(engine.isolate, sizeof(Frame));
+    engine.bytes = buffer->Data();
     engine.data.Reset(engine.isolate, v8::Float32Array::New(buffer, 0, sizeof(Frame) / sizeof(float)));
     LOG("PJS ready in %.0f ms: V8 %s flags='%s'", (seconds() - begin) * 1e3, v8::V8::GetVersion(), PRISM_V8_FLAGS);
     return true;
@@ -217,9 +220,8 @@ bool draw(const Frame& f, const uint32_t indices[2]) {
         s.targets[eye] = &bridge::eye[eye][indices[eye]];
     }
     if (s.targets[0]->image == s.targets[1]->image) return false;
-    v8::Local<v8::Float32Array> data = e.data.Get(e.isolate);
-    memcpy(data->Buffer()->Data(), &f, sizeof f);
-    v8::Local<v8::Value> argument = data;
+    memcpy(e.bytes, &f, sizeof f);
+    v8::Local<v8::Value> argument = e.data.Get(e.isolate);
     v8::TryCatch caught(e.isolate);
     // The bridge binds the acquired eye images while Dawn records and submits this frame.
     bridge::current = &s;

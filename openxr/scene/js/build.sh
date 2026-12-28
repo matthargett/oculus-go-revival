@@ -10,10 +10,15 @@
 # DAWN is a checkout made with scripts/standalone-with-v8.gclient plus target_os android, at
 # the revision the browser pins. OUT is a fresh absolute directory. PRISM_RUNG selects a rung
 # of the effect ladder. The environment is the one ipc/p3/build.sh documents.
+#
+# PRISM_OFFICIAL=0 drops is_official_build and asks for ThinLTO alone, in case Chrome's
+# official-build settings want something a Dawn checkout does not have.
+# The same tree also builds Dawn's own dawn_standalone_cts_runner, copied to OUT. It shares
+# every Dawn and V8 object with the clients, so a profile from it is valid for them.
 set -euo pipefail
 umask 077
 pin=08ce7086e35ffafb3058289d36752e6a2882fb54
-if [[ $# -lt 3 || $1 != /* || $2 != /* ]]; then sed -n 3,13p "$0" >&2; exit 2; fi
+if [[ $# -lt 3 || $1 != /* || $2 != /* ]]; then sed -n 3,18p "$0" >&2; exit 2; fi
 dawn=$1 out=$2 phase=$3 profdata=${4:-}
 here=$(cd "$(dirname "$0")" && pwd)
 scene=$(cd "$here/.." && pwd)
@@ -61,16 +66,21 @@ PY
 if grep -q ')prismjs"' <(node "$here/bundle.mjs" "${PRISM_INNER:-768}" ${rung:+"$rung"}); then exit 3; fi
 
 build=$dawn/out/prism-$phase
+if [[ ${PRISM_OFFICIAL:-1} == 1 ]]; then mode='is_official_build=true'; else mode='use_thin_lto=true'; fi
 loader_dir=$(dirname "$KHR_LOADER")
 (
   cd "$dawn"
-  gn gen "$build" --args="target_os=\"android\" target_cpu=\"arm64\" is_debug=false is_official_build=true
+  gn gen "$build" --args="target_os=\"android\" target_cpu=\"arm64\" is_debug=false $mode
     is_component_build=false symbol_level=1 $pgo
     prism_openxr_include=\"$OPENXR_INCLUDE\" prism_openxr_loader_dir=\"$loader_dir\"
     prism_app_glue=\"$ANDROID_NDK_HOME/sources/android/native_app_glue\" prism_v8_flags=\"${PRISM_V8_FLAGS:-}\""
   gn args "$build" --list --short --overrides-only >"$out/gn-args-$phase.txt"
+  # The upstream target first: if it fails, the checkout or the arguments are at fault,
+  # not this directory's files.
+  autoninja -C "$build" dawn_standalone_cts_runner
   autoninja -C "$build" prism:prism_p3 prism:prism_js
 )
+cp "$build/dawn_standalone_cts_runner" "$out/dawn_standalone_cts_runner-$phase"
 
 export PATH="$JAVA_HOME/bin:$BUILD_TOOLS:$PATH"
 package() {  # library, package name, APK name

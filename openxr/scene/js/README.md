@@ -36,7 +36,9 @@ generated script as the host would, feeds it the fixed frame of the
 [ladder](../ladder/README.md) check, and requires the result to match
 the reference for rungs 0, 2 and 5. It passes on Mesa llvmpipe.
 
-**host.cc, BUILD.gn and build.sh have not been compiled or run.** They
+**host.cc, BUILD.gn and build.sh have not been built or run.** The
+C++ sources pass a syntax-only check with the NDK compiler against
+V8 16.2 and Dawn's headers; nothing was linked. They
 are written against Dawn `08ce7086` and need a machine with a Dawn and
 V8 checkout, about 40 GB. Expect to adjust BUILD.gn on the first build;
 the likeliest places are marked in it. Nothing here has run on the
@@ -77,6 +79,13 @@ dawn/third_party/llvm-build/Release+Asserts/bin/llvm-profdata merge \
   -o "$out/prism.profdata" p3.profraw pjs.profraw
 bash build.sh "$PWD/dawn" "$out" optimize "$out/prism.profdata"
 ```
+
+Each phase builds Dawn's own `dawn_standalone_cts_runner` first, as a
+check of the checkout, and copies it to `$out`. Run instrumented, it
+adds the WebGPU conformance suite to the profile; see Dawn's
+`docs/standalone_cts_runner.md` for `run-cts standalone -adb`. It
+writes `default_*.profraw` in its working directory on the headset.
+Merge those files with the two above.
 
 Outputs are `p3-PHASE[-rN].apk` and `pjs-PHASE[-rN].apk`. Packages are
 `org.gorevival.prism.p3` and `org.gorevival.prism.js`. Launch PJS as P3
