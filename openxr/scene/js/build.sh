@@ -79,32 +79,16 @@ group("prism_clients") {
   }
 }
 GN
-# Dawn's standalone build runs Chrome's raw_ptr check on its own sources, and an official
-# build empties the RAW_PTR_EXCLUSION marker those sources rely on, so the two together do
-# not compile (first seen in src/dawn/common/DynamicLib.h). Chrome's official build runs
-# without the check; do the same here. Diagnostics only.
-python3 -B - "$dawn/src/utils/BUILD.gn" <<'PY'
-import sys
-path = sys.argv[1]
-text = open(path).read()
-old = 'if (is_clang && dawn_standalone && !is_wasm) {\n    configs += [ ":raw_ptr_check" ]'
-new = 'if (is_clang && dawn_standalone && !is_wasm && !is_official_build) {\n    configs += [ ":raw_ptr_check" ]'
-if new not in text:
-    if text.count(old) != 1:
-        raise SystemExit('unexpected src/utils/BUILD.gn')
-    open(path, 'w').write(text.replace(old, new))
-PY
-# Dawn fixes the browser's series carries (browser/pacific/dawn-fixes), so that these
-# binaries run the Dawn the browser runs. PRISM_DAWN_FIXES=0 builds the bare pin.
-if [[ ${PRISM_DAWN_FIXES:-1} != 0 ]]; then
-  for fix in "$scene"/../../browser/pacific/dawn-fixes/*.patch; do
-    if git -C "$dawn" apply --check "$fix" 2>/dev/null; then
-      git -C "$dawn" apply "$fix"
-    else
-      git -C "$dawn" apply -R --check "$fix" || { echo "cannot apply $fix" >&2; exit 2; }
-    fi
-  done
-fi
+# Dawn fixes meant for upstream (browser/pacific/dawn-fixes). One lets an official
+# standalone build compile at all; the rest are what the browser's series carries, so that
+# these binaries run the Dawn the browser runs.
+for fix in "$scene"/../../browser/pacific/dawn-fixes/*.patch; do
+  if git -C "$dawn" apply --check "$fix" 2>/dev/null; then
+    git -C "$dawn" apply "$fix"
+  else
+    git -C "$dawn" apply -R --check "$fix" || { echo "cannot apply $fix" >&2; exit 2; }
+  fi
+done
 # PRISM_OPT=s, 2 or 3 forces one compiler optimisation level on every target and runs the
 # link-time optimiser at level 2. Unset keeps Chrome's settings, which at this revision are
 # -O2 for Dawn with the link-time optimiser's own passes off, and -O3 with them on for V8.

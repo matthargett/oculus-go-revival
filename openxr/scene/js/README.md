@@ -103,11 +103,11 @@ The script was first run end to end on 28 December 2026, on a 4-core
 x86-64 Linux machine with 15 GB of memory. The checkout is 11 GB and one
 phase takes about 1 h 50 min and 5 GB. It changes the checkout in four
 places and leaves them in place: it names the clients in the root
-`BUILD.gn`, turns Dawn's raw-pointer check off for official builds (an
-official standalone build does not compile with it), applies the Dawn
-fixes of [`browser/pacific/dawn-fixes`](../../../browser/pacific/dawn-fixes/README.md)
-(`PRISM_DAWN_FIXES=0` leaves them out), and, when `PRISM_OPT` is set,
-adds that argument to `build/config/compiler/BUILD.gn`.
+`BUILD.gn`, applies the Dawn fixes of
+[`browser/pacific/dawn-fixes`](../../../browser/pacific/dawn-fixes/README.md)
+(one of them is what lets an official standalone build compile), and,
+when `PRISM_OPT` is set, adds that argument to
+`build/config/compiler/BUILD.gn`.
 
 Chrome's own settings at this revision compile Dawn at `-O2` with the
 link-time optimiser's passes off (`--lto-O0`), and V8 at `-O3` with

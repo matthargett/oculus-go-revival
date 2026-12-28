@@ -1,0 +1,31 @@
+[build] Skip the standalone raw_ptr check in official builds
+
+A standalone Dawn checkout does not compile with is_official_build=true.
+Official builds define RAW_PTR_EXCLUSION as nothing (crbug.com/40836910),
+while //src/utils:raw_ptr_check still runs the raw_ptr plugin on Dawn's
+sources, so every field that relies on the exclusion is reported. The
+first one is in src/dawn/common/DynamicLib.h:
+
+  error: [chromium-rawptr] Use raw_ptr<T> instead of a raw pointer.
+      RAW_PTR_EXCLUSION void* mHandle = nullptr;
+
+Chromium's own default for the plugin, _raw_ptr_plugin_default in
+//build/config/clang/clang.gni, is off in official builds for this reason.
+Apply the same condition to Dawn's standalone check.
+
+Seen with target_os="android" target_cpu="arm64" is_debug=false
+is_official_build=true, building dawn_standalone_cts_runner.
+---
+diff --git a/src/utils/BUILD.gn b/src/utils/BUILD.gn
+index 5e1e29bc5d..ae56e179a0 100644
+--- a/src/utils/BUILD.gn
++++ b/src/utils/BUILD.gn
+@@ -357,7 +357,7 @@ config("utils_config") {
+     ":dawn_warnings",
+   ]
+ 
+-  if (is_clang && dawn_standalone && !is_wasm) {
++  if (is_clang && dawn_standalone && !is_wasm && !is_official_build) {
+     configs += [ ":raw_ptr_check" ]
+   }
+ }
