@@ -14,6 +14,7 @@ the run.
 | `caps-matrix.sh` | Runs `vkcaps` once per optional line of the Qualcomm settings file (`qgl_config.txt`) and saves the difference from the baseline. Only the `vkcaps` process sees each line; the file is removed after every arm. |
 | `gpu-preempt-trace.sh`, `gpu-preempt-report.py` | Record the kernel's KGSL scheduling events and the list of GPU contexts while a workload runs, then summarise: per context, the wait before a batch reaches its ringbuffer and the time to retirement; per ringbuffer pair, the time from preemption trigger to done; and the worst batches of the compositor's context. |
 | `common.h` | Device set-up and the process-per-case harness. |
+| `gpuchunk.cpp` | A steady off-screen GPU load whose shape can change without changing the work: one draw, N scissored draws, N render passes, N command buffers or N submits. Run it beside the compositor and trace with `gpu-preempt-trace.sh` to see how small a piece the GPU can switch at. `--calibrate MS` finds the loop count for a given cost. Not part of `run-on-device.sh`. |
 | `shaders/` | GLSL sources and the SPIR-V headers built from them with `glslangValidator -V --vn`. |
 | `build.sh` | Builds for the headset with the Android NDK, or for the host with `HOST=1`. |
 | `run-on-device.sh` | Pushes the binaries over adb, runs every arm, and collects output, kernel log and logcat into one archive. |
