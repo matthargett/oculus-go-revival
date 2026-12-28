@@ -99,6 +99,20 @@ Only when the kernel refuses an allocation. Reproduce with `FAKE_KGSL_MAXMEM=819
 `webgpu:api,operation,rendering,3d_texture_slices:multiple_color_attachments,same_mip_level:format="r32float";sameTexture=false`,
 which holds 14,612 allocations (262 MB) at its peak.
 
+### 7. Dawn, not the driver: a long shader that samples a texture can lose the device
+
+Dawn's Qualcomm workaround `vulkan_split_large_blocks` cuts long basic blocks with a
+never-taken branch. The cut can land between an `OpSampledImage` and the instruction that
+uses it, which SPIR-V forbids. Dawn's own validator rejects the shader ("All OpSampledImage
+instructions must be in the same block in which their Result <id> are consumed"), the
+render pipeline fails with an internal error and the device is lost. The page sees every
+pending `mapAsync` reject with `AbortError`. The driver never sees the shader. Dawn at the
+browser's pin and at its tip (28 December 2026) both do this; with the workaround off the
+case passes. The fix and its test are in
+[`browser/pacific/dawn-fixes`](../../../../../browser/pacific/dawn-fixes/README.md).
+Reproduce with
+`webgpu:shader,execution,expression,call,builtin,textureGather:sampled_array_2d_coords:stage="f";format="rgba32sint";filt="nearest";modeU="r";modeV="r";offset=true`.
+
 ## Counts
 
 WGSL corpus, one pipeline per entry point: 238 files; 93 refused by Dawn before the driver
@@ -123,9 +137,33 @@ It ran out of memory mappings; whether the limit met first was the emulator host
 the headset shares was not separated.
 
 Not run: `shader,validation` and most of `api,validation` stop in Dawn before the driver;
-`web_platform` needs a browser. `shader,execution` (183,935 cases) runs at a few cases a
-minute here because its JavaScript is heavy under emulation; finding 2 came from the first
-57 cases of an every-1000th sample.
+`web_platform` needs a browser. The compatibility-mode run was not started.
+
+`shader,execution` (183,935 cases) runs at a few cases a minute here because its
+JavaScript is heavy under emulation. An every-1000th sample was stopped after 65 of its
+185 cases to free the machine:
+
+| Outcome | Cases |
+|---|---|
+| pass | 12 |
+| skip | 31 |
+| fail only because the read-back is zero | 12 |
+| fail in the test's own probe of sampling, before the test proper | 6 |
+| lost device from Dawn's invalid SPIR-V (finding 7) | 3 |
+| driver compile error (finding 2) | 1 |
+
+The six probe failures are `textureSample*` cases. The test first samples a known texture
+to learn how the GPU weights texels, reads zero here, and throws "top weight expected 1 but
+was 0". They say nothing about Dawn or the driver.
+
+## Chrome-toolchain builds on the rig
+
+Dawn's `dawn_standalone_cts_runner`, built for Android by
+[`openxr/scene/js/build.sh`](../../../../../openxr/scene/js/README.md) with Chrome's
+compiler and flags, runs here too once the root is the Android 14 one
+(`scripts/fetch_root34.sh`). On the Android 9 root V8 stops while it starts, because
+Chrome's toolchain uses thread-local storage that arrived in Android 10. On the Android 14
+root it reports the same adapter and reproduces finding 7.
 
 ## Mistakes this run corrected
 

@@ -13,7 +13,7 @@ here is a prediction; the headset confirms it.
 | Part | What it is |
 |---|---|
 | `qemu-aarch64` (user mode) | Runs the arm64 Android programs and libraries. |
-| `root/` | The C library and dynamic linker from Google's public Android 9 emulator image. `scripts/fetch_root.sh` downloads and unpacks them. |
+| `root/` | The C library and dynamic linker from Google's public Android 9 emulator image. `scripts/fetch_root.sh` downloads and unpacks them. `scripts/fetch_root34.sh` makes the same from the Android 14 image, for programs built for Android 10 or later. |
 | `BLOB` | The driver files from your own headset: `vulkan.msm8996.so`, `libgsl.so`, `libllvm-glnext.so`, `libadreno_utils.so` and the others it loads. They are not in this repository and must not be added to it. |
 | `src/fakekgsl.c` | A preloaded library that takes the place of the kernel's GPU interface (`/dev/kgsl-3d0`). It hands out memory, numbers submissions and reports every submission as finished at once. Its log names every call the driver makes. |
 | `src/vkshim.cpp` | A stand-in for Android's Vulkan loader: it opens the driver the way the loader does and forwards every Vulkan call. `--shim` and `--shim-rebind-only` add the rebinding shim of `../bindfix.h`. |

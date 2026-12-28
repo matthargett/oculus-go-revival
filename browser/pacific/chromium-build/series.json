@@ -9,6 +9,7 @@
     {"name": "view-instancing-dawn", "tree": "dawn", "generated": "dawn.patch"},
     {"name": "adreno-clear", "tree": "dawn", "patch": "../view-instancing/adreno-clear.patch", "optional": true},
     {"name": "monado-ahb-layout-dawn", "tree": "dawn", "patch": "../monado-ahb-layout/dawn.patch"},
+    {"name": "split-large-blocks-sampled-image", "tree": "dawn", "patch": "../dawn-fixes/split-large-blocks-sampled-image.patch"},
     {"name": "view-instancing-chromium", "tree": "chromium", "generated": "chromium.patch"},
     {"name": "missing-image", "tree": "chromium", "patch": "../missing-image/missing-image.patch"},
     {"name": "foreground", "tree": "chromium", "patch": "../foreground/foreground.patch"},

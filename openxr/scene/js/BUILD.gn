@@ -69,6 +69,11 @@ template("prism_library") {
   shared_library(target_name) {
     forward_variables_from(invoker, "*")
     configs -= [
+      # Chrome's checks for its own code (raw pointer arithmetic, its style plugin) do not
+      # apply to these sources, which also build with the plain NDK.
+      "//build/config/clang:extra_warnings",
+      "//build/config/clang:find_bad_constructs",
+      "//build/config/clang:unsafe_buffers",
       "//build/config/compiler:chromium_code",
       "//build/config/gcc:symbol_visibility_hidden",
       "//build/config/android:hide_all_but_jni_onload",
@@ -108,6 +113,22 @@ if (checkout_v8 && dawn_node) {
       "js/host.cc",
     ]
     defines = [ "PRISM_V8_FLAGS=\"${prism_v8_flags}\"" ]
+
+    # Dawn's node binding hands its dependents Dawn's raw_ptr style check. Keep it away from
+    # the clients' sources and the NDK's glue, which are not Dawn code.
+    cflags = []
+    foreach(path,
+            [
+              rebase_path(".", root_build_dir) + "/",
+              "native_app_glue/",
+            ]) {
+      cflags += [
+        "-Xclang",
+        "-plugin-arg-raw-ptr-plugin",
+        "-Xclang",
+        "raw-ptr-exclude-path=" + path,
+      ]
+    }
     include_dirs = [
       "js",
       "${dawn_root}",

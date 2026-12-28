@@ -87,7 +87,32 @@ adds the WebGPU conformance suite to the profile; see Dawn's
 writes `default_*.profraw` in its working directory on the headset.
 Merge those files with the two above.
 
-Outputs are `p3-PHASE[-rN].apk` and `pjs-PHASE[-rN].apk`. Packages are
+The script was first run end to end on 28 December 2026, on a 4-core
+x86-64 Linux machine with 15 GB of memory. The checkout is 11 GB and one
+phase takes about 1 h 50 min and 5 GB. It changes the checkout in four
+places and leaves them in place: it names the clients in the root
+`BUILD.gn`, turns Dawn's raw-pointer check off for official builds (an
+official standalone build does not compile with it), applies the Dawn
+fixes of [`browser/pacific/dawn-fixes`](../../../browser/pacific/dawn-fixes/README.md)
+(`PRISM_DAWN_FIXES=0` leaves them out), and, when `PRISM_OPT` is set,
+adds that argument to `build/config/compiler/BUILD.gn`.
+
+Chrome's own settings at this revision compile Dawn at `-O2` with the
+link-time optimiser's passes off (`--lto-O0`), and V8 at `-O3` with
+them on (`--lto-O2`). `PRISM_OPT=s`, `2` or `3` builds a variant with
+that one level on every target and the link-time optimiser at level 2,
+in its own build directory. Its outputs carry `-Os`, `-O2` or `-O3`
+after the phase.
+
+The binaries run off the headset as well, under `qemu-aarch64` with the
+stand-in kernel layer of
+[`driver-tests/offdevice`](../../../platform/pacific/graphics/driver-tests/offdevice/README.md).
+They need a root with Android 10's C library or later (the script
+`fetch_root34.sh` there): Chrome's toolchain uses thread-local storage
+that Android 9 does not have, and on the Android 9 root V8 stops while
+it starts.
+
+Outputs are `p3-PHASE[-OL][-rN].apk` and `pjs-PHASE[-OL][-rN].apk`. Packages are
 `org.gorevival.prism.p3` and `org.gorevival.prism.js`. Launch PJS as P3
 is launched. Expect `PJS ready`, `PJS Dawn Vulkan ready` and, every 180
 frames, `PJS frame=… source=4 eyes=2 submission=1 … ok=1`.

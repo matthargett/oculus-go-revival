@@ -41,3 +41,23 @@ no device supports it yet.
 
 No Gerrit change adds `OCULUS_multiview`, multiview with MSAA in WebGL,
 or an adaptive-trigger gamepad effect.
+
+## Ours to send (28 December 2026)
+
+Found by running the headset's driver off the headset
+(`platform/pacific/graphics/driver-tests/offdevice/RESULTS.md`). Nothing below has
+been sent.
+
+| Project | What | State | Send when |
+| --- | --- | --- | --- |
+| Dawn | `vulkan_split_large_blocks` can cut between an `OpSampledImage` and its use, Dawn's validator rejects the shader and the device is lost. Every Qualcomm proprietary driver, since 8 December 2026 | Patch with unit test: [`../dawn-fixes`](../dawn-fixes/README.md). In the series as entry 4 | Now |
+| Dawn | A standalone checkout does not compile with `is_official_build=true`: official builds empty `RAW_PTR_EXCLUSION` while `src/utils:raw_ptr_check` still runs (first error in `src/dawn/common/DynamicLib.h`) | One-line change, applied by `openxr/scene/js/build.sh` | With the first, as a separate change |
+| Dawn | On Adreno 530 drivers 512.384 and 512.415, `guard_control_flow_conditions` makes compute shaders with a constant array over 128 bytes fail to compile (LB-16). Dawn's own note asks for the toggle to be gated by driver version (crbug 595758504) | Reduced shaders in `driver-tests/offdevice/cts/cases` | After the headset confirms it (Gate 13 addendum, P1 to P3) |
+| Dawn | On 512.384, a render pipeline with a hole before a used colour target crashes in `vkCreateGraphicsPipelines` (LB-15). Fixed by Qualcomm in 512.415 | `driver-tests/offdevice/cts/sparse.cjs` | After the headset confirms it (addendum P4). A report, not a patch |
+| LineageOS | The six stand-alone fixes found by the link-time-optimised kernel build | `platform/pacific/linux44/lto-study` | After that kernel boots on the headset |
+
+Not for PlayCanvas, Babylon.js or three.js: every failure found so far is reached
+through valid WebGPU, so a change in one engine would hide it there and leave it for
+the next page. The bind-sequence crash (LB-1) belongs below the engines as well: the
+rebinding shim in `platform/pacific/graphics/driver-tests/bindfix.h` stops it in the
+off-headset runs and has not run on the headset yet.

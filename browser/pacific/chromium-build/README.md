@@ -66,15 +66,16 @@ It records what it applied in `src/.git/pacific-series.json`.
 | 1 | Dawn | view-instancing-dawn | generated |
 | 2 | Dawn | adreno-clear (optional) | [`../view-instancing/adreno-clear.patch`](../view-instancing/CLEARS.md) |
 | 3 | Dawn | monado-ahb-layout-dawn | [`../monado-ahb-layout/dawn.patch`](../monado-ahb-layout/README.md) |
-| 4 | Chromium | view-instancing-chromium | generated |
-| 5 | Chromium | missing-image | [`../missing-image/missing-image.patch`](../missing-image/README.md) |
-| 6 | Chromium | foreground | [`../foreground/foreground.patch`](../foreground/README.md) |
-| 7 | Chromium | media-delivery | `immersive-delivery-combined.patch` |
-| 8 | Chromium | monado-ahb | [`../monado-ahb/chromium.patch`](../monado-ahb/README.md) |
-| 9 | Chromium | monado-ahb-layout-chromium | `../monado-ahb-layout/chromium.patch` |
-| 10 | Chromium | monado-ahb-layout-blink | `../monado-ahb-layout/blink.patch` |
-| 11 | ANGLE | angle-multiview (optional) | [`../angle/native.patch`](../angle/README.md) |
-| 12 | webxr-samples | view-instancing-sample | generated |
+| 4 | Dawn | split-large-blocks-sampled-image | [`../dawn-fixes/split-large-blocks-sampled-image.patch`](../dawn-fixes/README.md) |
+| 5 | Chromium | view-instancing-chromium | generated |
+| 6 | Chromium | missing-image | [`../missing-image/missing-image.patch`](../missing-image/README.md) |
+| 7 | Chromium | foreground | [`../foreground/foreground.patch`](../foreground/README.md) |
+| 8 | Chromium | media-delivery | `immersive-delivery-combined.patch` |
+| 9 | Chromium | monado-ahb | [`../monado-ahb/chromium.patch`](../monado-ahb/README.md) |
+| 10 | Chromium | monado-ahb-layout-chromium | `../monado-ahb-layout/chromium.patch` |
+| 11 | Chromium | monado-ahb-layout-blink | `../monado-ahb-layout/blink.patch` |
+| 12 | ANGLE | angle-multiview (optional) | [`../angle/native.patch`](../angle/README.md) |
+| 13 | webxr-samples | view-instancing-sample | generated |
 
 [`../media-delivery/immersive-delivery.patch`](../media-delivery/README.md)
 does not apply after the foreground patch. Both add a line at the same two
