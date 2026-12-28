@@ -90,8 +90,9 @@ for fix in "$scene"/../../browser/pacific/dawn-fixes/*.patch; do
   fi
 done
 # PRISM_OPT=s, 2 or 3 forces one compiler optimisation level on every target and runs the
-# link-time optimiser at level 2. Unset keeps Chrome's settings, which at this revision are
-# -O2 for Dawn with the link-time optimiser's own passes off, and -O3 with them on for V8.
+# link-time optimiser at level 2. Unset keeps Chrome's settings, which at this revision give
+# these three binaries -O2 for Dawn and for V8, and a final link with the link-time
+# optimiser's own passes off (--lto-O0). Read from the generated ninja files.
 opt=${PRISM_OPT:-}
 case $opt in ''|s|2|3) ;; *) echo 'PRISM_OPT is s, 2 or 3' >&2; exit 2 ;; esac
 python3 -B - "$dawn/build/config/compiler/BUILD.gn" <<'PY'

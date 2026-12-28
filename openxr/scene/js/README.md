@@ -109,12 +109,16 @@ places and leaves them in place: it names the clients in the root
 when `PRISM_OPT` is set, adds that argument to
 `build/config/compiler/BUILD.gn`.
 
-Chrome's own settings at this revision compile Dawn at `-O2` with the
-link-time optimiser's passes off (`--lto-O0`), and V8 at `-O3` with
-them on (`--lto-O2`). `PRISM_OPT=s`, `2` or `3` builds a variant with
-that one level on every target and the link-time optimiser at level 2,
-in its own build directory. Its outputs carry `-Os`, `-O2` or `-O3`
-after the phase.
+Chrome's own settings at this revision compile Dawn and V8 at `-O2`
+for these three binaries and link each with the link-time optimiser's
+own passes off (`--lto-O0`); only V8's own executables, such as `d8`,
+link at `--lto-O2`. This is read from the generated ninja files.
+`PRISM_OPT=s`, `2` or `3` builds a variant with that one level on every
+target and the link-time optimiser at level 2, in its own build
+directory. Its outputs carry `-Os`, `-O2` or `-O3` after the phase. So
+`PRISM_OPT=2` differs from the default only in the link-time passes.
+The option's build files generate with the intended flags; no variant
+has been compiled yet.
 
 The binaries run off the headset as well, under `qemu-aarch64` with the
 stand-in kernel layer of
