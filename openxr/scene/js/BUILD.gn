@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Builds the two Dawn clients of Prism inside a Dawn checkout, so that both use one Dawn
+# revision, one compiler and one set of optimisation flags, the ones Chrome's own build uses:
+#   prism_p3   the native Dawn client (C++ calling Dawn)
+#   prism_js   the same client with the frame encoded by JavaScript in V8
+# build.sh copies this directory's staged sources to <dawn>/prism and runs gn and ninja.
+#
+# NOT YET BUILT. The first build will probably need adjustments here; the likeliest are marked.
+import("//scripts/dawn_overrides_with_defaults.gni")
+
+declare_args() {
+  # Directory holding openxr/openxr.h.
+  prism_openxr_include = ""
+
+  # Directory holding the Khronos arm64 libopenxr_loader.so.
+  prism_openxr_loader_dir = ""
+
+  # The NDK's sources/android/native_app_glue.
+  prism_app_glue = ""
+
+  # Write LLVM profile counters from the app; set together with chrome_pgo_phase=1.
+  prism_profile = false
+
+  # Flags handed to V8 at start, for example "--jitless" or "--max-lazy".
+  prism_v8_flags = ""
+}
+
+config("client") {
+  include_dirs = [
+    "clients",
+    "dawn-vk",
+    prism_openxr_include,
+    prism_app_glue,
+    "${dawn_root}/include",
+    "${dawn_gen_root}/include",
+  ]
+  defines = [
+    "PRISM_VK",
+    "PRISM_DAWN_VULKAN_ONLY",
+  ]
+  if (prism_profile) {
+    defines += [ "PRISM_PROFILE" ]
+  }
+  cflags = [
+    "-Wno-unused-parameter",
+    "-Wno-missing-field-initializers",
+    "-Wno-unused-function",
+    "-Wno-shadow",
+  ]
+
+  # The bridge reaches Dawn's Vulkan loader by wrapping dlsym, as in the NDK build of P3.
+  ldflags = [
+    "-Wl,--wrap=dlsym",
+    "-Wl,-soname,libprism.so",
+    "-Wl,-u,ANativeActivity_onCreate",
+  ]
+  lib_dirs = [ prism_openxr_loader_dir ]
+  libs = [
+    "android",
+    "log",
+    "vulkan",
+    "openxr_loader",
+  ]
+}
+
+# Likely adjustment: Chromium's Android link hides every symbol that is not a JNI entry.
+# NativeActivity needs ANativeActivity_onCreate exported from the library.
+template("prism_library") {
+  shared_library(target_name) {
+    forward_variables_from(invoker, "*")
+    configs -= [
+      "//build/config/compiler:chromium_code",
+      "//build/config/gcc:symbol_visibility_hidden",
+      "//build/config/android:hide_all_but_jni_onload",
+    ]
+    configs += [
+      "//build/config/compiler:no_chromium_code",
+      "//build/config/gcc:symbol_visibility_default",
+      ":client",
+    ]
+  }
+}
+
+prism_library("prism_p3") {
+  sources = [
+    "${prism_app_glue}/android_native_app_glue.c",
+    "clients/prism.cpp",
+    "dawn-vk/renderer.cpp",
+    "procs.cc",
+  ]
+  defines = [ "PRISM_DAWN_VERIFY" ]
+  deps = [
+    "${dawn_root}/src/dawn:cpp",
+    "${dawn_root}/src/dawn:proc",
+    "${dawn_root}/src/dawn/native",
+  ]
+}
+
+if (checkout_v8 && dawn_node) {
+  prism_library("prism_js") {
+    sources = [
+      "${dawn_root}/src/dawn/node/ManualConstructors.cpp",
+      "${dawn_root}/src/dawn/node/ManualConstructors.h",
+      "${dawn_root}/src/dawn/node/Module.cpp",
+      "${dawn_root}/src/dawn/node/Module.h",
+      "${prism_app_glue}/android_native_app_glue.c",
+      "clients/prism.cpp",
+      "js/host.cc",
+    ]
+    defines = [ "PRISM_V8_FLAGS=\"${prism_v8_flags}\"" ]
+    include_dirs = [
+      "js",
+      "${dawn_root}",
+      "${dawn_gen_root}/src/dawn/node",
+    ]
+    public_configs = [
+      "${dawn_root}/src/dawn/node:common_config",
+      "${dawn_root}/src/dawn/node/standalone:polyfills_public_config",
+    ]
+    deps = [
+      "${dawn_root}/src/dawn:proc",
+      "${dawn_root}/src/dawn/native",
+      "${dawn_root}/src/dawn/node:dawn_node_binding",
+      "${dawn_root}/src/dawn/node/napi_v8",
+      "${dawn_root}/src/dawn/node/standalone:polyfills",
+      "//third_party/v8/src:v8",
+      "//third_party/v8/src:v8_libplatform",
+    ]
+  }
+}

@@ -42,6 +42,8 @@ if [[ -n $rung ]]; then
   } >clients/shader.h
 fi
 apk=$out/p3${rung:+-r$rung}.apk
+# P3_STAGE=DIR keeps the staged, verified sources for a build elsewhere (see ../../js).
+if [[ -n ${P3_STAGE:-} ]]; then cp -R clients dawn-vk "$P3_STAGE/"; fi
 if [[ ${2:-} == --source-only ]]; then exit 0; fi
 : "${ANDROID_NDK_HOME:?NDK r30}" "${ANDROID_JAR:?API 34 android.jar}" "${BUILD_TOOLS:?SDK build-tools directory}"
 : "${JAVA_HOME:?JDK}" "${OPENXR_INCLUDE:?OpenXR include directory}" "${KHR_LOADER:?arm64 libopenxr_loader.so}"
