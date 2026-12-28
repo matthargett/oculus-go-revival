@@ -42,6 +42,13 @@ V8 checkout, about 40 GB. Expect to adjust BUILD.gn on the first build;
 the likeliest places are marked in it. Nothing here has run on the
 headset.
 
+The Vulkan bridge was proven with P3 on Dawn `8160642a`, six days
+before the pin in Dawn's history. Read at the pin, Dawn still finds
+`vkGetInstanceProcAddr` with `dlsym` and still calls
+`vkCreateFramebuffer` and `vkCmdBeginRenderPass`, which are the calls
+the bridge intercepts. Whether `--wrap=dlsym` survives this link with
+ThinLTO is not known until the first build.
+
 ## Build with Chrome's toolchain, ThinLTO and a profile
 
 Both Dawn clients are built in one Dawn checkout so they share one Dawn
