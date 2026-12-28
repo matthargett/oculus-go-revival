@@ -163,7 +163,14 @@ Dawn's `dawn_standalone_cts_runner`, built for Android by
 compiler and flags, runs here too once the root is the Android 14 one
 (`scripts/fetch_root34.sh`). On the Android 9 root V8 stops while it starts, because
 Chrome's toolchain uses thread-local storage that arrived in Android 10. On the Android 14
-root it reports the same adapter and reproduces finding 7.
+root it reports the same adapter. Built from the bare pin it reproduces finding 7; built
+with the fix it passes that case.
+
+A profile-recording build of the runner ran 139 of the 157 query lines of
+`openxr/scene/js/tools/profile-queries.txt` here in 56 minutes (the script's time cap
+stopped it). One line ended in the driver at the address of finding 1:
+`webgpu:api,validation,render_pipeline,multisample_state:alpha_to_coverage,first_target_required:*`.
+So a second test, in the validation part of the suite, reaches the colour-target crash.
 
 ## Mistakes this run corrected
 
