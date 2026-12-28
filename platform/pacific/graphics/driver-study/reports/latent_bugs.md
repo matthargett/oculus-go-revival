@@ -88,3 +88,29 @@ This needs no knowledge of driver internals and is valid Vulkan, so it is safe o
   functions (see diff_chain.md) but no guard-shaped insertion could be tied to a concrete 384 fault; NOT DECODED.
 * The pattern scan (`tools2/unchk.py`) only recognises register-indexed table loads followed by a dereference; other shapes are not covered.
 * Mapping of the `[set+0xf8]` bits to descriptor types, and the meaning of the dirty-flag constants 0x26/0x66, were not decoded.
+
+## Found by running the driver off the headset (28 December 2026)
+
+Unlike the table above, these come from running 512.384 itself under an emulator, with a stand-in for the kernel's GPU interface
+(`platform/pacific/graphics/driver-tests/offdevice`), driven by the WebGPU conformance tests and a WGSL corpus through Dawn.
+MEASURED = seen in that run. Nothing here has been run on the headset yet. Labels as above, plus CONFIRMED-OFF-DEVICE.
+
+| id | label | trigger | who can emit it | evidence | fixed in | mitigation |
+|---|---|---|---|---|---|---|
+| LB-15 | CONFIRMED-OFF-DEVICE crash, CONFIRMED-BY-LATER-FIX | vkCreateGraphicsPipelines with a colour blend state, for a subpass whose colour attachment list has VK_ATTACHMENT_UNUSED at an index below the blend state's attachment count. | Dawn, for any WebGPU pipeline whose `targets` has a hole before a used target (`[null, {format}]`). Valid WebGPU, so any page. A trailing hole is harmless (MEASURED). | 384 0x998a4 `ldr w21,[x20,x14]` (attachment index), 0x998a8 `mul x27,x21,x25` (x25 = 0x34, the size of an attachment record), 0x998ac `ldr w1,[x1,x27]` faults: the index 0xffffffff is used unchecked, so the read lands 0x33ffffffcc bytes past the table (MEASURED fault address = table + that). | 415: 0x9ab50 `cmn w2,#0x1` / 0x9ab54 `b.eq` skip the slot (MEASURED: 415 completes the same pipeline). | None from the page. A wrapper cannot remove the hole without renumbering the shader's outputs; a driver patch needs two extra instructions, so a branch to spare space, not an in-place edit. Not designed yet. |
+| LB-16 | CONFIRMED-OFF-DEVICE compile failure | Compute shader that has a push constant block and a constant array larger than 128 bytes (the driver's maxPushConstantsSize). vkCreateComputePipelines fails; the compiler's log says "Collision found in constant buffer mapping data, error in compiler-generated metadata." The driver then asks the kernel for a 0-byte allocation, which the kernel refuses, and returns VK_ERROR_INITIALIZATION_FAILED. | Dawn at the browser's pin and later, for every compute shader with an `if`, loop or switch and such a table: its `guard_control_flow_conditions` workaround adds a push constant to those shaders. Also any page that declares `var<immediate>` itself, and native code with push constants. Vertex and fragment shaders with the same table compiled (MEASURED). | MEASURED thresholds: 16 x vec2u (128 bytes) builds, 17 x vec2u fails; 17 x u32 builds, 64 x u32 fails; module-scope `const` and function-local `var` both fail; without control flow (no push constant added) it builds; with the workaround off it builds; with the workaround off and a `var<immediate>` of the page's own it fails. | Not in 415 (MEASURED: same failure). Later builds not run. | Per browser process: `--disable-dawn-features=guard_control_flow_conditions`. What that workaround protects against on this compiler has not been measured, so run the suite both ways on the headset. Upstream: Dawn's own comment says to gate the workaround by driver version. |
+| LB-17 | CONFIRMED-OFF-DEVICE crash, only when the kernel refuses memory | vkCmdBeginRenderPass when a GPU allocation fails. | Anything, under memory pressure. | 0xc1eb0 returns NULL when one of its allocations fails; the caller at 0xc397c passes that as the object to 0xc2238, which writes to offset 0x218 (0xc2260). Reproduced by limiting the stand-in kernel to 8,192 live allocations. | not checked | none needed for normal content |
+| LB-18 | CONFIRMED-OFF-DEVICE link failure | Fragment shader that both reads and writes the sample mask built-in. vkCreateGraphicsPipelines returns VK_INCOMPLETE; the driver logs "Failed to link shaders." | Any page; rare. Reading alone or writing alone builds (MEASURED). | wgpu's `interface.wgsl`, reduced by removing one built-in at a time. | Not in 415 (MEASURED). | none; avoid in content |
+
+Two behaviours that are not faults but cost time (MEASURED off the headset, so the ratios carry over and the absolute times do not):
+
+* Shader compile time grows faster than the size of a whole-array copy. `output = input` between two storage buffers of `array<u32, N>`:
+  N = 64, 128, 256, 512, 1024 took 1.3, 2.5, 6.5, 19.9 and 69.6 s under the emulator, where the same copy written as a loop took 0.7 s
+  and Dawn's null backend took 0.07 s for the worst case. Zero-initialising a workgroup array of the same sizes stayed at 0.7 to 1.0 s.
+* The driver allocates GPU memory from the kernel for every render pass of every frame: 1 + 2 x (render passes) allocations per command
+  buffer, each one ioctl and one mmap, each freed again after the submission (3, 5 and 13 per frame for 1, 2 and 6 passes through Dawn;
+  the same counts from `gpuchunk`, which also shows 3 per command buffer and one kernel submission per command buffer). Scissored draws
+  inside one pass add none.
+
+Correction to an earlier reading, same run: libgsl passes the byte size of the whole command list in `cmdsize` once a submission has
+more than one entry; the kernel steps by `sizeof(struct kgsl_command_object)` regardless (drivers/gpu/msm/kgsl_drawobj.c).

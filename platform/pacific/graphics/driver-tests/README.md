@@ -18,6 +18,7 @@ the run.
 | `shaders/` | GLSL sources and the SPIR-V headers built from them with `glslangValidator -V --vn`. |
 | `build.sh` | Builds for the headset with the Android NDK, or for the host with `HOST=1`. |
 | `run-on-device.sh` | Pushes the binaries over adb, runs every arm, and collects output, kernel log and logcat into one archive. |
+| `offdevice/` | Runs the headset's driver on a PC under an emulator with a stand-in kernel, for these tests, the WebGPU conformance tests and WGSL files. Shows crashes, compiler refusals and kernel calls; draws nothing. See its README and `RESULTS.md`. |
 
 `bindseq --model` adds, for each case, what a reading of Qualcomm driver 512.384 predicts:
 the driver pairs each set still bound at an index with the table of the pipeline layout named
