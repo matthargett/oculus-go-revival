@@ -89,10 +89,20 @@ for this. Merge its files with the two above.
 
 `tools/host-setup.sh WORK` makes everything the script needs on a bare
 Linux x86-64 machine (depot_tools, the checkout above, `llvm-profdata`,
-the NDK's `native_app_glue`, the Khronos loader and headers, a throwaway
-signing key) and writes `WORK/env.sh` to source. It records the commands
+the NDK's `native_app_glue`, the Khronos loader and headers, Android's
+public test key for signing) and writes `WORK/env.sh` to source. It records the commands
 of the 28 December build; as a script it has been run only over an
 existing checkout, so its `gclient sync` step is untested in that form.
+
+`.github/workflows/prism-build.yml` runs these builds on GitHub's
+machines and puts the files on a pre-release: round 1 is the plain and
+profile-recording builds with the conformance tools, round 2 the
+optimised builds (Chrome's levels, Os, O2, O3, and rung 0) from the
+`go-*.profraw` files attached to that release. Each job is
+`tools/ci-build.sh`. Start a round from the Actions page, or by changing
+`ci/request` on the branch the workflow names. It reports on the
+branch's pull request. Written 28 December 2026 and not yet seen to
+complete a run.
 
 `tools/profile-cts.sh` runs the instrumented runner on the headset over
 `adb`, one process per line of `tools/profile-queries.txt`, and pulls

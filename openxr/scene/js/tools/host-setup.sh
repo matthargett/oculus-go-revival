@@ -5,9 +5,9 @@
 #   bash host-setup.sh WORK        then        . WORK/env.sh
 #
 # WORK is an absolute path with 25 GB free: the checkout is 11 GB and each build phase adds
-# about 5 GB. Needs git, curl, python3, unzip, zip and base64. Steps already done are skipped.
-# The signing key it makes is a throwaway: an app signed with it does not install over one
-# signed with another key, so uninstall the old one first.
+# about 5 GB. Needs git, curl, python3, unzip, zip, openssl and base64. Steps already done are skipped.
+# Apps are signed with Android's public test key. One signed with another key does not
+# install over them, so uninstall that one first.
 set -euo pipefail
 umask 077
 [[ $# -eq 1 && $1 == /* ]] || { sed -n 3,11p "$0" >&2; exit 2; }
@@ -52,8 +52,18 @@ if [[ ! -s oxr/x/jni/arm64-v8a/libopenxr_loader.so ]]; then
 fi
 
 jdk=$work/dawn/third_party/jdk/current
-[[ -s test.keystore ]] || "$jdk/bin/keytool" -genkeypair -keystore test.keystore -storepass android \
-  -keypass android -alias prism -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=Prism test build'
+# Signing key: Android's public test key, the same on every machine, so that a build from
+# one machine installs over a build from another. It protects nothing.
+if [[ ! -s test.keystore ]]; then
+  mkdir -p key
+  aosp=https://android.googlesource.com/platform/build/+/refs/heads/main/target/product/security
+  curl -sS -f -A curl "$aosp/testkey.pk8?format=TEXT" | base64 -d >key/testkey.pk8
+  curl -sS -f -A curl "$aosp/testkey.x509.pem?format=TEXT" | base64 -d >key/testkey.x509.pem
+  openssl pkcs8 -inform DER -nocrypt -in key/testkey.pk8 -out key/testkey.pem
+  openssl pkcs12 -export -in key/testkey.x509.pem -inkey key/testkey.pem -name prism \
+    -passout pass:android -out test.keystore
+  rm -f key/testkey.pem
+fi
 
 sdk=$work/dawn/third_party/android_sdk/public
 jar=$(ls -d "$sdk"/platforms/android-*/android.jar | sort -V | tail -1)
