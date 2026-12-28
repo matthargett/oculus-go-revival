@@ -89,6 +89,19 @@ for fix in "$scene"/../../browser/pacific/dawn-fixes/*.patch; do
     git -C "$dawn" apply -R --check "$fix" || { echo "cannot apply $fix" >&2; exit 2; }
   fi
 done
+# PRISM_MINMAX=plain is an experiment: Tint then writes FMin, FMax and FClamp where it writes
+# the NaN-aware NMin, NMax and NClamp. On the Adreno 530 driver each NaN-aware one compiles
+# to about three more instructions (driver-tests/offdevice/RESULTS.md). Not for upstream as
+# it stands; the outputs carry "-minmax" in their names. Unset puts the checkout back.
+minmax=${PRISM_MINMAX:-}
+case $minmax in ''|plain) ;; *) echo 'PRISM_MINMAX is plain or unset' >&2; exit 2 ;; esac
+experiment=$here/experiments/plain-minmax.patch
+if [[ -n $minmax ]]; then
+  git -C "$dawn" apply --check "$experiment" 2>/dev/null && git -C "$dawn" apply "$experiment"
+  git -C "$dawn" apply -R --check "$experiment" || { echo "cannot apply $experiment" >&2; exit 2; }
+elif git -C "$dawn" apply -R --check "$experiment" 2>/dev/null; then
+  git -C "$dawn" apply -R "$experiment"
+fi
 # PRISM_OPT=s, 2 or 3 forces one compiler optimisation level on every target and runs the
 # link-time optimiser at level 2. Unset keeps Chrome's settings, which at this revision give
 # these three binaries -O2 for Dawn and for V8, and a final link with the link-time
@@ -125,13 +138,13 @@ loader_dir=$(dirname "$KHR_LOADER")
     treat_warnings_as_errors=false clang_use_chrome_plugins=false ${opt:+prism_opt=\"$opt\"}
     prism_openxr_include=\"$OPENXR_INCLUDE\" prism_openxr_loader_dir=\"$loader_dir\"
     prism_app_glue=\"$ANDROID_NDK_HOME/sources/android/native_app_glue\" prism_v8_flags=\"${PRISM_V8_FLAGS:-}\""
-  gn args "$build" --list --short --overrides-only >"$out/gn-args-$phase${opt:+-O$opt}.txt"
+  gn args "$build" --list --short --overrides-only >"$out/gn-args-$phase${opt:+-O$opt}${minmax:+-minmax}.txt"
   # The upstream target first: if it fails, the checkout or the arguments are at fault,
   # not this directory's files.
   autoninja -C "$build" dawn_standalone_cts_runner
   autoninja -C "$build" prism:prism_p3 prism:prism_js
 )
-cp "$build/dawn_standalone_cts_runner" "$out/dawn_standalone_cts_runner-$phase${opt:+-O$opt}"
+cp "$build/dawn_standalone_cts_runner" "$out/dawn_standalone_cts_runner-$phase${opt:+-O$opt}${minmax:+-minmax}"
 
 export PATH="$JAVA_HOME/bin:$BUILD_TOOLS:$PATH"
 package() {  # library, package name, APK name
@@ -155,6 +168,6 @@ package() {  # library, package name, APK name
   rm -rf "$work"
   shasum -a 256 "$build/$1" "$out/$3"
 }
-suffix=$phase${opt:+-O$opt}${rung:+-r$rung}
+suffix=$phase${opt:+-O$opt}${rung:+-r$rung}${minmax:+-minmax}
 package libprism_p3.so org.gorevival.prism.p3 "p3-$suffix.apk"
 package libprism_js.so org.gorevival.prism.js "pjs-$suffix.apk"

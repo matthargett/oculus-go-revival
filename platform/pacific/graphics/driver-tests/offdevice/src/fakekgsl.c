@@ -109,10 +109,25 @@ static struct Mem *byId(unsigned id){ for(int i=0;i<memHi;++i) if(mems[i].live&&
 static struct Mem *byGpu(uint64_t a){ for(int i=0;i<memHi;++i) if(mems[i].live&&mems[i].gpuaddr&&a>=mems[i].gpuaddr&&a<mems[i].gpuaddr+mems[i].size) return &mems[i]; return NULL; }
 // FAKE_KGSL_DUMP=file: write every submitted command buffer, and the buffers it calls, as hex words.
 // One line per buffer: "IB ctx ts depth gpuaddr words: w0 w1 ...". Read with scripts/pm4.py.
+// One line per block of memory that a command points at:
+//   "ST ctx ts block units 0xaddr: words"   CP_LOAD_STATE4 from memory (constants or a program)
+//   "SH ctx ts reg 0 0xaddr: words"         the program at SP_VS_OBJ_START (e5ac) or SP_FS_OBJ_START (e5c3),
+//                                           written to the end of its allocation or 16K words
+static void dumpMem(FILE *f,const char *tag,unsigned ctx,unsigned ts,unsigned a,unsigned b,uint64_t addr,uint64_t words) {
+    struct Mem *m=byGpu(addr);
+    if(m&&addr+words*4>m->gpuaddr+m->size) words=(m->gpuaddr+m->size-addr)/4;      // clamp to the allocation
+    if(!m||!words) { fprintf(f,"%s %u %u %u %u 0x%llx: unmapped\n",tag,ctx,ts,a,b,(unsigned long long)addr); return; }
+    uint32_t *w=malloc(words*4); if(!w) return;
+    const uint32_t *src=m->imported&&m->cpu?(const uint32_t*)((char*)m->cpu+(addr-m->gpuaddr)):NULL;
+    if(src) memcpy(w,src,words*4); else if(pread(backing,w,words*4,(off_t)(m->boff+(addr-m->gpuaddr)))!=(ssize_t)(words*4)) { free(w); return; }
+    fprintf(f,"%s %u %u %u %u 0x%llx:",tag,ctx,ts,a,b,(unsigned long long)addr);
+    for(uint64_t i=0;i<words;++i) fprintf(f," %x",w[i]);
+    fputc('\n',f); fflush(f); free(w);
+}
 static void dumpIb(unsigned ctx,unsigned ts,int depth,uint64_t addr,uint64_t words) {
     static FILE *f; static int tried;
     if(!tried) { tried=1; const char *e=getenv("FAKE_KGSL_DUMP"); if(e&&*e) f=fopen(e,"a"); }
-    if(!f||depth>3||!words||words>(1u<<22)) return;
+    if(!f||depth>4||!words||words>(1u<<22)) return;
     struct Mem *m=byGpu(addr); if(!m||addr+words*4>m->gpuaddr+m->size) { fprintf(f,"IB %u %u %d 0x%llx %llu: unmapped\n",ctx,ts,depth,(unsigned long long)addr,(unsigned long long)words); return; }
     uint32_t *w=malloc(words*4); if(!w) return;
     const uint32_t *src=m->imported&&m->cpu?(const uint32_t*)((char*)m->cpu+(addr-m->gpuaddr)):NULL;
@@ -122,8 +137,20 @@ static void dumpIb(unsigned ctx,unsigned ts,int depth,uint64_t addr,uint64_t wor
     fputc('\n',f); fflush(f);
     for(uint64_t i=0;i<words;) {            // follow CP_INDIRECT_BUFFER (type 7, opcode 0x3f: lo, hi, words)
         uint32_t h=w[i]; uint64_t n=1;
-        if((h>>28)==7) { n=1+(h&0x7fff); if(((h>>16)&0x7f)==0x3f&&i+3<words) dumpIb(ctx,ts,depth+1,w[i+1]|((uint64_t)w[i+2]<<32),w[i+3]&0xfffff); }
-        else if((h>>28)==4) n=1+(h&0x7f);
+        if((h>>28)==7) {
+            n=1+(h&0x7fff); unsigned op=(h>>16)&0x7f;
+            if(op==0x3f&&i+3<words) dumpIb(ctx,ts,depth+1,w[i+1]|((uint64_t)w[i+2]<<32),w[i+3]&0xfffff);
+            // CP_SET_DRAW_STATE: triples of (words | flags, lo, hi); bits 17 and 18 disable a group.
+            if(op==0x43) for(uint64_t k=i+1;k+2<i+n&&k+2<words;k+=3)
+                if((w[k]&0xffff)&&!(w[k]&0x60000)) dumpIb(ctx,ts,depth+1,w[k+1]|((uint64_t)w[k+2]<<32),w[k]&0xffff);
+            // CP_LOAD_STATE4 from memory: write the shader or constants it points at.
+            if(op==0x30&&i+3<words&&((w[i+1]>>16)&3)==2) dumpMem(f,"ST",ctx,ts,(w[i+1]>>18)&0xf,w[i+1]>>22,(w[i+2]&~3u)|((uint64_t)w[i+3]<<32),(uint64_t)(w[i+1]>>22)*4);
+        }
+        else if((h>>28)==4) {
+            n=1+(h&0x7f); unsigned reg=(h>>8)&0x3ffff;
+            for(uint64_t k=1;k+1<n&&i+k+1<words;++k) if(reg+k-1==0xe5ac||reg+k-1==0xe5c3)
+                dumpMem(f,"SH",ctx,ts,reg+(unsigned)k-1,0,(w[i+k]&~0x1fu)|((uint64_t)w[i+k+1]<<32),16384);
+        }
         i+=n;
     }
     free(w);

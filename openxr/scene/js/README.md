@@ -155,3 +155,13 @@ Limits of this profile:
 * The Qualcomm driver, where the GPU time goes, is not rebuilt.
 
 `PRISM_V8_FLAGS="--jitless"` builds a control that interprets only.
+
+## Experiment: plain min, max and clamp
+
+`PRISM_MINMAX=plain bash build.sh DAWN OUT plain` applies `experiments/plain-minmax.patch`
+to the Dawn checkout and names its outputs `p3-plain-minmax.apk` and so on. Tint then
+writes `FMin`, `FMax` and `FClamp` where it normally writes the NaN-aware forms, which the
+Adreno 530 driver compiles to about three more instructions each
+(`platform/pacific/graphics/driver-tests/offdevice/RESULTS.md`). It is a measuring build:
+a result with NaN inputs is then undefined where WGSL allows only one of the operands.
+A build without the setting puts the checkout back.

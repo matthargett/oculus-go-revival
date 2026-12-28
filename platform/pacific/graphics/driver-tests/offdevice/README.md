@@ -82,7 +82,8 @@ python3 -I cts/classify.py /abs/work/res/sample.log --areas
 | `cts/wgsl-run.cjs`, `cts/wgsl-corpus.sh` | Build one pipeline per entry point of each WGSL file and record the build time and any error. A driver failure in a synchronous pipeline creation reaches the page as a lost device, so the runner watches for that. |
 | `cts/wgsl-host.cjs`, `cts/wgsl-sum.py` | The same corpus on the host's software Vulkan driver, and the comparison. |
 | `cts/probe.cjs` | Prints the adapter, its features and limits, and builds two trivial pipelines. |
-| `scripts/pm4.py` | Reads a command-stream dump (`FAKE_KGSL_DUMP=file` makes the fake kernel layer write every submitted buffer and the buffers it calls) and lists draws, calls, render-mode changes and idle waits in order. |
+| `scripts/pm4.py` | Reads a command-stream dump (`FAKE_KGSL_DUMP=file` makes the fake kernel layer write every submitted buffer and the buffers it calls) and lists draws, calls, render-mode changes and idle waits in order. The dump also holds constants loaded from memory (`ST` lines) and the compiled vertex and fragment programs (`SH` lines). |
+| `scripts/shlen.py` | Counts the instructions, by category, of the programs in a dump. |
 | `cts/frames.cjs`, `cts/kcalls.py` | Draw frames of N render passes through Dawn, then count the driver's kernel calls per frame from the log. `kcalls.py` reads a `gpuchunk` log as well. |
 | `cts/sparse.cjs` | One render pipeline with a given colour target list, for the hole that crashes 512.384. |
 | `cts/cases/` | The reduced shaders behind `RESULTS.md`. Run one with `cts/node.sh cts/wgsl-run.cjs WORK/dawn/cts.cjs FILE`. |

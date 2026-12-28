@@ -206,3 +206,38 @@ The command streams of the same shapes, dumped here with `FAKE_KGSL_DUMP` and re
 enough for the compositor to get in. If it is, the split can be done under an unmodified
 application, in our Vulkan wrapper, and it then also covers WebGPU pages, which cannot
 restrict a render pass to a strip.
+
+## Why Dawn's shaders cost more than the same GLSL (29 December 2026)
+
+Gate 13 measured native Prism through Dawn at 30% more GPU time than native Vulkan, the
+gap growing with shader work. `shaderlen` draws once with one fragment shader, and
+`scripts/shlen.py` counts the instructions of the program the 512.384 driver compiled.
+Prism's scene shader, the same equations from two front ends (MEASURED here):
+
+| SPIR-V given to the driver | Fragment program |
+|---|---|
+| GLSL through `glslc -O` (native Prism) | 2,479 instructions |
+| WGSL through Tint at the browser's pin, then `spirv-opt -O` | 3,107 |
+| the same with NMin, NMax, NClamp renamed FMin, FMax, FClamp | 2,476 |
+| the GLSL build with FMin, FMax, FClamp renamed NMin, NMax, NClamp | 3,059 |
+| Tint with its robustness transform off, then `spirv-opt -O` | 3,107 |
+
+Tint writes the NaN-aware `NMin`, `NMax` and `NClamp` for every WGSL `min`, `max` and
+`clamp` on floats; glslang writes `FMin`, `FMax` and `FClamp`. This driver compiles each
+NaN-aware one to about three more instructions (631 more for 211 uses here). That is
+the whole difference: with the names swapped the two front ends give programs within three
+instructions of each other, in both directions. Function calls, unoptimised code and the
+robustness transform make no difference to the result once the driver has compiled it.
+Tint chooses the NaN-aware forms unconditionally, at the pin and on Dawn main of
+28 December 2026, so this applies to every WebGPU page, not to Prism alone.
+
+Not measured: GPU time. Instruction count is a count, and 25% more instructions is
+close to, not the same as, the 30% more time seen on the headset.
+`openxr/scene/js/build.sh` with `PRISM_MINMAX=plain` builds the two Dawn clients with
+the plain forms so the headset can measure it.
+
+Open: Tint's output straight from its command-line tool, with its 17 functions not
+inlined, made the driver fault during pipeline creation on the rig (address 0x10).
+With `spirv-opt --inline-entry-points-exhaustive` alone it compiles. Dawn's own clients
+run on the headset, so either Dawn's settings differ from the tool's or this is specific
+to the rig. Not yet looked into.

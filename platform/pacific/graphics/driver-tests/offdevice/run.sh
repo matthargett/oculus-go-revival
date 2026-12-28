@@ -15,6 +15,6 @@ KLOG="${KLOG:-$O/kgsl.log}"
 prog="$1"; shift
 env=(-E "LD_LIBRARY_PATH=$O/lib:${BLOB_OVERRIDE:+$BLOB_OVERRIDE:}$BLOB" -E LD_PRELOAD=libfakekgsl.so -E "FAKE_KGSL_LOG=$KLOG")
 [[ "${QUIET:-0}" == 1 ]] || env+=(-E FAKE_LOG=1 -E VKSHIM_LOG=1)
-while IFS='=' read -r k v; do case "$k" in FAKEPROP_*|FAKE_KGSL_CHIP|FAKE_KGSL_VERBOSE|FAKE_KGSL_BACKTRACE|VKSHIM_HAL|VKT_DEVICE) env+=(-E "$k=$v");; esac; done < <(env)
+while IFS='=' read -r k v; do case "$k" in FAKEPROP_*|FAKE_KGSL_CHIP|FAKE_KGSL_DUMP|FAKE_KGSL_VERBOSE|FAKE_KGSL_BACKTRACE|VKSHIM_HAL|VKT_DEVICE) env+=(-E "$k=$v");; esac; done < <(env)
 # shellcheck disable=SC2086
 exec qemu-aarch64 ${QEMU_EXTRA:-} -L "$ROOT" "${env[@]}" "$O/$prog" "$@"
