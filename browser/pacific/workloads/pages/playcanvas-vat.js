@@ -537,6 +537,23 @@ async function main() {
     if (axes && axes.length >= 2) glide(direction, axes[0], axes[1], dt);
   });
 
+  // A held controller is a plain box at its grip, whatever its profile: the engine has no controller models
+  // and this page fetches none. The engine reads the grip pose of every source each frame anyway.
+  const gripMaterial = plain(0.56, 0.64, 0.72, false), gripPool = [];
+  app.on('update', () => {
+    let used = 0;
+    for (const source of app.xr.active ? app.xr.input.inputSources : []) {
+      const at = source.grip && !source.hand?.tracking ? source.getPosition() : null;
+      if (!at) continue;
+      const entity = gripPool[used] ??= prop(`grip${used}`, 'box', gripMaterial, 0.04, 0.05, 0.12);
+      entity.setPosition(at);
+      entity.setRotation(source.getRotation());
+      entity.enabled = true;
+      used++;
+    }
+    for (let i = used; i < gripPool.length; i++) gripPool[i].enabled = false;
+  });
+
   // ----- hands (hands=1): one small sphere per joint the engine tracks (XrHand, XrJoint), as in the
   // engine's own xr-hands example. Nothing is created until a hand is tracked. -----
   const jointMaterial = plain(0.85, 0.64, 0.51, false), jointPool = [];

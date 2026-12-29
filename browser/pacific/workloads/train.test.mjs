@@ -5,8 +5,9 @@ import test from 'node:test';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import {active, budget, busiest, cellName, cells, commandLine, deviceControls, external, lost, matrixBudget, matrixOf, mismatch, parse, processes,
-  psProcesses, route, select, stateOf} from './train.mjs';
+import {execFileSync} from 'node:child_process';
+import {active, budget, busiest, cellName, cells, commandLine, deviceControls, external, grant, lost, matrixBudget, matrixOf, mismatch, parse, permissionsFor,
+  processes, psProcesses, route, select, stateOf} from './train.mjs';
 import {samples} from './stage.mjs';
 
 const manifest = JSON.parse(fs.readFileSync(new URL('workloads.json', import.meta.url), 'utf8'));
@@ -132,10 +133,50 @@ test('device control: the page script says what it does not train; the command b
   assert.equal(said[0], 'void Object.assign(__pacificInput.config, {"controllers":0,"hands":true,"head":"3dof"})');
 });
 
+test('device control: the documented command sets the runtime simulator\'s property for every state', () => {
+  // The line README.md, train.mjs and platform/pacific/monado/service/SIM.md give: add 1 for 6DoF, 2 for
+  // controllers, 4 for hands, 8 for the right controller alone. sh on the host works the sum out.
+  // setprop is a toolbox tool on Android 14, not a toybox one, and the guest has no setprop link.
+  const line = 'adb -s {serial} shell toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))';
+  for (const file of ['README.md', 'train.mjs', '../../../platform/pacific/monado/service/SIM.md']) {
+    const text = fs.readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.ok(text.includes(line), file);
+    assert.ok(!/toybox setprop/.test(text), `${file} names toybox for setprop`);
+  }
+  parse(['--plan', 'matrix', '--device', 'command', '--device-command', line]);
+  const value = name => execFileSync('sh', ['-c', commandLine(line, stateOf(name), {serial: 'PACIFICRAM'}).replace(/^adb/, 'echo')], {encoding: 'utf8'}).trim();
+  assert.equal(value('6dof+hands+controllers'), '-s PACIFICRAM shell toolbox setprop debug.pacific.sim 7');
+  const values = Object.fromEntries(manifest.matrix.states.map(name => [name, Number(value(name).split(' ').at(-1))]));
+  assert.deepEqual(values, {'3dof': 0, '3dof+controllers': 10, '3dof+hands+controllers': 14, '3dof+hands': 4,
+    '6dof+hands': 5, '6dof+hands+controllers': 7, '6dof+controllers': 3, '6dof': 1});
+});
+
+test('permissions: hand tracking is granted with vr when a load has hands, and dropped when the browser does not know it', async () => {
+  assert.deepEqual(permissionsFor(false), ['vr']);
+  assert.deepEqual(permissionsFor(true), ['vr', 'handTracking']);
+  const calls = [], knows = async (method, params) => { calls.push([method, params]); };
+  assert.deepEqual(await grant(knows, 'http://127.0.0.1:37920', true), {granted: ['vr', 'handTracking']});
+  assert.deepEqual(await grant(knows, 'http://127.0.0.1:37920', false), {granted: ['vr']});
+  assert.deepEqual(calls, [['Browser.grantPermissions', {permissions: ['vr', 'handTracking'], origin: 'http://127.0.0.1:37920'}],
+    ['Browser.grantPermissions', {permissions: ['vr'], origin: 'http://127.0.0.1:37920'}]]);
+  // An older browser rejects the whole call for the unknown name: vr alone is granted, and the record says why.
+  calls.length = 0;
+  const old = async (method, params) => { calls.push(params.permissions); if (params.permissions.includes('handTracking')) throw Error('Browser.grantPermissions: Unknown permission type: handTracking'); };
+  assert.deepEqual(await grant(old, 'http://localhost:1', true), {granted: ['vr'], refused: 'handTracking: Browser.grantPermissions: Unknown permission type: handTracking'});
+  assert.deepEqual(calls, [['vr', 'handTracking'], ['vr']]);
+  // A failure that is not about hands is not hidden.
+  await assert.rejects(grant(async () => { throw Error('socket closed'); }, 'http://localhost:1', false), /socket closed/);
+  await assert.rejects(grant(async () => { throw Error('socket closed'); }, 'http://localhost:1', true), /socket closed/);
+});
+
 test('a state counts only when the frames show it', () => {
   const seen = {frames: 600, views: 2, controllers: 2, hands: 2, joints: 50, headMoved: 0.31};
   assert.deepEqual(mismatch(stateOf('6dof+hands+controllers'), seen, 0.05), []);
-  assert.match(mismatch(stateOf('3dof+hands+controllers'), seen, 0.05)[0], /head moved 0.31 m, 3dof is under 0.05 m/);
+  assert.match(mismatch(stateOf('3dof+hands+controllers'), {...seen, controllers: 1}, 0.05)[0], /head moved 0.31 m, 3dof is under 0.05 m/);
+  // The number of controllers is part of the state: one in 3DoF, two in 6DoF, whatever the back end.
+  assert.deepEqual(mismatch(stateOf('3dof+controllers'), {...seen, controllers: 2, hands: 0, joints: 0, headMoved: 0}, 0.05), ['2 controllers seen, the state has 1']);
+  assert.deepEqual(mismatch(stateOf('3dof+controllers'), {...seen, controllers: 1, hands: 0, joints: 0, headMoved: 0}, 0.05), []);
+  assert.deepEqual(mismatch(stateOf('6dof+controllers'), {...seen, controllers: 1, hands: 0, joints: 0}, 0.05), ['1 controller seen, the state has 2']);
   assert.match(mismatch(stateOf('6dof+controllers'), seen, 0.05)[0], /2 hands seen/);
   assert.match(mismatch(stateOf('6dof+hands'), seen, 0.05)[0], /2 controllers seen/);
   assert.match(mismatch(stateOf('6dof+hands+controllers'), {...seen, hands: 0, joints: 0}, 0.05)[0], /no hand input source/);

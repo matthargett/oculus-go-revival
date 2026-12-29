@@ -134,9 +134,17 @@ function buildScene(RAPIER) {
 
   // Target rays; select ray-casts the ray into the room. three hands each input source the first free
   // controller index, so two controllers and two hands need four of them.
+  // A held controller is a plain box at its grip, whatever its profile: this page fetches no controller
+  // model. Asking three for the grip also makes it read the grip pose every frame, as an app that draws
+  // a model does. three leaves the grip hidden for a source that is a hand.
   const line = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -3)]);
+  const body = new THREE.BoxGeometry(0.04, 0.05, 0.12), shell = finish(new THREE.MeshBasicNodeMaterial({color: 0x8fa3b8}));
   for (let i = 0; i < 4; i++) {
     const controller = renderer.xr.getController(i), slot = {controller, source: null, hand: null, model: null};
+    const grip = slot.grip = renderer.xr.getControllerGrip(i), marker = new THREE.Mesh(body, shell);
+    marker.layers.set(3);
+    grip.add(marker);
+    rig.add(grip);
     const ray = slot.ray = new THREE.Line(line, finish(new THREE.LineBasicNodeMaterial({color: 0xffffff})));
     ray.layers.set(3);
     controller.add(ray);

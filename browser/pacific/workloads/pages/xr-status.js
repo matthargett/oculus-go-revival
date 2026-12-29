@@ -27,7 +27,7 @@
     refused: [],           // types it asked for and did not get
     frames: 0,             // XR frames in which the page got a viewer pose
     views: 0,              // views in the latest viewer pose
-    controllers: 0,        // input sources with a gamepad and no hand, at the latest look
+    controllers: 0,        // input sources that are controllers, at the latest look (see look() below)
     hands: 0,              // input sources with a hand, at the latest look
     joints: 0,             // hand joint poses the page was given in the latest frame in which it asked for any
     output: null,          // {binding: 'webgl'|'webgpu', kind: 'base-layer'|'projection', textureType, textureArrayLength}
@@ -84,12 +84,17 @@
       return layer;
     });
 
-  // One look at the inputs: cheap, and not on every frame.
+  // One look at the inputs: cheap, and not on every frame. A source with a hand is a hand. A source with
+  // a gamepad is a controller, unless it has a hand and no controller's profile: a bare hand has a gamepad
+  // too, for its pinch. A browser on a runtime that tracks the hand holding a controller gives one source
+  // with the controller's profiles, its gamepad and the hand (read: Chromium at the pin,
+  // device/vr/openxr/openxr_input_helper.cc:181-182, blink xr_input_source.cc:262-271), and that source is both.
   function look(session) {
     let controllers = 0, hands = 0;
     for (const source of session.inputSources) {
+      const first = source.hand && source.profiles && source.profiles[0];
       if (source.hand) hands++;
-      else if (source.gamepad) controllers++;
+      if (source.gamepad && (!source.hand || (first && !/hand/.test(first)))) controllers++;
     }
     status.controllers = controllers; status.hands = hands;
     win.controllers = Math.max(win.controllers, controllers); win.hands = Math.max(win.hands, hands);

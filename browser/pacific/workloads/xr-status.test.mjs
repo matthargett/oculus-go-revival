@@ -85,6 +85,19 @@ test('a window holds the frames, sources, joints and head movement since the las
   // A window that starts while the head is away measures from there, not from the session's first pose.
   draw(4);
   assert.equal(api.window().headMoved, 0);
+  // What a browser gives on a runtime that tracks hands and controllers: a bare hand has a gamepad for its
+  // pinch and hand profiles; a held controller whose hand is tracked is one source, and counts as both.
+  const bare = {...hand('left'), profiles: ['generic-hand-select-grasp', 'generic-hand-select', 'generic-hand', 'generic-trigger-squeeze']};
+  const held = {...hand('right'), profiles: ['oculus-touch', 'generic-trigger-squeeze-thumbstick']};
+  session.inputSources = [bare, held];
+  draw(8);
+  assert.deepEqual((({controllers, hands}) => ({controllers, hands}))(api.window()), {controllers: 1, hands: 2});
+  session.inputSources = [{...held, handedness: 'left'}, held];
+  draw(8);
+  assert.deepEqual((({controllers, hands}) => ({controllers, hands}))(api.window()), {controllers: 2, hands: 2});
+  session.inputSources = [{gamepad: {}, profiles: ['oculus-touch', 'generic-trigger-squeeze-thumbstick']}];
+  draw(8);
+  assert.deepEqual((({controllers, hands}) => ({controllers, hands}))(api.window()), {controllers: 1, hands: 0});
   // Frames of a session that is not immersive are not counted.
   const inline = await new g.XRSystem().requestSession('inline');
   Object.assign(new g.XRFrame(), {session: inline}).getViewerPose();

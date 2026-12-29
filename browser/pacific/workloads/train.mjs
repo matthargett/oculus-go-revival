@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Drive the staged workload pages on the headset's Chromium over DevTools,
 // with the scripted controller, then flush and pull PGO profiles.
-// Use only in the disposable RAM-boot lab: it grants the VR permission to the
+// Use only in the disposable RAM-boot lab: it grants the VR permission (and the
+// hand-tracking permission, to a page load that is to have hands) to the
 // loopback site and opens an ADB reverse port. Both are undone on exit.
 //
 //   node train.mjs --plan pgo --seconds 45 --dump --pull out/profraw
@@ -17,8 +18,12 @@
 //
 //   node train.mjs --plan matrix --dump --pull out/profraw
 //   node train.mjs --plan matrix --only three-radiance-webgl2 --frames 300 --states 3dof+controllers,6dof+hands
-//   node train.mjs --plan matrix --device command --device-command \
-//     'adb -s {serial} shell setprop debug.xr.sim {dof},{hands},{controllers}'
+//
+// With the runtime's scripted devices (platform/pacific/monado/service/SIM.md), so that the head position,
+// controllers and hands reach the page through the browser's own OpenXR input code:
+//
+//   node train.mjs --plan matrix --device command --device-settle-ms 500 --device-command \
+//     'adb -s {serial} shell toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))'
 //
 // The first line printed is the longest the whole command can take. Size any
 // watchdog from it, or from --budget, which prints it and exits. --seconds is
@@ -109,7 +114,10 @@ export function route(routes, url) {
 // ----- the matrix plan: input states, device control, what counts -----
 
 // An input state by name: '3dof' or '6dof', then '+hands' and '+controllers' in any order.
-// 3DoF states have one controller, as the Oculus Go has; 6DoF states have two.
+// 3DoF states have one controller, as the Oculus Go has; 6DoF states have two. Both back ends follow
+// that: xr-input.js makes one or two, and the runtime's scripted devices present the right controller
+// alone when the command adds 8 for {controllers} = 1 (the documented --device-command does). mismatch()
+// holds a state to that number, so a state name means the same under either back end.
 export function stateOf(name) {
   const [head, ...rest] = String(name).split('+');
   if (!['3dof', '6dof'].includes(head) || rest.some(r => !['hands', 'controllers'].includes(r)) || new Set(rest).size !== rest.length)
@@ -120,6 +128,7 @@ export function stateOf(name) {
 
 // The host command for one state. Placeholders: {state} {dof} (3 or 6) {hands} (0 or 1) {controllers} (0, 1 or 2)
 // {serial} {package}. Every value comes from a fixed set or is checked here, so the line is safe to hand to sh.
+// sh runs it on the host, so $(( )) arithmetic over the placeholders is worked out before adb sees it.
 export function commandLine(template, state, env) {
   const values = {state: state.name, dof: state.head === '6dof' ? 6 : 3, hands: state.hands ? 1 : 0, controllers: state.controllers,
     serial: env.serial ?? '', package: env.package ?? ''};
@@ -148,7 +157,8 @@ export const deviceControls = {
     name: 'command',
     template: o['device-command'],
     trains: 'Whatever the command changes on the device. The page-script input is switched off (no scripted sources, real ones passed ' +
-      'through), so a state counts only when the browser itself reports the sources, joints and head movement the state asks for.',
+      'through), so a state counts only when the browser itself reports the sources, joints and head movement the state asks for. ' +
+      'With the runtime\'s scripted devices (SIM.md) that is the browser\'s OpenXR input, hand-tracking and pose code.',
     input: {mode: 'add', controllers: 0, hands: false, head: '3dof', triggerEveryMs: 0, padEveryMs: 0},
     async apply(state, io) {
       const said = io.run(commandLine(o['device-command'], state, env));
@@ -158,12 +168,36 @@ export const deviceControls = {
   }),
 };
 
+// The DevTools names of the site permissions a page load needs (read: Chromium at the pin,
+// third_party/blink/public/devtools_protocol/domains/Browser.pdl:38-77, PermissionType; handTracking is
+// HAND_TRACKING in content/browser/devtools/protocol/browser_handler.cc:322-323, the permission
+// content/browser/xr/service/xr_permission_results.cc:95-96 asks for the 'hand-tracking' session feature).
+export const permissionsFor = hands => hands ? ['vr', 'handTracking'] : ['vr'];
+
+// Grants them to one origin. grantPermissions sets the whole list at once and rejects the call for a name it
+// does not know (browser_handler.cc:335), so a browser without handTracking gets vr alone and the record
+// says so. The hands states of that load are recorded as not entered, not as an error, if the session is
+// then not given hand-tracking. An emulator that gives the feature without the permission still counts them.
+export async function grant(call, origin, hands) {
+  const wanted = permissionsFor(hands);
+  try {
+    await call('Browser.grantPermissions', {permissions: wanted, origin});
+    return {granted: wanted};
+  } catch (e) {
+    if (!hands) throw e;
+    await call('Browser.grantPermissions', {permissions: permissionsFor(false), origin});
+    return {granted: permissionsFor(false), refused: `handTracking: ${e.message}`};
+  }
+}
+
 // Why a window of frames does not show the state that was asked for; empty when it does.
 // seen is __pacificXR.window(); moved is the head movement, in metres, that tells 6DoF from 3DoF.
 export function mismatch(state, seen, moved) {
   const why = [];
   if (!(seen?.frames > 0)) return ['no XR frames'];
-  if (state.controllers ? seen.controllers < 1 : seen.controllers > 0) why.push(`${state.controllers ? 'no' : seen.controllers} controller${state.controllers ? '' : 's'} seen`);
+  // The number, not only the presence: a 3DoF state has one controller and a 6DoF state two, under every back end.
+  if (seen.controllers !== state.controllers) why.push(!seen.controllers ? 'no controller seen' :
+    `${seen.controllers} controller${seen.controllers === 1 ? '' : 's'} seen${state.controllers ? `, the state has ${state.controllers}` : ''}`);
   if (state.hands ? seen.hands < 1 : seen.hands > 0) why.push(state.hands ? 'no hand input source seen' : `${seen.hands} hands seen`);
   else if (state.hands && seen.joints < 25) why.push(`the page read ${seen.joints} joint poses in a frame, not 25 or more`);
   if (state.head === '6dof' ? seen.headMoved < moved : seen.headMoved >= moved) why.push(`head moved ${seen.headMoved} m, ${state.head} is ${state.head === '6dof' ? 'at least' : 'under'} ${moved} m`);
@@ -392,7 +426,8 @@ async function main() {
         let script, entered = false;
         const leave = limit => evaluate(c.own ? '__pacificWorkload.exitXR()' : '__pacificInput.end()', false, limit).catch(e => { record.exit = e.message; });
         try {
-          await call('Browser.grantPermissions', {permissions: ['vr'], origin: base});
+          // Hand joints need the hand-tracking site permission as well as the page's request for the feature.
+          record.permissions = await grant(call, base, c.states.some(s => s.hands));
           const config = `globalThis.__pacificInputConfig = ${JSON.stringify({...control.input, ...matrix.input, ...w.input, ...o.input})};`;
           // The observer goes in last, so it sees what the page sees: the scripted sources and the moved head included.
           script = (await page('Page.addScriptToEvaluateOnNewDocument', {source: `${iwer}\n${config}\n${shim}\n${observer}\n${injected}`})).identifier;
@@ -457,7 +492,8 @@ async function main() {
               }
               if (why.length) {
                 step.reason = `not entered within ${matrix.settleSeconds} s: ${why.join('; ')}` +
-                  (state.hands && await evaluate('!!__pacificInput.handsRefused') ? ' (the session was not granted hand-tracking)' : '');
+                  (state.hands && await evaluate('!!__pacificInput.handsRefused') ? ' (the session was not granted hand-tracking)' : '') +
+                  (state.hands && record.permissions.refused ? ` (the browser did not take the hand-tracking permission: ${record.permissions.refused})` : '');
                 continue;
               }
               const t0 = Date.now(), limit = t0 + o['state-timeout'] * 1000, selects = await evaluate('__pacificInput.stats.select');
@@ -536,7 +572,8 @@ async function main() {
       const base = `http://${w.host || '127.0.0.1'}:${sitePort}`;
       let script;
       try {
-        await call('Browser.grantPermissions', {permissions: ['vr'], origin: base});
+        // A page that is asked for hands in its address, or an app whose scripted input has them, needs the hand-tracking permission too.
+        record.permissions = await grant(call, base, /(^|[?&])hands=1(&|$)/.test(`${w.page.split('?')[1] ?? ''}&${o.query ?? ''}`) || !!w.input?.hands);
         const config = w.input ? `globalThis.__pacificInputConfig = ${JSON.stringify(w.input)};` : '';
         script = (await page('Page.addScriptToEvaluateOnNewDocument', {source: `${iwer}\n${config}\n${shim}\n${w.probe ?? ''}\n${injected}`})).identifier;
         if (w.routes?.length) {

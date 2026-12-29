@@ -143,7 +143,37 @@ does so:
 
 It synthesises script-visible input only. It does not exercise the
 OpenXR action path, hand tracking in the runtime, the HID driver, pose
-prediction, or the browser objects those would produce.
+prediction, or the browser objects those would produce. The runtime's
+scripted devices do that part: see "Device control" under the matrix plan.
+
+### What is drawn for an input source, and what is fetched for it
+
+No page fetches a controller or hand model from a CDN, for any profile
+the browser reports. What each does instead:
+
+| Page | A controller, for example `oculus-touch` | A hand |
+| --- | --- | --- |
+| Babylon.js | The page forces the `oculus-go` profile on every input source and points Babylon at the pinned copy of `@webxr-input-profiles/assets` 1.0.20, so Babylon loads `profilesList.json`, `oculus-go/profile.json` and `oculus-go/none.glb` from `build/site` (read: `pages/babylon-interactivity.js:190`, `locks/babylon.json:112-125`). A Touch controller is drawn as a Go controller, with the Go's trigger and touchpad layout | Babylon's hand feature with its default meshes off: one instanced sphere per joint, nothing from `assets.babylonjs.com` (read: the same file, line 186). It removes the controller mesh of a source that has a hand |
+| three.js | The page's own target ray, and a plain box at the grip. The page imports no `XRControllerModelFactory`, which is the three.js part that would fetch a profile and model (read: `pages/three-radiance.js:135-158`) | three's `XRHandPrimitiveModel`, pinned in `locks/three.json`: instanced spheres, no glTF |
+| PlayCanvas | The page's own ray for the first source and a plain box at each grip. The engine has no controller models and names no input-profile host (measured: `grep -c "input-profiles\|profilesList" build/site/vendor/playcanvas/2.25.0/build/playcanvas.min.mjs` gives 0) | One sphere per `XrHand` joint, made by the page |
+
+Measured in the desktop check on 29 December 2026, with
+`PACIFIC_INPUT='{"hands":true,"controllers":2,"head":"6dof"}'` and
+`hands=1`: three.js and PlayCanvas on WebGL2 and WebGPU and Babylon.js on
+WebGL2 each ran with two controllers and two hands seen, 50 joint poses
+read in a frame, no page error and no request off the site
+(`node smoke.mjs`, exit 0 five times). Those sources were scripted ones
+with the `oculus-go` profile. A source the browser itself reports as
+`oculus-touch` has not been in front of any of these pages.
+
+What is left out on purpose: the Touch model and Babylon's Touch layout
+(thumbstick, squeeze, face buttons). To add them, pin
+`oculus-touch/profile.json`, `left.glb` and `right.glb` of the same package
+version in `locks/babylon.json` and stop forcing the Go profile for a
+source whose first profile is pinned. A source whose profile is not
+pinned must keep the forced one: Babylon's fallback for it is a model
+from `controllers.babylonjs.com` (read: that host in the minified
+`babylon.js`).
 
 ## Audio worklets and workers
 
@@ -263,7 +293,8 @@ node train.mjs --plan pgo --seconds 45 --dump --pull out/profraw
 ```
 
 `train.mjs` serves `build/site` to the device through `adb reverse`,
-grants the VR permission to that loopback origin, runs each page in XR
+grants the VR permission to that loopback origin (and the hand-tracking
+permission, for a page load that is to have hands), runs each page in XR
 for the given time, asks the browser to write child-process profiles
 (`NativeProfiling.dumpProfilingDataOfAllProcesses`) and pulls
 `cache/pgo_profiles` as a tar file. It prints one JSON line per run. A
@@ -312,11 +343,13 @@ error.
 at a time: `3dof`, `3dof+controllers`, `3dof+hands+controllers`,
 `3dof+hands`, `6dof+hands`, `6dof+hands+controllers`, `6dof+controllers`,
 `6dof`. A 3DoF state has one controller, as the Oculus Go has; a 6DoF
-state has two. `--states a,b` narrows the list. After each switch the
+state has two. Both device back ends below follow that. `--states a,b`
+narrows the list. After each switch the
 trainer waits up to 5 s for the page to show the state, then counts
 frames. A state counts only if the observer's window for it shows what was
-asked: controllers present or absent, hand sources present with at least
-25 joint poses read by the page in a frame, or no hands, and a head that
+asked: the state's number of controllers (none, one or two), hand sources
+present with at least 25 joint poses read by the page in a frame, or no
+hands, and a head that
 moved at least 0.05 m (6DoF) or less than that (3DoF). A state the device
 cannot enter costs the 5 s, not the frames, and is recorded with the
 reason. `--state-timeout` (120 s) bounds a state that draws too slowly.
@@ -332,18 +365,145 @@ reason. `--state-timeout` (120 s) bounds a state that draws too slowly.
 - `command` runs a host command for each state and switches the page
   script off (no scripted sources, real ones passed through). Placeholders:
   `{state}`, `{dof}` (3 or 6), `{hands}` (0 or 1), `{controllers}` (0, 1 or
-  2), `{serial}`, `{package}`. `--device-settle-ms` waits after it.
+  2), `{serial}`, `{package}`. `sh` runs the line on the host, so `$(( ))`
+  arithmetic over the placeholders is worked out there.
+  `--device-settle-ms` waits after it.
+
+The command that goes with this tree is the one for the runtime's scripted
+devices, [`PACIFIC_SIM`](../../../platform/pacific/monado/service/SIM.md):
+a Monado service build that presents a moving head position, Touch
+controllers and hands, switched by the property `debug.pacific.sim`. Its
+value is a sum: 1 for 6DoF, 2 for controllers, 4 for hands, 8 for the
+right controller alone.
 
 ```sh
-node train.mjs --plan matrix --device command --device-settle-ms 500 \
-  --device-command 'adb -s {serial} shell setprop debug.xr.sim {dof},{hands},{controllers}'
+adb -s PACIFICRAM shell toolbox setprop debug.pacific.sim 0
+adb -s PACIFICRAM shell am force-stop org.freedesktop.monado.openxr_runtime
+# start the pgo-gen browser now, with the flags above, then:
+node stage.mjs
+node train.mjs --plan matrix --device command --device-settle-ms 500 --dump --pull out/profraw \
+  --device-command 'adb -s {serial} shell toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))'
+adb -s PACIFICRAM shell 'toolbox setprop debug.pacific.sim ""'
 ```
 
-The property name is an example; no runtime-side simulator exists in
-this tree to try it against (not tested beyond the host command being
-built and run: `node --test`, "device control"). A third back end is one
-entry in `deviceControls` in `train.mjs`. No back end vouches for itself:
-the check is always what the page saw.
+The first two lines come before the browser starts: the runtime takes the
+scripted devices on only if the property is there when its service
+starts, and the browser connects to the runtime when it looks for one.
+The last line, and a restart of the service, take them away again.
+`setprop` is a `toolbox` tool on Android 14, and the guest image has
+`toolbox` and no `setprop` link, so the lines name `toolbox` (read: AOSP
+`android-14.0.0_r1`, `system/core/toolbox/tools.h` and `toolbox.c:48-52`;
+`../../../platform/pacific/linux44/stage_framework.py:30`). Not run on the
+guest. `train.mjs` stops with the command's error if it fails.
+
+Whoever can set that property drives every session on a simulator build:
+the `adb` shell and system apps, and on the lab image, which boots with
+SELinux permissive, any process. Keep the build on the lab image and off
+any headset a person uses ([SIM.md](../../../platform/pacific/monado/service/SIM.md)).
+
+| State | `{dof}` | `{controllers}` | `{hands}` | Value set |
+| --- | --- | --- | --- | --- |
+| `3dof` | 3 | 0 | 0 | 0 |
+| `3dof+controllers` | 3 | 1 | 0 | 10 |
+| `3dof+hands+controllers` | 3 | 1 | 1 | 14 |
+| `3dof+hands` | 3 | 0 | 1 | 4 |
+| `6dof+hands` | 6 | 0 | 1 | 5 |
+| `6dof+hands+controllers` | 6 | 2 | 1 | 7 |
+| `6dof+controllers` | 6 | 2 | 0 | 3 |
+| `6dof` | 6 | 0 | 0 | 1 |
+
+(measured: `node --test`, "the documented command sets the runtime
+simulator's property for every state", which runs the line through `sh`
+with `adb` replaced by `echo`.)
+
+**One controller or two.** The trainer says a 3DoF state has one
+controller. The simulator's first version always presented two. The
+simulator was changed, not the trainer: it gained the value 8, "the right
+controller alone". The reason is that the state is a statement about the
+headset this build is for. A Go session has one controller, so the
+browser code to train is the one-source path, with the other hand's
+actions inactive; and a state name must mean the same thing under both
+back ends, or their records cannot be compared. `page-script` is
+unchanged. With hands as well, the left hand is then a bare hand and the
+right hand holds the controller. The check holds a state to its number:
+a 3DoF controller state with two controllers seen, or a 6DoF one with one,
+is recorded as not entered with that reason (`node --test`, "a state
+counts only when the frames show it"). Before this it accepted any number
+from one up, and a run of the `command` back end against a browser that
+already had two controllers counted `3dof+controllers` with two.
+
+The one controller is a Touch, which is not what a Go will give. Chromium
+binds no `oculus/go_controller` profile, so a Go controller can reach it
+only as `khr/simple_controller`: a `generic-button` source with select and
+no thumbstick, squeeze or face buttons (read:
+`device/vr/openxr/openxr_interaction_profiles.cc:72-73, 294-304`). The
+Touch state trains the general one-source path and the gamepad code. The
+simple-controller path is not trained by any state here; SIM.md says what
+a state for it needs.
+
+The `3dof` state under the simulator is not the ordinary build's 3DoF in
+one respect: the viewer is 1.6 m higher in every reference space, `local`
+included (measured on the host: viewer in `LOCAL` at y = 0.00 m with the
+value 0, y = -1.60 m without the property).
+
+**What the browser gives, as far as it is read.** Chromium at the pin
+makes one input source per hand. A hand that holds a controller while its
+joints are tracked is one source with the controller's profiles, a
+gamepad and an `XRHand` (read: `device/vr/openxr/openxr_input_helper.cc:180`
+and `third_party/blink/renderer/modules/xr/xr_input_source.cc:262-271`).
+The observer therefore counts such a source as a controller and as a
+hand; a source with a hand and only hand profiles is a hand alone
+(`node --test`, `xr-status.test.mjs`). Under `page-script` a controller
+and a hand are always separate sources, so its counts are as before.
+
+Two things a record can show at a switch, neither a fault of the page
+(read in Chromium at the pin; no browser was run):
+
+- A `select` nobody made. If a switch takes a source away while its
+  trigger is pressed, the page gets `selectend`; the browser keeps the
+  pressed flag for that hand, and the first frame in which the hand has a
+  source again it reports a click: `selectstart`, `select` and `selectend`
+  in one frame, with user activation
+  (`device/vr/openxr/openxr_input_helper.cc:144-146, 164-167`,
+  `third_party/blink/renderer/modules/xr/xr_input_source.cc:333-362, 471-472, 632-644`).
+  The scripted trigger is pressed about 0.6 s in every 4 s, so about one
+  switch in seven that removes a source lands in a press, at most.
+- One frame of the old profile list. When the kind of source in a hand
+  changes, the runtime reports the new profile at the next sync, and the
+  browser renews its profile list only when it polls the profile-changed
+  event (`device/vr/openxr/openxr_api_wrapper.cc:1698-1703`), so a frame
+  can carry the new source under the old profiles before it is replaced.
+
+**The hand-tracking permission.** A session is given `hand-tracking` only
+if the site holds the permission (read:
+`content/browser/xr/service/xr_permission_results.cc:95-96`). Its DevTools
+name is `handTracking` (read:
+`third_party/blink/public/devtools_protocol/domains/Browser.pdl:52` and
+`content/browser/devtools/protocol/browser_handler.cc:322-323`). For a
+page load whose states include hands the trainer grants `vr` and
+`handTracking` together, because `Browser.grantPermissions` sets the
+whole list. A browser that rejects the name gets `vr` alone; the record's
+`permissions` then carries `refused`, and the hands states are recorded
+as not entered if the session is then not given `hand-tracking`. The
+permission exists in the browser only where its
+OpenXR backend is on (read:
+`components/embedder_support/permission_context_utils.cc:114-119` and
+`device/vr/public/cpp/features.cc:66-87`), which the `OpenXR` feature in
+the launch flags above does on the headset. Measured on desktop Chromium
+158, which has no OpenXR backend: the name is known and the grant is
+refused with "Permission can't be granted in current context", where a
+made-up name gets "Unknown permission type"; the trainer fell back to
+`vr`, recorded the refusal, and the cells run under emulation still
+counted all eight states, because the emulator gives the session feature
+without the site permission. A refusal in the record therefore does not
+by itself mean the hands states were lost.
+Not checked on the headset: Android adds an operating-system permission
+for hand tracking on what it calls an XR device (read:
+`components/permissions/android/java/src/org/chromium/components/permissions/PermissionUtil.java:112-114`);
+whether the guest counts as one is not known.
+
+A third back end is one entry in `deviceControls` in `train.mjs`. No back
+end vouches for itself: the check is always what the page saw.
 
 **Records.** One JSON line per page load: `requested` and `active` (API,
 multiview, reference space, views, session output), `reported` (the page's
@@ -440,19 +600,58 @@ a headset result.
 | Samples / WebGL2 / multiview | `proj-multiview` did not start, for the inline-session reason | as the engine WebGL2 multiview cells. Without the extension the page keeps its button disabled and the cell is recorded as `notValid`, not as an error |
 | Samples / WebGPU / multiview | no page in the plan | a sample that draws two views in one WebGPU pass. The lab's view-instancing sample patch (`../chromium-build/series.json`, `view-instancing-sample`) is the candidate; it is served by the samples harness, not staged here |
 
-Input states under `page-script`:
+The runtime simulator does not change which cells are valid: a cell is
+engine, graphics API and multiview, and the table above stands with it or
+without it. It changes what the eight input states inside a cell train,
+and it has run nowhere but on a Linux host:
 
-- Controller states and head states need nothing from the device.
-- Hands states need a session that was granted `hand-tracking`. The
-  emulator grants it. Whether Chromium grants it on the Oculus Go, whose
-  runtime has no hand tracking, is not tested; if it does not, the four
-  hands states are recorded as not entered, with that reason. Two ways to
-  fill them: a runtime that offers hand tracking, driven through
-  `--device command`; or `--input '{"handsNeedFeature":false}'`, which
-  gives the page scripted hands without the grant. three.js, PlayCanvas
-  and the samples read hands from the input sources. Babylon attaches a
-  feature only when the session lists it (read for `layers` in the
-  minified `babylon.js`; not tested for `hand-tracking`).
+| Input states | `page-script` | `command` with the runtime simulator |
+| --- | --- | --- |
+| Head, 3DoF and 6DoF | The viewer pose is asked for in an offset reference space. Emulation: counted. Trains the browser's offset-space arithmetic, not tracking | The runtime moves the head ±0.15 m and sets the tracked bit; the browser's own pose code and `emulatedPosition` carry it. Runtime side measured on the host. Browser side read. Headset: not tested |
+| Controllers: one in 3DoF, two in 6DoF | Scripted `oculus-go` sources inside the page. Emulation: counted. No browser C++ input code | The runtime presents `oculus/touch_controller` devices; the browser reports `oculus-touch` sources through its OpenXR action code. Runtime side measured on the host. Browser side read. Headset: not tested |
+| Hands | Scripted sources with 25 joints, only in a session granted `hand-tracking`. Emulation: counted | The runtime's hand trackers and `ext/hand_interaction_ext`; the browser's hand tracker and `XRHand`. Needs the `hand-tracking` permission, which the trainer now grants. Runtime side measured on the host. Browser side read. Headset: not tested |
+| Hands and controllers together | Separate controller and hand sources | One source per hand: the controller's profiles with an `XRHand`. In 3DoF the left source is a bare hand. Runtime side measured on the host. Browser side read. Headset: not tested |
+
+"Measured on the host" is the simulator's own check, `sim-host/run.sh`
+beside its note: an OpenXR client with the shape of Chromium's input
+code (one action set per hand, a press, value and touch action per
+button) that makes Chromium's suggestions for the simple controller,
+Touch, Touch Plus, Touch Pro and EXT hand interaction saw the profile,
+trigger, squeeze or grasp, thumbstick, active joints, grip pose and head
+position each value calls for, in process and across the service IPC.
+It does not suggest Chromium's seven other profiles. No browser was in
+that check.
+
+Not tested with the simulator, anywhere: the Android build of the
+variant, a session on the headset, any page of this directory against
+sources the browser reports, the frame mix of an instrumented browser
+with real input, and whether a state settles within the 5 s the trainer
+allows. The first recording run should be `--plan matrix --only
+three-radiance-webgl2 --frames 120` with the command above, read state by
+state.
+
+Hands, under either back end:
+
+- Hands states need a session that was granted `hand-tracking`, and that
+  needs the site permission. The emulator grants the feature. On the
+  headset the trainer grants the permission (above); before that change
+  it granted only `vr`.
+- With an ordinary runtime build Chromium is likely to grant the feature
+  and then find no hands: it offers hand input when the runtime lists
+  `XR_EXT_hand_tracking` and a hand-interaction extension (read:
+  `device/vr/openxr/openxr_hand_tracker.cc:234-251`), which this Monado
+  lists with or without the simulator (measured on the host), while
+  creating a hand tracker fails without it (measured on the host).
+  Inferred, not tested on the headset. Under `page-script` the scripted
+  hands then appear, since the feature was granted; under `command` the
+  four hands states are recorded as not entered.
+- Two ways to fill the hands states: the simulator through `--device
+  command`, which is the only one that runs the browser's hand code; or
+  `page-script`, with `--input '{"handsNeedFeature":false}'` if the
+  session is not given the feature.
+- three.js, PlayCanvas and the samples read hands from the input sources.
+  Babylon attaches a feature only when the session lists it (read for
+  `layers` in the minified `babylon.js`; not tested for `hand-tracking`).
 
 In the emulation run, the pointer click on a sample's button started the
 session on five pages. On the five that hold an inline session the click
@@ -585,8 +784,11 @@ Known gaps:
   emulation, which lacks WebXR layers for WebGL, and not on a headset in
   any record here. The code that reports it active is tested only against
   stand-in objects (`node --test`, `xr-status.test.mjs`).
-* The 6DoF states move the viewer through an offset reference space. That
-  exercises the browser's offset-space arithmetic, not positional tracking.
+* The 6DoF states of `page-script` move the viewer through an offset
+  reference space. That exercises the browser's offset-space arithmetic,
+  not positional tracking. The runtime simulator moves the head itself.
+* The runtime simulator has passed a host check only. Nothing in this
+  directory has run against it.
 * The matrix plan leaves out `audio-worklet-webgl2` and
   `babylon-tick-webgpu`. They stay in the `pgo` plan.
 
