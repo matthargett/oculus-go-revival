@@ -15,6 +15,11 @@
 // With CHAIN_LAYER unset the same code runs with no layer, which is the baseline for a comparison.
 //
 //   CHAIN_LAYER   layer library to load (soname or path); unset = none
+//   CHAIN_FIND    layer library the loader finds and does not use unless the application asks for it, as
+//                 Android's loader does with a file in /data/local/debug/vulkan: its layers are listed by
+//                 vkEnumerateInstanceLayerProperties, and the library is put in the chain when
+//                 ppEnabledLayerNames of vkCreateInstance names one of them. A name that no library has
+//                 fails vkCreateInstance with VK_ERROR_LAYER_NOT_PRESENT, as it does on Android.
 //   CHAIN_MAP     library to map and not use, so that a run without the layer has the same address
 //                 space as a run with it and the two command streams can be compared byte for byte
 //   CHAIN_TRACE   file that gets one line per traced command as the driver receives it
@@ -45,6 +50,8 @@ extern "C" { __attribute__((visibility("hidden"))) void *vkshim_slots[COUNT]; }
 static Device *hal; static VkInstance g_inst; static PFN_vkGetDeviceProcAddr g_gdpa;
 static PFN_vkGetInstanceProcAddr g_topGipa; static PFN_vkGetDeviceProcAddr g_topGdpa;   // the layer's, or the bottom's
 static bool g_layer; static FILE *g_trace;
+static PFN_vkGetInstanceProcAddr g_foundGipa; static PFN_vkGetDeviceProcAddr g_foundGdpa;      // of the CHAIN_FIND library
+static VkLayerProperties g_found[4]; static uint32_t g_foundCount; static char g_loaded[VK_MAX_EXTENSION_NAME_SIZE];
 static uintptr_t g_instKey, g_devKey;      // what the loader writes over the driver's dispatch magic
 
 extern "C" __attribute__((visibility("hidden"))) void vkshim_missing_c(unsigned idx) {
@@ -156,7 +163,8 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL bottomGdpa(VkDevice dev,const ch
     return below;
 }
 static VKAPI_ATTR VkResult VKAPI_CALL bCreateInstance(const VkInstanceCreateInfo *ci,const VkAllocationCallbacks *a,VkInstance *out) {
-    VkResult r=hal->create(ci,a,out);
+    VkInstanceCreateInfo mine=*ci; mine.enabledLayerCount=0; mine.ppEnabledLayerNames=nullptr;      // layers are the loader's business
+    VkResult r=hal->create(&mine,a,out);
     if(r!=VK_SUCCESS) return r;
     mark(*out,&g_instKey); g_inst=*out;
     g_gdpa=reinterpret_cast<PFN_vkGetDeviceProcAddr>(hal->proc(g_inst,"vkGetDeviceProcAddr"));
@@ -178,24 +186,46 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL bottomGipa(VkInstance inst,const
     return hal->proc(inst?inst:g_inst,name);
 }
 
-static bool openLayer() {
-    static bool tried; if(tried) return true; tried=true;
-    g_topGipa=bottomGipa; g_topGdpa=bottomGdpa;
-    if(const char *only=getenv("CHAIN_MAP")) if(*only && !dlopen(only,RTLD_NOW|RTLD_LOCAL)) fprintf(stderr,"[chainvk] dlopen %s failed: %s\n",only,dlerror());
-    const char *path=getenv("CHAIN_LAYER"); if(!path||!*path) return true;
+// Open a layer library and look up the names Android's loader looks up. lp gets its layers (at most four).
+static bool openLibrary(const char *path,PFN_vkGetInstanceProcAddr *gipa,PFN_vkGetDeviceProcAddr *gdpa,VkLayerProperties *lp,uint32_t *count) {
     void *lib=dlopen(path,RTLD_NOW|RTLD_LOCAL);
     if(!lib) { fprintf(stderr,"[chainvk] dlopen %s failed: %s\n",path,dlerror()); return false; }
     auto layers=reinterpret_cast<PFN_vkEnumerateInstanceLayerProperties>(dlsym(lib,"vkEnumerateInstanceLayerProperties"));
     auto exts=reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(dlsym(lib,"vkEnumerateInstanceExtensionProperties"));
-    auto gipa=reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib,"vkGetInstanceProcAddr"));
-    auto gdpa=reinterpret_cast<PFN_vkGetDeviceProcAddr>(dlsym(lib,"vkGetDeviceProcAddr"));
-    if(!layers||!exts||!gipa||!gdpa) { fprintf(stderr,"[chainvk] %s lacks a name Android's loader needs\n",path); return false; }
-    uint32_t n=0; VkLayerProperties lp[4]; layers(&n,nullptr); if(n>4) n=4; layers(&n,lp);
+    *gipa=reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib,"vkGetInstanceProcAddr"));
+    *gdpa=reinterpret_cast<PFN_vkGetDeviceProcAddr>(dlsym(lib,"vkGetDeviceProcAddr"));
+    if(!layers||!exts||!*gipa||!*gdpa) { fprintf(stderr,"[chainvk] %s lacks a name Android's loader needs\n",path); return false; }
+    uint32_t n=0; layers(&n,nullptr); if(n>4) n=4; layers(&n,lp);
     uint32_t en=1; VkResult er=n?exts(lp[0].layerName,&en,nullptr):VK_ERROR_LAYER_NOT_PRESENT;
     fprintf(stderr,"[chainvk] layer %s: %u layer(s), first \"%s\", its instance extensions: result %d count %u\n",path,n,n?lp[0].layerName:"",(int)er,en);
     if(!n||er!=VK_SUCCESS) return false;
+    *count=n;
+    return true;
+}
+static bool openLayer() {
+    static bool tried; if(tried) return true; tried=true;
+    g_topGipa=bottomGipa; g_topGdpa=bottomGdpa;
+    if(const char *only=getenv("CHAIN_MAP")) if(*only && !dlopen(only,RTLD_NOW|RTLD_LOCAL)) fprintf(stderr,"[chainvk] dlopen %s failed: %s\n",only,dlerror());
+    if(const char *find=getenv("CHAIN_FIND")) if(*find && !openLibrary(find,&g_foundGipa,&g_foundGdpa,g_found,&g_foundCount)) g_foundCount=0;
+    const char *path=getenv("CHAIN_LAYER"); if(!path||!*path) return true;
+    VkLayerProperties lp[4]; uint32_t n=0; PFN_vkGetInstanceProcAddr gipa; PFN_vkGetDeviceProcAddr gdpa;
+    if(!openLibrary(path,&gipa,&gdpa,lp,&n)) return false;
+    snprintf(g_loaded,sizeof g_loaded,"%s",lp[0].layerName);
     g_topGipa=gipa; g_topGdpa=gdpa; g_layer=true;
     return true;
+}
+// The layers the application named: one of the CHAIN_FIND library goes into the chain, the CHAIN_LAYER one is there already.
+static VkResult enableNamed(const VkInstanceCreateInfo *ci) {
+    for(uint32_t i=0;i<ci->enabledLayerCount;++i) {
+        const char *name=ci->ppEnabledLayerNames[i]; bool known=g_layer && !strcmp(name,g_loaded);
+        for(uint32_t k=0;k<g_foundCount && !known;++k) if(!strcmp(name,g_found[k].layerName)) {
+            if(g_layer) { fprintf(stderr,"[chainvk] one layer at a time: %s is loaded, %s was asked for\n",g_loaded,name); return VK_ERROR_LAYER_NOT_PRESENT; }
+            g_topGipa=g_foundGipa; g_topGdpa=g_foundGdpa; g_layer=true; snprintf(g_loaded,sizeof g_loaded,"%s",name); known=true;
+            fprintf(stderr,"[chainvk] loaded layer %s at the application's request\n",name);
+        }
+        if(!known) { fprintf(stderr,"[chainvk] failed to find layer %s\n",name); return VK_ERROR_LAYER_NOT_PRESENT; }
+    }
+    return VK_SUCCESS;
 }
 
 extern "C" {
@@ -204,7 +234,14 @@ EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkEnumerateInstanceExtensionProperties(con
     if(!openHal()) return VK_ERROR_INITIALIZATION_FAILED;
     return hal->enumerate(layer,n,p);
 }
-EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkEnumerateInstanceLayerProperties(uint32_t *n,VkLayerProperties *) { *n=0; return VK_SUCCESS; }
+EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkEnumerateInstanceLayerProperties(uint32_t *n,VkLayerProperties *p) {
+    if(!openHal()||!openLayer()) return VK_ERROR_INITIALIZATION_FAILED;
+    if(!p) { *n=g_foundCount; return VK_SUCCESS; }
+    uint32_t give=*n<g_foundCount?*n:g_foundCount;
+    for(uint32_t i=0;i<give;++i) p[i]=g_found[i];
+    *n=give;
+    return give<g_foundCount?VK_INCOMPLETE:VK_SUCCESS;
+}
 EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkEnumerateInstanceVersion(uint32_t *v) {
     if(!openHal()) return VK_ERROR_INITIALIZATION_FAILED;
     auto f=reinterpret_cast<PFN_vkEnumerateInstanceVersion>(hal->proc(VK_NULL_HANDLE,"vkEnumerateInstanceVersion"));
@@ -213,6 +250,7 @@ EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkEnumerateInstanceVersion(uint32_t *v) {
 }
 EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkCreateInstance(const VkInstanceCreateInfo *ci,const VkAllocationCallbacks *a,VkInstance *out) {
     if(!openHal()||!openLayer()) return VK_ERROR_INITIALIZATION_FAILED;
+    if(VkResult named=enableNamed(ci)) return named;
     VkLayerInstanceLink link{nullptr,bottomGipa,nullptr};
     VkLayerInstanceCreateInfo li{}; li.sType=VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO; li.pNext=ci->pNext; li.function=VK_LAYER_LINK_INFO; li.u.pLayerInfo=&link;
     VkInstanceCreateInfo mine=*ci; if(g_layer) mine.pNext=&li;

@@ -6,6 +6,8 @@
   python3 -I dump.py scissors DUMP [SUBMISSION]   the scissor rectangle the GPU holds at each draw, in the order it runs them
   python3 -I dump.py same DUMP_A DUMP_B COUNT     compare the first COUNT submissions word for word
                                                   (GPU addresses may all be moved by one number of pages, see below)
+  python3 -I dump.py words DUMP [FIRST [COUNT]]   command words and buffers of COUNT submissions from FIRST on
+                                                  (default: all from submission 1; 0 is the test's set-up)
 
 A "wait" is CP_WAIT_FOR_IDLE followed by CP_REG_TO_MEM inside a buffer that holds draws: what the
 driver writes for vkCmdWriteTimestamp in a render pass. The driver may run a pass's draws more than
@@ -215,6 +217,14 @@ def main(argv):
         return 0 if a == b and na == count else 1
     subs = load(argv[2])
     keys = list(subs)
+    if argv[1] == 'words':
+        first = int(argv[3]) if len(argv) > 3 else 1
+        chosen = keys[first:first + int(argv[4])] if len(argv) > 4 else keys[first:]
+        words = [sum(len(w) for _, _, w in subs[k]) for k in chosen]
+        bufs = [len(subs[k]) for k in chosen]
+        each = str(words[0]) if len(set(words)) == 1 else f'{min(words)}..{max(words)}' if words else '-'
+        print(f'submissions={len(chosen)} words={sum(words)} buffers={sum(bufs)} words_per_submission={each}')
+        return 0
     n = int(argv[3]) if len(argv) > 3 else 2
     if argv[1] == 'scissors':
         print(' | '.join('; '.join(run) for run in scissors(subs[keys[n]])))

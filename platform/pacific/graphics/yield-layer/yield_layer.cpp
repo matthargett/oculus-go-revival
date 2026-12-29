@@ -12,13 +12,18 @@
 //           draws, each scissored to one horizontal strip, with a timestamp between them.
 //
 // Controls, read once per device: Android system properties debug.go.yield.every (N),
-// debug.go.yield.split (K), debug.go.yield.log (0/1), debug.go.yield.proc and debug.go.yield.notproc
-// (text: act only in, or not in, a process whose name contains it); the environment variables
-// GO_YIELD_EVERY, GO_YIELD_SPLIT, GO_YIELD_LOG, GO_YIELD_PROC and GO_YIELD_NOTPROC mean the same and
-// win when set. With both N and K off, or in a process the last two rule out, the layer hands the
-// application the next layer's own device functions and does nothing.
+// debug.go.yield.split (K), debug.go.yield.budget (strips one subpass may be given), debug.go.yield.log
+// (0/1), debug.go.yield.proc and debug.go.yield.notproc (text: act only in, or not in, a process whose
+// name contains it) and debug.go.yield.live (0/1); the environment variables GO_YIELD_EVERY,
+// GO_YIELD_SPLIT, GO_YIELD_BUDGET, GO_YIELD_LOG, GO_YIELD_PROC, GO_YIELD_NOTPROC and GO_YIELD_LIVE mean
+// the same and win when set. With N, K and live off, or in a process the process controls rule out, the
+// layer hands the application the next layer's own device functions and does nothing.
+// A device created with live set is active whatever N and K are, with everything split mode needs in
+// place, and reads N, K and the budget again about twice a second from its queue-submit and present
+// hooks (pollLive). A recording takes the three values when it begins and keeps them to its end.
 // One line is logged per vkCreateDevice (logcat tag GoYield) with the process name and pid, saying
-// whether the layer is active for that device and why not when it is not.
+// whether the layer is active for that device and why not when it is not, and one per change of a
+// live device's values.
 // Built with -DGOYIELD_HAL the same code is a driver module that wraps the real one (end of file).
 // README.md has the design, the limits and the test evidence.
 #include <vulkan/vulkan.h>
@@ -32,6 +37,8 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <string>
+#include <time.h>
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
@@ -181,7 +188,17 @@ struct DeviceData {
     VkDevice device{};
     PFN_vkGetDeviceProcAddr next = nullptr;
     DeviceTable t;
-    Config cfg;
+    // Fixed at vkCreateDevice.
+    Config cfg;              // what the controls said then; cfg.log is the log control for the device's life
+    bool on = false;         // the layer acts for this device: its hooks are in the application's way
+    bool prepared = false;   // what split mode needs is kept: shader modules, pipelines, the scissor (K set then, or live)
+    bool live = false;       // the values below are read again while the device lives
+    std::string liveFile;    // GO_YIELD_LIVE_FILE, or empty: the controls themselves are read again
+    uint64_t liveIntervalNs = 0;
+    // every, split and the budget control as a recording takes them at vkBeginCommandBuffer (packValues). Written
+    // at vkCreateDevice and, for a live device, by pollLive.
+    std::atomic<uint64_t> values{0};
+    LivePoll livePoll;                   // which call reads them again: one thread at a time, once per interval
     std::vector<bool> familyHasTimestamps;
     Totals totals;
     std::atomic<uint32_t> wantedCap{0};   // the largest query pool a recording of this device asked for
@@ -203,6 +220,7 @@ struct CbState {
     bool primary = true, timestamps = false;
 
     // this recording
+    uint32_t every = 0, split = 0, budget = kBudgetDefault;   // the device's values when the recording began
     bool yieldOk = false;          // inside a subpass of this primary command buffer whose draws are recorded inline
     uint8_t whyNot = R_NOPASS;
     uint32_t views = 1;            // queries one timestamp takes in the current subpass
@@ -216,7 +234,7 @@ struct CbState {
     bool appValid = false, curValid = false;
     VkRect2D app{}, cur{};         // the scissor the application last set; the scissor the driver holds
 
-    uint32_t stripsInSubpass = 0;  // strips the current subpass was given (kStripsPerSubpass)
+    uint32_t stripsInSubpass = 0;  // strips the current subpass was given (of its budget)
 
     QPool q;                       // owned by this command buffer between recordings
     uint32_t wantCap = kQueriesFirst;   // the size its pool should have at the next recording
@@ -318,7 +336,15 @@ void flush(CbState &s) {
         add(t.noSplit[i], s.n.noSplit[i]);
     }
 }
-void summary(DeviceData &d, const char *when) {
+inline uint64_t monotonicNs() {
+    timespec t{};
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return uint64_t(t.tv_sec) * 1000000000ull + uint64_t(t.tv_nsec);
+}
+// One line: the values in force, the CLOCK_MONOTONIC time in nanoseconds, and the counters since the device was
+// created. The counters only grow, so the difference of two lines is what happened between them.
+void summary(DeviceData &d, const char *when, uint64_t now = monotonicNs()) {
+    const Config v = unpackValues(d.values.load(std::memory_order_relaxed));
     char a[512] = "", b[512] = "";
     size_t na = 0, nb = 0;
     for (int i = 1; i < R_COUNT; ++i) {
@@ -326,12 +352,42 @@ void summary(DeviceData &d, const char *when) {
         if (x && na < sizeof a) na += snprintf(a + na, sizeof a - na, " %s=%llu", reasonName(i), (unsigned long long)x);
         if (y && nb < sizeof b) nb += snprintf(b + nb, sizeof b - nb, " %s=%llu", reasonName(i), (unsigned long long)y);
     }
-    say("%s every=%u split=%u submits=%llu presents=%llu draws=%llu stamps=%llu queries=%llu split_draws=%llu strips=%llu unstamped:%s uncut:%s",
-        when, d.cfg.every, d.cfg.split, (unsigned long long)d.totals.submits.load(), (unsigned long long)d.totals.presents.load(),
+    say("%s every=%u split=%u budget=%u t=%llu submits=%llu presents=%llu draws=%llu stamps=%llu queries=%llu split_draws=%llu strips=%llu unstamped:%s uncut:%s",
+        when, v.every, v.split, v.budget, (unsigned long long)now, (unsigned long long)d.totals.submits.load(), (unsigned long long)d.totals.presents.load(),
         (unsigned long long)d.totals.draws.load(), (unsigned long long)d.totals.stamps.load(), (unsigned long long)d.totals.queries.load(),
         (unsigned long long)d.totals.split.load(), (unsigned long long)d.totals.strips.load(), na ? a : " none", nb ? b : " none");
 }
-constexpr uint64_t kLogEvery = 600;   // frames: presents when the device presents, queue submits otherwise
+constexpr uint64_t kLogEvery = 120;   // frames: presents when the device presents, queue submits otherwise
+
+// The values of a live device as its source has them now: the file when one was named, else the controls.
+// False when the file cannot be read or does not hold two or three numbers; *c is then untouched.
+bool readLiveValues(const DeviceData &d, Config *c) {
+    if (!d.liveFile.empty()) {
+        int fd = open(d.liveFile.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) return false;
+        char text[96];
+        ssize_t n = read(fd, text, sizeof text);
+        close(fd);
+        return n > 0 && size_t(n) < sizeof text && parseLiveText(text, size_t(n), c);
+    }
+    *c = makeConfig(control("debug.go.yield.every", "GO_YIELD_EVERY", kMaxEvery), control("debug.go.yield.split", "GO_YIELD_SPLIT", kMaxSplit), c->log,
+                    control("debug.go.yield.budget", "GO_YIELD_BUDGET", kMaxBudget));
+    return true;
+}
+// A live device: read the values again when the interval has passed, and log a change. Called from the
+// queue-submit and present hooks and from nowhere else; nothing on a recording path reads a property, a file or
+// the clock. A recording that began before the change keeps the values it began with.
+void pollLive(DeviceData &d) {
+    uint64_t now = monotonicNs();
+    if (!d.livePoll.begin(now, d.liveIntervalNs)) return;   // too soon, or another thread is reading
+    const Config was = unpackValues(d.values.load(std::memory_order_relaxed), d.cfg.log);
+    Config next = was;
+    if (readLiveValues(d, &next)) {
+        d.values.store(packValues(next), std::memory_order_relaxed);
+        if (!sameValues(was, next)) summary(d, "changed", now);   // whatever the log control says
+    }
+    d.livePoll.end();
+}
 
 // ---------------------------------------------------------------------------------------------
 // Query pools
@@ -389,6 +445,7 @@ void learn(CbState &s) {
 // Called outside a render pass, before one begins whose draws are recorded inline.
 void prepareQueries(CbState &s) {
     if (s.resetDone || !s.primary || !s.timestamps) return;
+    if (!s.every && !s.split) return;   // a live device whose values were both off when this recording began
     DeviceData &d = *s.dev;
     learn(s);
     uint32_t want = s.wantCap;
@@ -422,6 +479,10 @@ inline bool stamp(CbState &s) {
 
 void resetRecording(CbState &s) {
     flush(s);
+    const Config v = unpackValues(s.dev->values.load(std::memory_order_relaxed));
+    s.every = v.every;
+    s.split = v.split;
+    s.budget = v.budget;
     s.yieldOk = false;
     s.whyNot = s.primary ? R_NOPASS : R_SECONDARY;
     s.views = 1;
@@ -474,12 +535,11 @@ inline void syncScissor(CbState &s) {
     s.curValid = true;
 }
 inline void beforeDraw(CbState &s) {
-    const Config &c = s.dev->cfg;
     ++s.n.draws;
-    if (c.splitting()) syncScissor(s);
-    if (!c.stamping()) return;
+    if (s.dev->prepared) syncScissor(s);
+    if (!s.every) return;
     if (!s.yieldOk) ++s.n.noStamp[s.whyNot];
-    else if (s.sinceWait >= c.every && !stamp(s)) ++s.n.noStamp[R_EXHAUSTED];
+    else if (s.sinceWait >= s.every && !stamp(s)) ++s.n.noStamp[R_EXHAUSTED];
 }
 inline void afterDraw(CbState &s) { ++s.sinceWait; }
 
@@ -495,8 +555,8 @@ bool trySplit(CbState &s, uint32_t vertexCount, uint32_t instanceCount, uint32_t
     else if (!s.pipe.forced && !s.appValid) why = R_SCISSOR;
     else {
         whole = s.pipe.forced ? s.pipe.staticScissor : s.app;
-        if (!intersect(whole, s.area, &inside) || (k = stripCount(inside, d.cfg.split)) < 2) why = R_SMALL;
-        else if (!withinStripBudget(s.stripsInSubpass, k)) why = R_BUDGET;
+        if (!intersect(whole, s.area, &inside) || (k = stripCount(inside, s.split)) < 2) why = R_SMALL;
+        else if (!withinStripBudget(s.stripsInSubpass, k, s.budget)) why = R_BUDGET;
         else {
             stamps = k - 1 + (s.sinceWait ? 1 : 0);   // one before the first strip unless the GPU has just drained
             if (!s.cursor.has(stamps * s.views)) {
@@ -523,7 +583,7 @@ bool trySplit(CbState &s, uint32_t vertexCount, uint32_t instanceCount, uint32_t
     d.t.CmdSetScissor(s.cb, 0, 1, &whole);   // what the application or its pipeline had
     s.cur = whole;
     s.curValid = true;
-    s.sinceWait = d.cfg.stamping() ? d.cfg.every : 1;   // the last strip is heavy: wait before whatever follows
+    s.sinceWait = s.every ? s.every : 1;   // the last strip is heavy: wait before whatever follows
     return true;
 }
 
@@ -533,7 +593,7 @@ bool trySplit(CbState &s, uint32_t vertexCount, uint32_t instanceCount, uint32_t
 VKAPI_ATTR void VKAPI_CALL CmdDraw(VkCommandBuffer cb, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) {
     CbState *s = stateOf(cb);
     if (!s) return deviceOf(cb)->t.CmdDraw(cb, vertexCount, instanceCount, firstVertex, firstInstance);
-    if (s->dev->cfg.splitting() && splitCandidate(vertexCount, instanceCount) && trySplit(*s, vertexCount, instanceCount, firstVertex, firstInstance))
+    if (s->split && splitCandidate(vertexCount, instanceCount) && trySplit(*s, vertexCount, instanceCount, firstVertex, firstInstance))
         return;
     beforeDraw(*s);
     s->dev->t.CmdDraw(cb, vertexCount, instanceCount, firstVertex, firstInstance);
@@ -578,7 +638,7 @@ VKAPI_ATTR void VKAPI_CALL CmdBindPipeline(VkCommandBuffer cb, VkPipelineBindPoi
     if (!s) return deviceOf(cb)->t.CmdBindPipeline(cb, bindPoint, pipeline);
     DeviceData &d = *s->dev;
     d.t.CmdBindPipeline(cb, bindPoint, pipeline);
-    if (bindPoint != VK_PIPELINE_BIND_POINT_GRAPHICS || !d.cfg.splitting()) return;
+    if (bindPoint != VK_PIPELINE_BIND_POINT_GRAPHICS || !d.prepared) return;
     {
         std::shared_lock<std::shared_mutex> l(d.mx);
         auto it = d.pipelines.find(pipeline);
@@ -667,7 +727,7 @@ VKAPI_ATTR VkResult VKAPI_CALL EndCommandBuffer(VkCommandBuffer cb) {
 VKAPI_ATTR VkResult VKAPI_CALL CreateCommandPool(VkDevice device, const VkCommandPoolCreateInfo *info, const VkAllocationCallbacks *alloc, VkCommandPool *out) {
     DeviceData &d = *deviceOf(device);
     VkResult r = d.t.CreateCommandPool(device, info, alloc, out);
-    if (r == VK_SUCCESS && d.cfg.active()) {
+    if (r == VK_SUCCESS && d.on) {
         std::unique_lock<std::shared_mutex> l(d.mx);
         d.poolFamily[*out] = info->queueFamilyIndex;
     }
@@ -676,7 +736,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateCommandPool(VkDevice device, const VkComman
 VKAPI_ATTR VkResult VKAPI_CALL AllocateCommandBuffers(VkDevice device, const VkCommandBufferAllocateInfo *info, VkCommandBuffer *out) {
     DeviceData &d = *deviceOf(device);
     VkResult r = d.t.AllocateCommandBuffers(device, info, out);
-    if (r != VK_SUCCESS || !d.cfg.active()) return r;
+    if (r != VK_SUCCESS || !d.on) return r;
     bool timestamps = false;
     {
         std::shared_lock<std::shared_mutex> l(d.mx);
@@ -692,6 +752,10 @@ VKAPI_ATTR VkResult VKAPI_CALL AllocateCommandBuffers(VkDevice device, const VkC
         s->primary = info->level == VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         s->timestamps = timestamps;
         s->whyNot = s->primary ? R_NOPASS : R_SECONDARY;
+        const Config v = unpackValues(d.values.load(std::memory_order_relaxed));
+        s->every = v.every;
+        s->split = v.split;
+        s->budget = v.budget;
         s->wantCap = freshCapacity(d.wantedCap.load(std::memory_order_relaxed));
         CbState *&slot = g_cbs[out[i]];
         delete slot;   // a handle the driver reused without the layer seeing the free
@@ -724,7 +788,7 @@ void retire(DeviceData &d, std::vector<CbState *> &gone) {
 }
 VKAPI_ATTR void VKAPI_CALL FreeCommandBuffers(VkDevice device, VkCommandPool pool, uint32_t count, const VkCommandBuffer *cbs) {
     DeviceData &d = *deviceOf(device);
-    if (d.cfg.active() && cbs) {
+    if (d.on && cbs) {
         std::vector<CbState *> gone;
         {
             std::unique_lock<std::shared_mutex> l(g_mx);
@@ -742,7 +806,7 @@ VKAPI_ATTR void VKAPI_CALL FreeCommandBuffers(VkDevice device, VkCommandPool poo
 }
 VKAPI_ATTR void VKAPI_CALL DestroyCommandPool(VkDevice device, VkCommandPool pool, const VkAllocationCallbacks *alloc) {
     DeviceData &d = *deviceOf(device);
-    if (d.cfg.active() && pool) {
+    if (d.on && pool) {
         auto gone = removeStates([&](const CbState &s) { return s.dev == &d && s.pool == pool; });
         retire(d, gone);
         std::unique_lock<std::shared_mutex> l(d.mx);
@@ -752,7 +816,7 @@ VKAPI_ATTR void VKAPI_CALL DestroyCommandPool(VkDevice device, VkCommandPool poo
 }
 VKAPI_ATTR VkResult VKAPI_CALL ResetCommandPool(VkDevice device, VkCommandPool pool, VkCommandPoolResetFlags flags) {
     DeviceData &d = *deviceOf(device);
-    if (d.cfg.active()) {
+    if (d.on) {
         // Every command buffer of the pool is back in the initial state, so none of them uses its query pool.
         std::vector<CbState *> mine;
         {
@@ -771,7 +835,7 @@ VKAPI_ATTR VkResult VKAPI_CALL ResetCommandPool(VkDevice device, VkCommandPool p
 VKAPI_ATTR VkResult VKAPI_CALL CreateShaderModule(VkDevice device, const VkShaderModuleCreateInfo *info, const VkAllocationCallbacks *alloc, VkShaderModule *out) {
     DeviceData &d = *deviceOf(device);
     VkResult r = d.t.CreateShaderModule(device, info, alloc, out);
-    if (r == VK_SUCCESS && d.cfg.splitting()) {
+    if (r == VK_SUCCESS && d.prepared) {
         bool mayWrite = spirvMayWrite(info->pCode, info->codeSize / 4);
         std::unique_lock<std::shared_mutex> l(d.mx);
         d.moduleMayWrite[*out] = mayWrite;
@@ -780,7 +844,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateShaderModule(VkDevice device, const VkShade
 }
 VKAPI_ATTR void VKAPI_CALL DestroyShaderModule(VkDevice device, VkShaderModule module, const VkAllocationCallbacks *alloc) {
     DeviceData &d = *deviceOf(device);
-    if (d.cfg.splitting()) {
+    if (d.prepared) {
         std::unique_lock<std::shared_mutex> l(d.mx);
         d.moduleMayWrite.erase(module);
     }
@@ -789,7 +853,7 @@ VKAPI_ATTR void VKAPI_CALL DestroyShaderModule(VkDevice device, VkShaderModule m
 VKAPI_ATTR VkResult VKAPI_CALL CreateRenderPass(VkDevice device, const VkRenderPassCreateInfo *info, const VkAllocationCallbacks *alloc, VkRenderPass *out) {
     DeviceData &d = *deviceOf(device);
     VkResult r = d.t.CreateRenderPass(device, info, alloc, out);
-    if (r == VK_SUCCESS && d.cfg.active()) {
+    if (r == VK_SUCCESS && d.on) {
         auto p = std::make_shared<const PassInfo>(passInfo(*info));
         std::unique_lock<std::shared_mutex> l(d.mx);
         d.passes[*out] = std::move(p);
@@ -800,7 +864,7 @@ template <PFN_vkCreateRenderPass2 DeviceTable::*F>
 VKAPI_ATTR VkResult VKAPI_CALL CreateRenderPass2T(VkDevice device, const VkRenderPassCreateInfo2 *info, const VkAllocationCallbacks *alloc, VkRenderPass *out) {
     DeviceData &d = *deviceOf(device);
     VkResult r = (d.t.*F)(device, info, alloc, out);
-    if (r == VK_SUCCESS && d.cfg.active()) {
+    if (r == VK_SUCCESS && d.on) {
         auto p = std::make_shared<const PassInfo>(passInfo(*info));
         std::unique_lock<std::shared_mutex> l(d.mx);
         d.passes[*out] = std::move(p);
@@ -809,7 +873,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateRenderPass2T(VkDevice device, const VkRende
 }
 VKAPI_ATTR void VKAPI_CALL DestroyRenderPass(VkDevice device, VkRenderPass pass, const VkAllocationCallbacks *alloc) {
     DeviceData &d = *deviceOf(device);
-    if (d.cfg.active()) {
+    if (d.on) {
         std::unique_lock<std::shared_mutex> l(d.mx);
         d.passes.erase(pass);
     }
@@ -818,11 +882,12 @@ VKAPI_ATTR void VKAPI_CALL DestroyRenderPass(VkDevice device, VkRenderPass pass,
 
 // Split mode needs the scissor of a pipeline it may cut to be dynamic. Where the application made
 // it static, the pipeline is created with VK_DYNAMIC_STATE_SCISSOR added and the layer sets the
-// pipeline's own scissor before each draw that uses it (syncScissor).
+// pipeline's own scissor before each draw that uses it (syncScissor). A live device does this for
+// every pipeline from the start, so that a K set later can cut draws of pipelines made before.
 VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice device, VkPipelineCache cache, uint32_t count, const VkGraphicsPipelineCreateInfo *infos,
                                             const VkAllocationCallbacks *alloc, VkPipeline *out) {
     DeviceData &d = *deviceOf(device);
-    if (!d.cfg.splitting()) return d.t.CreateGraphicsPipelines(device, cache, count, infos, alloc, out);
+    if (!d.prepared) return d.t.CreateGraphicsPipelines(device, cache, count, infos, alloc, out);
     std::vector<PipeInfo> verdict(count);
     std::vector<VkGraphicsPipelineCreateInfo> copy;
     std::vector<VkPipelineDynamicStateCreateInfo> dyn(count);
@@ -864,7 +929,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice device, VkPipeli
 }
 VKAPI_ATTR void VKAPI_CALL DestroyPipeline(VkDevice device, VkPipeline pipeline, const VkAllocationCallbacks *alloc) {
     DeviceData &d = *deviceOf(device);
-    if (d.cfg.splitting()) {
+    if (d.prepared) {
         std::unique_lock<std::shared_mutex> l(d.mx);
         d.pipelines.erase(pipeline);
     }
@@ -874,12 +939,14 @@ VKAPI_ATTR void VKAPI_CALL DestroyPipeline(VkDevice device, VkPipeline pipeline,
 VKAPI_ATTR VkResult VKAPI_CALL QueueSubmit(VkQueue queue, uint32_t count, const VkSubmitInfo *submits, VkFence fence) {
     DeviceData &d = *deviceOf(queue);
     uint64_t n = d.totals.submits.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (d.live) pollLive(d);
     if (d.cfg.log && n % kLogEvery == 0 && d.totals.presents.load(std::memory_order_relaxed) == 0) summary(d, "running");
     return d.t.QueueSubmit(queue, count, submits, fence);
 }
 VKAPI_ATTR VkResult VKAPI_CALL QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *info) {
     DeviceData &d = *deviceOf(queue);
     uint64_t n = d.totals.presents.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (d.live) pollLive(d);
     if (d.cfg.log && n % kLogEvery == 0) summary(d, "running");
     return d.t.QueuePresentKHR(queue, info);
 }
@@ -904,6 +971,7 @@ VKAPI_ATTR void VKAPI_CALL GetDeviceQueue2(VkDevice device, const VkDeviceQueueI
 VKAPI_ATTR VkResult VKAPI_CALL QueueSignalReleaseImageANDROID(VkQueue queue, uint32_t count, const VkSemaphore *semaphores, VkImage image, int *fence) {
     DeviceData &d = *deviceOf(queue);
     uint64_t n = d.totals.presents.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (d.live) pollLive(d);
     if (d.cfg.log && n % kLogEvery == 0) summary(d, "running");
     return d.t.QueueSignalReleaseImageANDROID(queue, count, semaphores, image, fence);
 }
@@ -932,7 +1000,7 @@ VKAPI_ATTR void VKAPI_CALL DestroyDevice(VkDevice device, const VkAllocationCall
 // ---------------------------------------------------------------------------------------------
 // Names
 
-enum Need : uint8_t { ALWAYS, ACTIVE, SPLIT };   // when a device function has to pass through the layer
+enum Need : uint8_t { ALWAYS, ACTIVE, SPLIT };   // when a device function has to pass through the layer (SPLIT: K set at vkCreateDevice, or live)
 struct Hook {
     const char *name;
     PFN_vkVoidFunction fn;
@@ -1001,7 +1069,7 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL GetDeviceProcAddr(VkDevice device, cons
     if (h && h->need == ALWAYS) return h->fn;
     PFN_vkVoidFunction below = d->next(device, name);
     if (!h || !below) return below;   // never offer a function the driver does not have
-    bool wanted = h->need == ACTIVE ? d->cfg.active() : d->cfg.splitting();
+    bool wanted = h->need == ACTIVE ? d->on : d->prepared;
     return wanted ? h->fn : below;    // switched off: the application calls the next layer directly
 }
 
@@ -1099,12 +1167,13 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice gpu, const VkDevice
 #undef X
     d->t.QueueSignalReleaseImageANDROID = reinterpret_cast<PFN_ReleaseImage>(next(*out, "vkQueueSignalReleaseImageANDROID"));
     d->cfg = makeConfig(control("debug.go.yield.every", "GO_YIELD_EVERY", kMaxEvery), control("debug.go.yield.split", "GO_YIELD_SPLIT", kMaxSplit),
-                        control("debug.go.yield.log", "GO_YIELD_LOG", 1));
+                        control("debug.go.yield.log", "GO_YIELD_LOG", 1), control("debug.go.yield.budget", "GO_YIELD_BUDGET", kMaxBudget));
+    const bool live = control("debug.go.yield.live", "GO_YIELD_LIVE", 1) != 0;
     const Config asked = d->cfg;
     const Identity &who = identity(true);   // read again: this is the name the per-process switch tests and the log shows
     char only[128], never[128], why[400] = "";
     const char *off = nullptr;
-    if (!d->cfg.active()) off = "controls off";
+    if (!d->cfg.active() && !live) off = "controls off";
     else {
         controlText("debug.go.yield.proc", "GO_YIELD_PROC", only);
         controlText("debug.go.yield.notproc", "GO_YIELD_NOTPROC", never);
@@ -1138,13 +1207,29 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice gpu, const VkDevice
             if (!any) off = "no queue family has timestamps";
         }
     }
-    if (off) {   // exactly as with both controls off: the application gets the next layer's device functions
+    const uint64_t now = monotonicNs();
+    if (off) {   // exactly as with the controls off: the application gets the next layer's device functions
         d->cfg = Config{};
         d->cfg.log = asked.log;
+    } else {
+        d->on = true;
+        d->live = live;
+        d->prepared = live || d->cfg.splitting();
+        if (live) {
+            // The second source and the interval come from the environment only: they exist for tests off the headset.
+            const char *file = getenv("GO_YIELD_LIVE_FILE"), *ms = getenv("GO_YIELD_LIVE_MS");
+            if (file) d->liveFile = file;
+            d->liveIntervalNs = uint64_t(liveIntervalMs(parseControl(ms, kMaxLiveIntervalMs))) * 1000000ull;
+            d->livePoll.last.store(now, std::memory_order_relaxed);
+            readLiveValues(*d, &d->cfg);   // a file that cannot be read yet leaves what the controls said
+        }
     }
+    d->values.store(packValues(d->cfg), std::memory_order_relaxed);
     // One line per device, whatever the log control says: it shows which processes loaded the layer and what it does there.
-    if (!off) say("device created: active, every=%u split=%u", d->cfg.every, d->cfg.split);
-    else if (asked.active()) say("device created: inactive (%s), every=%u split=%u were asked for", off, asked.every, asked.split);
+    if (!off)
+        say("device created: active, every=%u split=%u budget=%u live=%u t=%llu", d->cfg.every, d->cfg.split, d->cfg.budget, live ? 1u : 0u, (unsigned long long)now);
+    else if (asked.active() || live)
+        say("device created: inactive (%s), every=%u split=%u%s were asked for", off, asked.every, asked.split, live ? " live=1" : "");
     else say("device created: inactive (%s)", off);
     std::unique_lock<std::shared_mutex> l(g_mx);
     g_devices[keyOf(*out)] = d;

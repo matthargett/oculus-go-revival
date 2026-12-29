@@ -2,10 +2,12 @@
 // The decisions of VK_LAYER_GOREVIVAL_yield that need no driver: reading a control value,
 // choosing the processes the layer acts in, cutting a rectangle into strips, deciding whether a
 // pipeline's draws may be re-issued in strips and how many of a subpass's draws are, counting the
-// views of a subpass, and handing out timestamp queries.
+// views of a subpass, handing out timestamp queries, reading the values a live device takes
+// again while it runs, and deciding which call does that reading.
 // Kept apart from the layer so test/logic_test.cpp can check them on any machine.
 #pragma once
 #include <vulkan/vulkan.h>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -14,15 +16,28 @@
 
 namespace goyield {
 
+constexpr uint32_t kMaxEvery = 65535, kMaxSplit = 64;
+// Strips one subpass may be given (the budget control). The first candidate of a subpass is always cut; a later
+// one only while the subpass stays within this many strips. Without a bound a pass of many small draws becomes K
+// times as many (measured: 40 draws, 1,618 command words; cut 8 ways 113,992 words, and the driver starts to tile
+// at 96 draws).
+// When the control is not set the budget is 32 strips, or the strips of two cuts when that is more (K above 16).
+// So a pass that draws the two eyes as two full-screen draws has both cut at any K, and up to K=16 a pass of many
+// candidates gets 32 strips and no more (measured at K=8 with 40 candidates: 68 draws in one run with 32 strips;
+// with 64 strips 96 draws, which the driver tiles, and the binning run has no waits).
+constexpr uint32_t kBudgetDefault = 32, kMaxBudget = 4096;
+inline uint32_t defaultBudget(uint32_t split) { return 2 * split > kBudgetDefault ? 2 * split : kBudgetDefault; }
+
 struct Config {
     uint32_t every = 0;   // write a timestamp before a draw once this many draws have followed the last wait; 0 = off
     uint32_t split = 0;   // re-issue a full-screen draw as this many strips; 0 = off
+    uint32_t budgetSet = 0;             // what the budget control says: 1..kMaxBudget, or 0 when it is not set
+    uint32_t budget = kBudgetDefault;   // strips one subpass may be given: budgetSet, or defaultBudget(split) when that is 0
     bool log = false;
     bool stamping() const { return every > 0; }
     bool splitting() const { return split > 1; }
     bool active() const { return stamping() || splitting(); }
 };
-constexpr uint32_t kMaxEvery = 65535, kMaxSplit = 64;
 // A strip shorter than this is not worth a wait; a draw whose area cannot give two such strips is left alone.
 constexpr uint32_t kMinStripRows = 16;
 // Timestamp queries per command buffer: first size, and the largest. A recording that runs out gets four
@@ -32,10 +47,8 @@ constexpr uint32_t kQueriesFirst = 64, kQueriesMax = 4096;
 // kQueriesFirst again (an application that frees its command buffers every frame would run out in every
 // frame). Such a command buffer starts no larger than this: every recording pays for a reset of its whole pool.
 constexpr uint32_t kQueriesFreshMax = 256;
-// Strips one subpass may be given. The first candidate of a subpass is always cut; a later one only while the
-// subpass stays within this many strips. Without a bound a pass of many small draws becomes K times as many
-// (measured: 40 draws, 1,618 command words; cut 8 ways 113,992 words, and the driver starts to tile at 96 draws).
-constexpr uint32_t kStripsPerSubpass = 32;
+// A live device reads its values again this often (milliseconds) unless the test override says otherwise.
+constexpr uint32_t kLiveIntervalMs = 500, kMaxLiveIntervalMs = 60000;
 
 // Decimal, no sign, no suffix; anything else is 0 (off). Values above max become max.
 inline uint32_t parseControl(const char *s, uint32_t max) {
@@ -48,14 +61,81 @@ inline uint32_t parseControl(const char *s, uint32_t max) {
     }
     return v > max ? max : uint32_t(v);
 }
-inline Config makeConfig(uint32_t every, uint32_t split, uint32_t log) {
+// budget: 0 (the control is not set, or its text is not a number) is the default for this split.
+inline Config makeConfig(uint32_t every, uint32_t split, uint32_t log, uint32_t budget = 0) {
     Config c;
     c.every = every > kMaxEvery ? kMaxEvery : every;
     c.split = split < 2 ? 0 : (split > kMaxSplit ? kMaxSplit : split);
+    c.budgetSet = budget > kMaxBudget ? kMaxBudget : budget;
+    c.budget = c.budgetSet ? c.budgetSet : defaultBudget(c.split);
     c.log = log != 0;
     return c;
 }
 
+// every, split and the budget control in one word. A live device changes them while other threads record; a
+// recording takes all three with one load at vkBeginCommandBuffer, so it never sees the new value of one beside
+// the old value of another. (16, 8 and 16 bits: kMaxEvery, kMaxSplit and kMaxBudget fit.) The word holds what the
+// budget control says, 0 for "not set", so that a budget that was never set goes on following the split.
+inline uint64_t packValues(const Config &c) { return uint64_t(c.every) | uint64_t(c.split) << 16 | uint64_t(c.budgetSet) << 24; }
+inline Config unpackValues(uint64_t w, bool log = false) {
+    return makeConfig(uint32_t(w & 0xffffu), uint32_t(w >> 16 & 0xffu), log ? 1 : 0, uint32_t(w >> 24 & 0xffffu));
+}
+// The same for a recording: every, split and the budget in force. (Setting the budget control to the value the
+// default already gives is no change.)
+inline bool sameValues(const Config &a, const Config &b) { return a.every == b.every && a.split == b.split && a.budget == b.budget; }
+
+// The text of a live file (GO_YIELD_LIVE_FILE): "every split" or "every split budget", decimal numbers with
+// blanks, tabs or line ends between and around them. Each number is limited as its control is; a budget that is
+// left out leaves the budget control as it is (set, or not set and following the split), and a budget of 0 unsets
+// it. False, and *c untouched, for anything else (a file caught half written, an empty file, a sign, a fourth
+// number), so a text that cannot be read changes nothing.
+inline bool parseLiveText(const char *text, size_t n, Config *c) {
+    uint32_t v[3] = {0, 0, 0};
+    int count = 0;
+    for (size_t i = 0; text && i < n;) {
+        char ch = text[i];
+        if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+            ++i;
+            continue;
+        }
+        if (ch < '0' || ch > '9' || count == 3) return false;
+        uint64_t x = 0;
+        for (; i < n && text[i] >= '0' && text[i] <= '9'; ++i)
+            if (x <= 0xffffffffull) x = x * 10 + uint64_t(text[i] - '0');
+        v[count++] = x > 0xffffffffull ? 0xffffffffu : uint32_t(x);
+    }
+    if (count < 2) return false;
+    Config next = makeConfig(v[0], v[1], c->log, count == 3 ? v[2] : c->budgetSet);
+    *c = next;
+    return true;
+}
+// The interval at which a live device reads its values again, from the test override (0: not set).
+inline uint32_t liveIntervalMs(uint32_t override) { return override == 0 ? kLiveIntervalMs : (override > kMaxLiveIntervalMs ? kMaxLiveIntervalMs : override); }
+
+// Which call reads a live device's values again. Any number of threads may ask at once (two queues of one device
+// may be submitted to from two threads). begin(now, interval) is true for at most one of them at a time, and only
+// when now is at least one interval after the time of the reading before; that caller reads and then calls end().
+// Everyone else gets false at once: nobody waits. The times are CLOCK_MONOTONIC in nanoseconds, each read by its
+// caller before begin, so a caller may arrive with a time earlier than the last reading's; that is "too soon" as
+// well. (Before this was one object the interval was tested once, outside the flag: a thread that had passed the
+// test found the flag free again after another thread's reading and read a second time in the same interval, and
+// an earlier time minus a later one wrapped to a large number and passed the test.)
+struct LivePoll {
+    std::atomic<uint64_t> last{0};                  // the time of the last reading
+    std::atomic_flag busy = ATOMIC_FLAG_INIT;       // one thread reads at a time
+    static bool due(uint64_t now, uint64_t last, uint64_t interval) { return now > last && now - last >= interval; }
+    bool begin(uint64_t now, uint64_t interval) {
+        if (!due(now, last.load(std::memory_order_relaxed), interval)) return false;   // the usual case: one load
+        if (busy.test_and_set(std::memory_order_acquire)) return false;
+        if (!due(now, last.load(std::memory_order_relaxed), interval)) {               // another thread read meanwhile
+            busy.clear(std::memory_order_release);
+            return false;
+        }
+        last.store(now, std::memory_order_relaxed);
+        return true;
+    }
+    void end() { busy.clear(std::memory_order_release); }
+};
 
 // The per-process switch. only: the layer acts only in a process whose name contains this text. never: it does
 // not act in a process whose name contains this text. Null or empty means no condition; with both set a process
@@ -123,7 +203,7 @@ enum Reason : uint8_t {
     R_SCISSOR,       // the scissor in force is not known
     R_SMALL,         // the scissor inside the render area is too short to cut
     R_QUERY,         // a query is active around the draw
-    R_BUDGET,        // the subpass already has the strips it may be given (kStripsPerSubpass)
+    R_BUDGET,        // the subpass already has the strips it may be given (the budget control)
     R_COUNT
 };
 inline const char *reasonName(uint8_t r) {
@@ -257,8 +337,8 @@ inline void scissorAfterBind(const PipeInfo &bound, bool *appValid, bool *curVal
 
 // A draw the layer looks at for cutting: a full-screen pass is three to six vertices drawn once.
 inline bool splitCandidate(uint32_t vertexCount, uint32_t instanceCount) { return vertexCount >= 3 && vertexCount <= 6 && instanceCount == 1; }
-// May a candidate be cut into k strips when its subpass has been given stripsSoFar already?
-inline bool withinStripBudget(uint32_t stripsSoFar, uint32_t k) { return stripsSoFar == 0 || stripsSoFar + k <= kStripsPerSubpass; }
+// May a candidate be cut into k strips when its subpass has been given stripsSoFar of its budget already?
+inline bool withinStripBudget(uint32_t stripsSoFar, uint32_t k, uint32_t budget) { return stripsSoFar == 0 || stripsSoFar + k <= budget; }
 
 // Queries of one recording: handed out in order, never twice.
 struct QueryCursor {

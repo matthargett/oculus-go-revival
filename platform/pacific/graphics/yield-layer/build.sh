@@ -28,7 +28,7 @@ if [[ "${HOST:-0}" == 1 ]]; then
     # the same layer without its query reset: the validation layers must object, which shows they see the layer's calls
     "${CXX:-c++}" "${layer[@]}" -DGOYIELD_NEGATIVE_CONTROL yield_layer.cpp -o "$H/negative/libVkLayer_GOREVIVAL_yield.so"
     cp VkLayer_GOREVIVAL_yield.json "$H/negative/"
-    "${CXX:-c++}" "${test[@]}" test/logic_test.cpp -o "$H/logic_test"
+    "${CXX:-c++}" "${test[@]}" -pthread test/logic_test.cpp -o "$H/logic_test"
     "${CXX:-c++}" "${test[@]}" -pthread -I"$TESTS" test/yieldtest.cpp -lvulkan -o "$H/yieldtest"
     "${CXX:-c++}" "${test[@]}" "$TESTS/gpuchunk.cpp" -lvulkan -o "$H/gpuchunk"
     built=1
