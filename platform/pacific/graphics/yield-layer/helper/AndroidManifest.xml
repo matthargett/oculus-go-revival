@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- A package with no code that only carries libVkLayer_GOREVIVAL_yield.so. Android's Vulkan loader searches the
+     native libraries of the package the global setting gpu_debug_layer_app names (README.md, Headset quick start).
+     extractNativeLibs: the package manager unpacks the libraries into the package's library directory, which is the
+     first place the loader looks. multiArch: with both an arm64-v8a and an armeabi-v7a library the package gets a
+     primary and a secondary ABI, so a 32-bit application finds the 32-bit library in the APK. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.gorevival.yieldlayer" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+    <application android:label="Yield layer" android:hasCode="false" android:extractNativeLibs="true" android:multiArch="true" />
+</manifest>

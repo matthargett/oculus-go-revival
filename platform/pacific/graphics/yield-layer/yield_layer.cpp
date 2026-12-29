@@ -11,19 +11,21 @@
 //   split   a small non-indexed draw (3 to 6 vertices: a full-screen pass) is recorded as K
 //           draws, each scissored to one horizontal strip, with a timestamp between them.
 //
-// Controls, read once per device: Android system properties debug.go.yield.every (N),
-// debug.go.yield.split (K), debug.go.yield.budget (strips one subpass may be given), debug.go.yield.log
-// (0/1), debug.go.yield.proc and debug.go.yield.notproc (text: act only in, or not in, a process whose
-// name contains it) and debug.go.yield.live (0/1); the environment variables GO_YIELD_EVERY,
-// GO_YIELD_SPLIT, GO_YIELD_BUDGET, GO_YIELD_LOG, GO_YIELD_PROC, GO_YIELD_NOTPROC and GO_YIELD_LIVE mean
-// the same and win when set. With N, K and live off, or in a process the process controls rule out, the
+// Controls, read once per device: every (N), split (K), budget (strips one subpass may be given), log
+// (0/1), proc and notproc (text: act only in, or not in, a process whose name contains it) and live
+// (0/1). Each has three sources, and for each control the first that has it wins: the environment
+// variable GO_YIELD_<NAME>, the token <name>=<value> on the one line of the control file (on Android
+// /data/local/tmp/goyield.conf; anywhere, the file GO_YIELD_CONF names), the Android system property
+// debug.go.yield.<name>. With N, K and live off, or in a process the process controls rule out, the
 // layer hands the application the next layer's own device functions and does nothing.
 // A device created with live set is active whatever N and K are, with everything split mode needs in
-// place, and reads N, K and the budget again about twice a second from its queue-submit and present
-// hooks (pollLive). A recording takes the three values when it begins and keeps them to its end.
+// place, and reads N, K and the budget again about twice a second, from the file and the properties,
+// in its queue-submit and present hooks (pollLive). A recording takes the three values when it begins
+// and keeps them to its end.
 // One line is logged per vkCreateDevice (logcat tag GoYield) with the process name and pid, saying
-// whether the layer is active for that device and why not when it is not, and one per change of a
-// live device's values.
+// whether the layer is active for that device and why not when it is not, and which controls the file
+// gave; one per change of a live device's values, with their sources; one for a control file that was
+// found and could not be taken, at vkCreateDevice and when a live device's file stops being taken.
 // Built with -DGOYIELD_HAL the same code is a driver module that wraps the real one (end of file).
 // README.md has the design, the limits and the test evidence.
 #include <vulkan/vulkan.h>
@@ -33,11 +35,13 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <errno.h>
 #include <fcntl.h>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <unordered_map>
@@ -97,26 +101,119 @@ void say(const char *fmt, ...) {
     fprintf(stderr, "GoYield: %s\n", text);
 #endif
 }
-// The text of a control: the environment variable when it is set and not empty, else the Android property.
-// out is always terminated; an absent control gives the empty string.
-template <size_t N> void controlText(const char *property, const char *variable, char (&out)[N]) {
+// The control file. On Android it has a fixed place, which any process can reach on a build that does not enforce
+// (the directory is searchable by everyone; the file must be readable by everyone, mode 644), and GO_YIELD_CONF
+// names another. Elsewhere there is one only when GO_YIELD_CONF names it. Build with -DGOYIELD_CONF='""' for a
+// layer that looks for no file unless the variable names one.
+#ifndef GOYIELD_CONF
+#ifdef __ANDROID__
+#define GOYIELD_CONF "/data/local/tmp/goyield.conf"
+#else
+#define GOYIELD_CONF ""
+#endif
+#endif
+const char *confPath() {
+    const char *e = getenv("GO_YIELD_CONF");
+    return e && *e ? e : GOYIELD_CONF;
+}
+// The path as a log line shows it. A line has room for 1535 characters and the list of sources for 699; a path
+// that GO_YIELD_CONF made longer than that pushed the reason, or the lists of keys, off the end of the line. A
+// path of more than kShownPathMax characters is shown as "..." and its last kShownPathMax - 3 characters.
+constexpr size_t kShownPathMax = 200;
+std::string shownPath(const std::string &path) {
+    return path.size() <= kShownPathMax ? path : "..." + path.substr(path.size() - (kShownPathMax - 3));
+}
+// Read the file once: open, fstat, one read, close. No lock, no stdio. A link at that name is not followed, and
+// what is there is read only when it is a plain file: a pipe is not waited for, and a pipe, a device or a directory
+// is not read at all (a pipe that held a whole line was read, and emptied, before the fstat was here). CONF_ABSENT
+// when there is no such file, which is the usual case and is not logged; CONF_BAD, with the reason in why, when it
+// is there and cannot be taken whole (yield_logic.h).
+enum ConfRead : uint8_t { CONF_ABSENT, CONF_OK, CONF_BAD };
+ConfRead readConf(const char *path, FileControls *out, char *why, size_t whySize) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
+    if (fd < 0) {
+        if (errno == ENOENT || errno == ENOTDIR) return CONF_ABSENT;
+        if (why && whySize) {
+            if (errno == ELOOP) snprintf(why, whySize, "it is a symbolic link");
+            else snprintf(why, whySize, "it cannot be opened (%s)", strerror(errno));
+        }
+        return CONF_BAD;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        if (why && whySize) snprintf(why, whySize, "it is not a plain file");
+        return CONF_BAD;
+    }
+    char text[kConfMax + 1];   // one byte more than a file may have, to see that it has more
+    ssize_t n = read(fd, text, sizeof text);
+    int err = errno;
+    close(fd);
+    if (n < 0) {
+        if (why && whySize) snprintf(why, whySize, "it cannot be read (%s)", strerror(err));
+        return CONF_BAD;
+    }
+    return parseControlFile(text, size_t(n), out, why, whySize) ? CONF_OK : CONF_BAD;
+}
+
+const char *const kVariable[K_COUNT] = {"GO_YIELD_EVERY", "GO_YIELD_SPLIT", "GO_YIELD_BUDGET", "GO_YIELD_LIVE",
+                                        "GO_YIELD_LOG",   "GO_YIELD_PROC",  "GO_YIELD_NOTPROC"};
+#ifdef __ANDROID__
+const char *const kProperty[K_COUNT] = {"debug.go.yield.every", "debug.go.yield.split", "debug.go.yield.budget", "debug.go.yield.live",
+                                        "debug.go.yield.log",   "debug.go.yield.proc",  "debug.go.yield.notproc"};
+#endif
+// The text of control k and where it came from: the environment variable when it is set and not empty, else the
+// control file when it has the key (file is null when there is none), else the Android property when it is not
+// empty. out is always terminated; a control no source has gives the empty string. A source that has the control
+// is not followed by a look at the next one: a key the file gives costs no property read.
+template <size_t N> Source controlText(uint8_t k, const FileControls *file, char (&out)[N]) {
     out[0] = 0;
-    const char *e = getenv(variable);
+    const char *e = getenv(kVariable[k]);
     if (e && *e) {
         snprintf(out, N, "%s", e);
-        return;
+        return FROM_ENVIRONMENT;
+    }
+    if (file && file->sets(k)) {
+        if (k < K_PROC) snprintf(out, N, "%u", file->num[k]);
+        else snprintf(out, N, "%s", file->text[k - K_PROC]);
+        return FROM_FILE;
     }
 #ifdef __ANDROID__
     char v[PROP_VALUE_MAX] = {0};
-    if (__system_property_get(property, v) > 0) snprintf(out, N, "%s", v);
-#else
-    (void)property;
+    if (__system_property_get(kProperty[k], v) > 0) {
+        snprintf(out, N, "%s", v);
+        return FROM_PROPERTY;
+    }
 #endif
+    return FROM_NOWHERE;
 }
-uint32_t control(const char *property, const char *variable, uint32_t max) {
+// A number control (k below K_PROC), limited as that control is.
+uint32_t control(uint8_t k, const FileControls *file, Source *from) {
     char v[128];
-    controlText(property, variable, v);
-    return parseControl(v, max);
+    *from = controlText(k, file, v);
+    return parseControl(v, controlMax(k));
+}
+// For the device line, when the file gave a control: which controls each source gave, in the order in which the
+// sources win, as " controls: environment (log), file /data/local/tmp/goyield.conf (every split live), property
+// (budget)". Empty when the file gave none.
+void describeSources(const Source from[K_COUNT], const char *path, char *out, size_t size) {
+    out[0] = 0;
+    bool file = false;
+    for (int k = 0; k < K_COUNT; ++k) file = file || from[k] == FROM_FILE;
+    if (!file || size < 2) return;
+    size_t n = size_t(snprintf(out, size, " controls:"));
+    bool first = true;
+    for (Source s : {FROM_ENVIRONMENT, FROM_FILE, FROM_PROPERTY}) {
+        bool any = false;
+        for (int k = 0; k < K_COUNT; ++k) {
+            if (from[k] != s || n >= size) continue;
+            if (!any) n += size_t(snprintf(out + n, size - n, "%s %s%s%s (", first ? "" : ",", sourcesName(sourceBit(s)), s == FROM_FILE ? " " : "", s == FROM_FILE ? path : ""));
+            if (n < size) n += size_t(snprintf(out + n, size - n, "%s%s", any ? " " : "", controlKeyName(uint8_t(k))));
+            any = true;
+        }
+        if (any && n < size) n += size_t(snprintf(out + n, size - n, ")"));
+        first = first && !any;
+    }
 }
 
 #ifdef GOYIELD_HAL
@@ -193,7 +290,11 @@ struct DeviceData {
     bool on = false;         // the layer acts for this device: its hooks are in the application's way
     bool prepared = false;   // what split mode needs is kept: shader modules, pipelines, the scissor (K set then, or live)
     bool live = false;       // the values below are read again while the device lives
-    std::string liveFile;    // GO_YIELD_LIVE_FILE, or empty: the controls themselves are read again
+    std::string conf;        // the control file's path, or empty when there is none to look for
+    std::string confShown;   // the path as the log lines show it: whole, or its end when it is long (shownPath)
+    // Written at vkCreateDevice, then by the one thread polling:
+    bool confSeen = false;      // the file was read whole at least once
+    bool confRefused = false;   // the last reading found a file and did not take it, or found a file it had taken gone
     uint64_t liveIntervalNs = 0;
     // every, split and the budget control as a recording takes them at vkBeginCommandBuffer (packValues). Written
     // at vkCreateDevice and, for a live device, by pollLive.
@@ -342,8 +443,9 @@ inline uint64_t monotonicNs() {
     return uint64_t(t.tv_sec) * 1000000000ull + uint64_t(t.tv_nsec);
 }
 // One line: the values in force, the CLOCK_MONOTONIC time in nanoseconds, and the counters since the device was
-// created. The counters only grow, so the difference of two lines is what happened between them.
-void summary(DeviceData &d, const char *when, uint64_t now = monotonicNs()) {
+// created. The counters only grow, so the difference of two lines is what happened between them. A "changed" line
+// also says where the three values came from (from=file, from=property, from=file+property, ...).
+void summary(DeviceData &d, const char *when, uint64_t now = monotonicNs(), const char *from = nullptr) {
     const Config v = unpackValues(d.values.load(std::memory_order_relaxed));
     char a[512] = "", b[512] = "";
     size_t na = 0, nb = 0;
@@ -352,26 +454,49 @@ void summary(DeviceData &d, const char *when, uint64_t now = monotonicNs()) {
         if (x && na < sizeof a) na += snprintf(a + na, sizeof a - na, " %s=%llu", reasonName(i), (unsigned long long)x);
         if (y && nb < sizeof b) nb += snprintf(b + nb, sizeof b - nb, " %s=%llu", reasonName(i), (unsigned long long)y);
     }
-    say("%s every=%u split=%u budget=%u t=%llu submits=%llu presents=%llu draws=%llu stamps=%llu queries=%llu split_draws=%llu strips=%llu unstamped:%s uncut:%s",
-        when, v.every, v.split, v.budget, (unsigned long long)now, (unsigned long long)d.totals.submits.load(), (unsigned long long)d.totals.presents.load(),
+    say("%s every=%u split=%u budget=%u%s%s t=%llu submits=%llu presents=%llu draws=%llu stamps=%llu queries=%llu split_draws=%llu strips=%llu unstamped:%s uncut:%s",
+        when, v.every, v.split, v.budget, from ? " from=" : "", from ? from : "", (unsigned long long)now, (unsigned long long)d.totals.submits.load(), (unsigned long long)d.totals.presents.load(),
         (unsigned long long)d.totals.draws.load(), (unsigned long long)d.totals.stamps.load(), (unsigned long long)d.totals.queries.load(),
         (unsigned long long)d.totals.split.load(), (unsigned long long)d.totals.strips.load(), na ? a : " none", nb ? b : " none");
 }
 constexpr uint64_t kLogEvery = 120;   // frames: presents when the device presents, queue submits otherwise
 
-// The values of a live device as its source has them now: the file when one was named, else the controls.
-// False when the file cannot be read or does not hold two or three numbers; *c is then untouched.
-bool readLiveValues(const DeviceData &d, Config *c) {
-    if (!d.liveFile.empty()) {
-        int fd = open(d.liveFile.c_str(), O_RDONLY | O_CLOEXEC);
-        if (fd < 0) return false;
-        char text[96];
-        ssize_t n = read(fd, text, sizeof text);
-        close(fd);
-        return n > 0 && size_t(n) < sizeof text && parseLiveText(text, size_t(n), c);
+// The three values of a live device as their sources have them now, each from the first source that has it, and
+// in *from which sources those were. *c holds the values in force when it is called. The control file is opened
+// once per call, also when it was not there before, so a sweep can start by writing it. False, with nothing
+// touched, when a file this device has read before is gone, was caught half written or cannot be taken for another
+// reason: the values then stay as they are, and do not fall back to the properties for the moment between two
+// writes of the file.
+// A reading that does not take the file says so in one line, whatever the log control says, when the reading
+// before it took the file or found none; the readings after it say nothing until a file has been taken again. So
+// an operator who removes the file, or writes one the layer refuses, sees why the device does not follow, and a
+// file that stays broken costs one line, not one per reading.
+bool readLiveValues(DeviceData &d, Config *c, uint8_t *from) {
+    FileControls text;
+    const FileControls *file = nullptr;
+    if (!d.conf.empty()) {
+        char bad[200] = "";
+        const ConfRead r = readConf(d.conf.c_str(), &text, bad, sizeof bad);
+        if (r == CONF_OK) {
+            file = &text;
+            d.confSeen = true;
+            d.confRefused = false;
+        } else if (d.confSeen) {
+            if (!d.confRefused)
+                say("control file %s ignored: %s; this device keeps every=%u split=%u budget=%u", d.confShown.c_str(),
+                    r == CONF_ABSENT ? "it is not there any more" : bad, c->every, c->split, c->budget);
+            d.confRefused = true;
+            return false;
+        } else if (r == CONF_BAD) {   // this device has taken no file yet: the other sources rule, as at vkCreateDevice
+            if (!d.confRefused) say("control file %s ignored: %s", d.confShown.c_str(), bad);
+            d.confRefused = true;
+        } else
+            d.confRefused = false;   // no file, and none taken before: the usual case
     }
-    *c = makeConfig(control("debug.go.yield.every", "GO_YIELD_EVERY", kMaxEvery), control("debug.go.yield.split", "GO_YIELD_SPLIT", kMaxSplit), c->log,
-                    control("debug.go.yield.budget", "GO_YIELD_BUDGET", kMaxBudget));
+    Source s[3];
+    const uint32_t every = control(K_EVERY, file, &s[0]), split = control(K_SPLIT, file, &s[1]), budget = control(K_BUDGET, file, &s[2]);
+    *c = makeConfig(every, split, c->log, budget);
+    *from = uint8_t(sourceBit(s[0]) | sourceBit(s[1]) | sourceBit(s[2]));
     return true;
 }
 // A live device: read the values again when the interval has passed, and log a change. Called from the
@@ -382,9 +507,10 @@ void pollLive(DeviceData &d) {
     if (!d.livePoll.begin(now, d.liveIntervalNs)) return;   // too soon, or another thread is reading
     const Config was = unpackValues(d.values.load(std::memory_order_relaxed), d.cfg.log);
     Config next = was;
-    if (readLiveValues(d, &next)) {
+    uint8_t from = 0;
+    if (readLiveValues(d, &next, &from)) {
         d.values.store(packValues(next), std::memory_order_relaxed);
-        if (!sameValues(was, next)) summary(d, "changed", now);   // whatever the log control says
+        if (!sameValues(was, next)) summary(d, "changed", now, sourcesName(from));   // whatever the log control says
     }
     d.livePoll.end();
 }
@@ -1166,17 +1292,31 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice gpu, const VkDevice
     DEVICE_FUNCS(X)
 #undef X
     d->t.QueueSignalReleaseImageANDROID = reinterpret_cast<PFN_ReleaseImage>(next(*out, "vkQueueSignalReleaseImageANDROID"));
-    d->cfg = makeConfig(control("debug.go.yield.every", "GO_YIELD_EVERY", kMaxEvery), control("debug.go.yield.split", "GO_YIELD_SPLIT", kMaxSplit),
-                        control("debug.go.yield.log", "GO_YIELD_LOG", 1), control("debug.go.yield.budget", "GO_YIELD_BUDGET", kMaxBudget));
-    const bool live = control("debug.go.yield.live", "GO_YIELD_LIVE", 1) != 0;
-    const Config asked = d->cfg;
     const Identity &who = identity(true);   // read again: this is the name the per-process switch tests and the log shows
+    // The control file is read here, once, and its text kept for the controls below.
+    d->conf = confPath();
+    d->confShown = shownPath(d->conf);
+    FileControls text;
+    const FileControls *file = nullptr;
+    if (!d->conf.empty()) {
+        char bad[200] = "";
+        switch (readConf(d->conf.c_str(), &text, bad, sizeof bad)) {
+        case CONF_OK: file = &text; d->confSeen = true; break;
+        case CONF_BAD: say("control file %s ignored: %s", d->confShown.c_str(), bad); d->confRefused = true; break;
+        case CONF_ABSENT: break;
+        }
+    }
+    Source from[K_COUNT] = {};
+    const uint32_t every = control(K_EVERY, file, &from[K_EVERY]), split = control(K_SPLIT, file, &from[K_SPLIT]);
+    d->cfg = makeConfig(every, split, control(K_LOG, file, &from[K_LOG]), control(K_BUDGET, file, &from[K_BUDGET]));
+    const bool live = control(K_LIVE, file, &from[K_LIVE]) != 0;
+    const Config asked = d->cfg;
     char only[128], never[128], why[400] = "";
     const char *off = nullptr;
     if (!d->cfg.active() && !live) off = "controls off";
     else {
-        controlText("debug.go.yield.proc", "GO_YIELD_PROC", only);
-        controlText("debug.go.yield.notproc", "GO_YIELD_NOTPROC", never);
+        from[K_PROC] = controlText(K_PROC, file, only);
+        from[K_NOTPROC] = controlText(K_NOTPROC, file, never);
         const struct {
             const char *name;
             bool have;
@@ -1216,21 +1356,22 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice gpu, const VkDevice
         d->live = live;
         d->prepared = live || d->cfg.splitting();
         if (live) {
-            // The second source and the interval come from the environment only: they exist for tests off the headset.
-            const char *file = getenv("GO_YIELD_LIVE_FILE"), *ms = getenv("GO_YIELD_LIVE_MS");
-            if (file) d->liveFile = file;
-            d->liveIntervalNs = uint64_t(liveIntervalMs(parseControl(ms, kMaxLiveIntervalMs))) * 1000000ull;
+            // The interval comes from the environment only: it exists for tests off the headset.
+            d->liveIntervalNs = uint64_t(liveIntervalMs(parseControl(getenv("GO_YIELD_LIVE_MS"), kMaxLiveIntervalMs))) * 1000000ull;
             d->livePoll.last.store(now, std::memory_order_relaxed);
-            readLiveValues(*d, &d->cfg);   // a file that cannot be read yet leaves what the controls said
         }
     }
     d->values.store(packValues(d->cfg), std::memory_order_relaxed);
     // One line per device, whatever the log control says: it shows which processes loaded the layer and what it does there.
+    // When the control file gave a control the line ends with where each one came from.
+    char sources[700];   // at most three lists of seven keys and a path of kShownPathMax characters
+    describeSources(from, d->confShown.c_str(), sources, sizeof sources);
     if (!off)
-        say("device created: active, every=%u split=%u budget=%u live=%u t=%llu", d->cfg.every, d->cfg.split, d->cfg.budget, live ? 1u : 0u, (unsigned long long)now);
+        say("device created: active, every=%u split=%u budget=%u live=%u t=%llu%s", d->cfg.every, d->cfg.split, d->cfg.budget, live ? 1u : 0u,
+            (unsigned long long)now, sources);
     else if (asked.active() || live)
-        say("device created: inactive (%s), every=%u split=%u%s were asked for", off, asked.every, asked.split, live ? " live=1" : "");
-    else say("device created: inactive (%s)", off);
+        say("device created: inactive (%s), every=%u split=%u%s were asked for%s", off, asked.every, asked.split, live ? " live=1" : "", sources);
+    else say("device created: inactive (%s)%s", off, sources);
     std::unique_lock<std::shared_mutex> l(g_mx);
     g_devices[keyOf(*out)] = d;
     g_epoch.fetch_add(1, std::memory_order_release);

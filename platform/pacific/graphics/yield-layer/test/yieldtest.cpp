@@ -35,12 +35,21 @@
 //                    case=<name> hash=<8 hex or --------> FAILED <reason>
 //                The exit status is 1 if a case failed. --layer, --frames and --iters apply to every case; --verbose
 //                copies what each child wrote to stderr.
-//   For the tests of a live layer (GO_YIELD_LIVE=1 GO_YIELD_LIVE_FILE=PATH GO_YIELD_LIVE_MS=1):
-//   --live-file PATH --at F=every,split[,budget] ...
-//                before frame F is recorded, write "every split [budget]" to PATH (beside it, then renamed), wait
-//                --settle-ms M (default 20) and make a queue submit of nothing, at which the layer reads the file
+//   For the tests of a live layer (GO_YIELD_LIVE=1 GO_YIELD_CONF=PATH GO_YIELD_LIVE_MS=1):
+//   --conf PATH --at F=every,split[,budget] ...
+//                before frame F is recorded, write "every=E split=S [budget=B]" and a line end to PATH, the layer's
+//                control file (written beside it, then renamed over it), wait --settle-ms M (default 20) and make a
+//                queue submit of nothing, at which the layer reads the file. F=-1: before the device is created.
+//                Anything else after F= is written as it is, with its commas as blanks and each '/' as a line end:
+//                --at 2=split=8,log=1 is one line, --at 2=split=8/log=1 two (which the layer refuses).
+//                --at F=@rm removes the file, --at F=@empty leaves it with no byte in it, --at F=@nonl:TEXT writes TEXT
+//                into the file itself with no line end after it. --conf may be given again: an --at writes to the
+//                PATH named last before it (the rig's stand-in for Android's properties reads such a file too).
 //   --late       frame F is recorded first, then the file is written and read, then the frame is submitted
 //   --churn      case threads: a fifth thread writes the --at texts in turn every 2 ms while the four record
+//   --torn       with --churn: the thread writes into the file itself, not beside it: it empties the file, waits
+//                0.15 ms, writes the first half of the text, waits again and writes the rest, as a rewrite with a
+//                shell's > does, only slower
 //   --frame-hashes   read the image back after every frame and print one line "frames hashes=h0,h1,..."
 //   --help       print the usage
 // Exit status: 0 the run finished (with --all: every case did); 1 it failed, and a line "error ..." (with --all a
@@ -296,21 +305,36 @@ static uint32_t imageHash(const T &t,bool again=false) {
     return hash;
 }
 
-// What a test of a live layer changes while the frames are drawn.
-struct Change { int frame; std::string text; };
+// What a test of a live layer changes while the frames are drawn: the text of a file the layer reads its values from.
+struct Change { int frame; std::string file, text; };
 struct Live {
-    std::string file; std::vector<Change> at; int settleMs=20; bool late=false, churn=false;
+    std::string file; std::vector<Change> at; int settleMs=20; bool late=false, churn=false, torn=false;
 };
-static void writeLive(const Live &l,const std::string &text) {
-    std::string beside=l.file+".new";      // the layer never sees half a file
+static void writeAll(int fd,const char *p,size_t n,const std::string &file) {
+    while(n) { ssize_t w=write(fd,p,n); if(w<=0) fail("cannot write %s",file.c_str()); p+=w; n-=(size_t)w; }
+}
+static void writeLive(const Change &c,bool torn=false) {
+    if(c.text=="@rm") { unlink(c.file.c_str()); return; }
+    const bool empty=c.text=="@empty", nonl=c.text.compare(0,6,"@nonl:")==0;
+    if(empty || nonl || torn) {       // into the file itself: a reader can see it empty or half written
+        const std::string text=empty?"":nonl?c.text.substr(6):c.text+"\n";
+        int fd=open(c.file.c_str(),O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0644); if(fd<0) fail("cannot write %s",c.file.c_str());
+        const size_t half=torn?text.size()/2:text.size();
+        if(torn) usleep(150);       // empty
+        writeAll(fd,text.data(),half,c.file);
+        if(torn) { usleep(150); writeAll(fd,text.data()+half,text.size()-half,c.file); }       // half written, then whole
+        close(fd);
+        return;
+    }
+    std::string beside=c.file+".new";      // the layer never sees half a file
     FILE *f=fopen(beside.c_str(),"w"); if(!f) fail("cannot write %s",beside.c_str());
-    fputs(text.c_str(),f); fputc('\n',f); fclose(f);
-    if(rename(beside.c_str(),l.file.c_str())) fail("cannot rename %s",beside.c_str());
+    fputs(c.text.c_str(),f); fputc('\n',f); fclose(f);
+    if(rename(beside.c_str(),c.file.c_str())) fail("cannot rename %s",beside.c_str());
 }
 // Write the values of frame f, if any, and have the layer read them: it does that at a queue submit, once its interval has passed.
 static void changeAt(const T &t,const Live &l,int f) {
     for(const Change &c:l.at) if(c.frame==f) {
-        writeLive(l,c.text);
+        writeLive(c);
         usleep(l.settleMs*1000);
         std::lock_guard<std::mutex> turn(g_queue);
         CHECK(vkQueueSubmit(t.c.queue,0,nullptr,VK_NULL_HANDLE));
@@ -364,7 +388,7 @@ static int runCase(const Opt &o) {
     captureLayerLog();
     // Registered before the layer's library is loaded, so this runs after that library's own exit handlers.
     if(o.atExit) atexit(teardown);
-    if(!live.file.empty()) for(const Change &c:live.at) if(c.frame<0) writeLive(live,c.text);      // before the device exists
+    for(const Change &c:live.at) if(c.frame<0) writeLive(c);      // before the device exists
     setup(t,name=="multiview",o.layer);
     const Ctx &c=t.c;
     VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO}; ai.commandPool=c.pool; ai.commandBufferCount=1;
@@ -375,8 +399,8 @@ static int runCase(const Opt &o) {
     if(name=="threads") {
         std::atomic<bool> done{false};
         std::thread changer;
-        if(live.churn && !live.file.empty() && !live.at.empty()) changer=std::thread([&]{
-            for(size_t i=0;!done.load();++i) { writeLive(live,live.at[i%live.at.size()].text); usleep(2000); }
+        if(live.churn && !live.at.empty()) changer=std::thread([&]{
+            for(size_t i=0;!done.load();++i) { writeLive(live.at[i%live.at.size()],live.torn); usleep(2000); }
         });
         std::vector<std::thread> workers;
         for(int k=0;k<4;++k) workers.emplace_back([&,k]{
@@ -505,22 +529,30 @@ int main(int argc,char **argv) {
         else if(a=="--all") all=true;
         else if(a=="--verbose") verbose=true;
         else if(a=="--frame-hashes") o.frameHashes=true;
-        else if(a=="--live-file") o.live.file=next();
+        else if(a=="--conf") o.live.file=next();
         else if(a=="--settle-ms") o.live.settleMs=atoi(next());
         else if(a=="--late") o.live.late=true;
         else if(a=="--churn") o.live.churn=true;
+        else if(a=="--torn") o.live.torn=true;
         else if(a=="--at") {
             std::string v=next(); size_t eq=v.find('=');
             if(eq==std::string::npos) usage("--at FRAME=every,split[,budget]");
-            Change c{atoi(v.substr(0,eq).c_str()),v.substr(eq+1)};
-            std::replace(c.text.begin(),c.text.end(),',',' ');
+            if(o.live.file.empty()) usage("--at needs --conf before it");
+            Change c{atoi(v.substr(0,eq).c_str()),o.live.file,v.substr(eq+1)};
+            if(c.text[0]!='@') {
+                std::replace(c.text.begin(),c.text.end(),',',' ');
+                std::replace(c.text.begin(),c.text.end(),'/','\n');
+                unsigned e=0,k=0,b=0; int end=0;      // two or three numbers are every, split and the budget
+                int got=sscanf(c.text.c_str(),"%u %u%n %u%n",&e,&k,&end,&b,&end);
+                if(got>=2 && (size_t)end==c.text.size() && c.text.find_first_not_of("0123456789 ")==std::string::npos)
+                    c.text="every="+std::to_string(e)+" split="+std::to_string(k)+(got==3?" budget="+std::to_string(b):"");
+            }
             o.live.at.push_back(c);
         }
         else if(a=="--size") { if(sscanf(next(),"%ux%u",&t.w,&t.h)!=2) usage("--size WxH"); }
         else usage("unknown argument %s",a.c_str());
     }
     if(o.n<1 || o.n>4096 || o.frames<1 || t.w<16 || t.h<16) usage("bad --n, --frames or --size");
-    if(!o.live.at.empty() && o.live.file.empty()) usage("--at needs --live-file");
     bool known=false;
     for(const char *c:{"one","strips","static","mixed","blended","multiview","secondary","indexed","twopass","reuse","query","threads",
                        "clobber","clobbersec","many","eyes"}) known=known||o.name==c;

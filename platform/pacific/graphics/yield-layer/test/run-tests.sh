@@ -6,14 +6,21 @@
 #   loader, with this layer above the Khronos validation layers. Every case must give the same
 #   image hash as without the layer and no validation message; a build of the layer without its
 #   query reset must give a message. The exit-handler check runs without the validation layers,
-#   which themselves crash when Vulkan is torn down from an exit handler. The checks of a live
-#   layer change its values through a file while the program draws (GO_YIELD_LIVE_FILE, read again
-#   every millisecond here) and compare the image after every frame.
+#   which themselves crash when Vulkan is torn down from an exit handler. The checks of the control
+#   file name it with GO_YIELD_CONF; those of a live layer rewrite it while the program draws (read
+#   again every millisecond here) and compare the image after every frame. With strace, the layer's
+#   opens of the file are counted.
 # Rig part (out/rig; needs BLOB and ROOT as ../../driver-tests/offdevice/run.sh does): the Android
 #   arm64 layer under the headset's own driver. Nothing is drawn there; the checks read the
-#   driver's command stream (test/dump.py) and the calls the driver received (CHAIN_TRACE).
+#   driver's command stream (test/dump.py) and the calls the driver received (CHAIN_TRACE). The
+#   checks of the three control sources preload a stand-in for Android's properties
+#   (test/propshim.c) and read qemu's system call trace for the opens of the control file.
 # Build part (out/android, out/android32; needs readelf): what the Android libraries export, and what
-#   kind of program out/android/yieldtest is and which libraries it asks for.
+#   kind of program out/android/yieldtest is and which libraries it asks for; and, when it was built,
+#   what out/android/yield-layer-helper.apk holds (unzip; BUILD_TOOLS for apksigner and aapt2). Then
+#   ../build.sh itself, run with stand-ins for the compilers and the SDK tools (needs keytool, zip and
+#   unzip, no NDK): what it leaves behind after an NDK without 32-bit libraries and after a signature
+#   that does not verify.
 # Everything written goes to $OUT/results.
 set -uo pipefail
 T="$(cd "$(dirname "$0")" && pwd)"
@@ -128,7 +135,7 @@ if [[ -x "$O/host/yieldtest" ]]; then
     check host-log-cadence "$(grep -o 'running every=0 split=8 budget=32 t=[0-9]* submits=[0-9]* ' <<< "$out" | sed 's/.*submits=//' | tr -d '\n')" "120 240 "
 
     # ---- a live layer (GO_YIELD_LIVE=1). Values off: active, and nothing is stamped or cut in any case.
-    LIVE="$RES/live.txt"; zero='stamps=0 queries=0 split_draws=0 strips=0 unstamped: none uncut: none'
+    LIVE="$RES/goyield.conf"; zero='stamps=0 queries=0 split_draws=0 strips=0 unstamped: none uncut: none'
     wrong=""
     for c in "${CASES[@]}"; do
         # shellcheck disable=SC2086
@@ -143,13 +150,17 @@ if [[ -x "$O/host/yieldtest" ]]; then
     done
     if [[ -z "$wrong" ]]; then ok host-live-idle "${#CASES[@]} cases with live=1 and both values 0: active, image as without the layer, $zero"; else bad host-live-idle "$wrong"; fi
 
-    live() {   # live "VAR=value ..." yieldtest arguments... ; the layer above the validation layers, its values in the file $LIVE
+    # live "VAR=value ..." yieldtest arguments... ; the layer above the validation layers, live and logging by the
+    # environment, its three values in the control file $LIVE, which is not there until an --at writes it
+    live() {
         local vars=$1; shift
+        rm -rf "${LIVE:?}" "${LIVE:?}.new"
         # shellcheck disable=SC2086
         env VK_LAYER_PATH="$H:$SYS_LAYERS" VK_INSTANCE_LAYERS=VK_LAYER_GOREVIVAL_yield:VK_LAYER_KHRONOS_validation GO_YIELD_LOG=1 GO_YIELD_LIVE=1 \
-            GO_YIELD_LIVE_MS=1 GO_YIELD_LIVE_FILE="$LIVE" $vars "$H/yieldtest" --live-file "$LIVE" "$@" 2>&1
+            GO_YIELD_LIVE_MS=1 GO_YIELD_CONF="$LIVE" $vars "$H/yieldtest" --conf "$LIVE" "$@" 2>&1
     }
-    lines() { grep -o 'device created: .*\|changed every.*\|device destroyed.*' <<< "$1" | sed 's/ t=[0-9]*//' | tr '\n' ';'; }
+    lines() { grep -o 'device created: .*\|changed every.*\|device destroyed.*' <<< "$1" | sed "s/ t=[0-9]*//; s| file $LIVE | file CONF |" | tr '\n' ';'; }
+    FROMFILE="controls: environment (live log), file CONF (every split)"
     # Seven changes in eight frames, the image read back after every frame: every frame as without the layer.
     SWEEP="--at -1=0,0 --at 1=0,8 --at 2=0,0 --at 3=4,0 --at 4=1,8 --at 5=3,64,128 --at 6=0,0 --at 7=0,32,32"
     for c in "${CASES[@]}"; do
@@ -167,7 +178,7 @@ if [[ -x "$O/host/yieldtest" ]]; then
     done
     # What each line carries: the new values and the counters so far. Frames 0-1 at 0/0, 2-3 at K=8, 4 at 0/0, 5 at N=4.
     out=$(live "" --case one --frames 6 --at -1=0,0 --at 2=0,8 --at 4=0,0 --at 5=4,0); echo "== live segments"$'\n'"$out" >> "$RES/host.txt"
-    check host-live-segments "$(lines "$out")" "device created: active, every=0 split=0 budget=32 live=1;changed every=0 split=8 budget=32 submits=4 presents=0 draws=2 $zero;changed every=0 split=0 budget=32 submits=7 presents=0 draws=4 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;changed every=4 split=0 budget=32 submits=9 presents=0 draws=5 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;device destroyed every=4 split=0 budget=32 submits=11 presents=0 draws=6 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;"
+    check host-live-segments "$(lines "$out")" "device created: active, every=0 split=0 budget=32 live=1 $FROMFILE;changed every=0 split=8 budget=32 from=file submits=4 presents=0 draws=2 $zero;changed every=0 split=0 budget=32 from=file submits=7 presents=0 draws=4 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;changed every=4 split=0 budget=32 from=file submits=9 presents=0 draws=5 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;device destroyed every=4 split=0 budget=32 submits=11 presents=0 draws=6 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;"
     t=$(grep -o 'device created: .*\|changed every.*\|device destroyed.*' <<< "$out" | grep -o ' t=[0-9]*' | cut -c4- | tr '\n' ' ')
     # shellcheck disable=SC2086
     if [[ $(wc -w <<< "$t") == 5 && "$(printf '%s\n' $t | sort -n -u | tr '\n' ' ')" == "$t" ]]; then ok host-live-times "the five lines carry rising CLOCK_MONOTONIC times: $t"; else bad host-live-times "times: $t"; fi
@@ -191,31 +202,60 @@ if [[ -x "$O/host/yieldtest" ]]; then
     base=$("$H/yieldtest" --case multiview --n 1 --size 512x2048 --frames 6 2>&1 | grep -o 'hash=[0-9a-f]*')
     out=$(live "" --case multiview --n 1 --size 512x2048 --frames 6 --at -1=0,0 --at 2=0,64); echo "== live, pool growth"$'\n'"$out" >> "$RES/host.txt"
     check host-live-grow "$(hashof "$out") $(grep -o 'device destroyed.*' <<< "$out" | grep -o 'stamps=.*')" "$base stamps=189 queries=378 split_draws=3 strips=192 unstamped: none uncut: exhausted=1"
-    # A budget that was never set follows K: 32 at K=8 (frame 1), 64 at K=32 (frame 2: both eyes cut). A third number sets
-    # it (32 at K=32, frame 3: the second eye refused), two numbers then leave it set (frames 4 and 5), and a third number
-    # of 0 unsets it (64 again at K=32, frame 6).
+    # A budget the file does not give follows K: 32 at K=8 (frame 1), 64 at K=32 (frame 2: both eyes cut). budget=32 sets
+    # it (32 at K=32, frame 3: the second eye refused). A file without the key gives the default again (frames 4 and 5),
+    # and so does budget=0 (frame 6: no change, no line).
     base=$("$H/yieldtest" --case eyes --frames 7 2>&1 | grep -o 'hash=[0-9a-f]*')
     out=$(live "" --case eyes --frames 7 --at -1=0,0 --at 1=0,8 --at 2=0,32 --at 3=0,32,32 --at 4=0,8 --at 5=0,32 --at 6=0,32,0); echo "== live, budget follows K"$'\n'"$out" >> "$RES/host.txt"
     check host-live-budget-follows "$(grep -o ': changed every=0 split=[0-9]* budget=[0-9]*' <<< "$out" | sed 's/.*split=//; s/ budget=/:/' | tr '\n' ' ')/ $(hashof "$out") $(cuts "$out")" \
-        "8:32 32:64 32:32 8:32 32:32 32:64 / $base split_draws=10 strips=224 unstamped: none uncut: budget=2"
-    # Setting the budget to the value the default already gives changes nothing that is recorded and logs no line, but it
-    # is kept: at K=32 the budget is then 32, not the default's 64.
-    out=$(live "" --case eyes --frames 4 --at -1=0,0 --at 1=0,8 --at 2=0,8,32 --at 3=0,32); echo "== live, budget set to the default's value"$'\n'"$out" >> "$RES/host.txt"
+        "8:32 32:64 32:32 8:32 32:64 / $base split_draws=11 strips=256 unstamped: none uncut: budget=1"
+    # Setting the budget to the value the default already gives changes nothing that is recorded and logs no line; kept
+    # in the file, it is 32 at K=32 too, not the default's 64.
+    out=$(live "" --case eyes --frames 4 --at -1=0,0 --at 1=0,8 --at 2=0,8,32 --at 3=0,32,32); echo "== live, budget set to the default's value"$'\n'"$out" >> "$RES/host.txt"
     check host-live-budget-set-quietly "$(grep -o ': changed every=0 split=[0-9]* budget=[0-9]*' <<< "$out" | sed 's/.*split=//; s/ budget=/:/' | tr '\n' ' ')/ $(cuts "$out")" \
         "8:32 32:32 / split_draws=5 strips=64 unstamped: none uncut: budget=1"
-    # a file that cannot be read (for root: an empty one), or does not hold two or three numbers, changes nothing: K=8
-    # from the control until "0 0" is read
-    : > "$LIVE.gone"; mv "$LIVE.gone" "$LIVE"; chmod 000 "$LIVE"
-    out=$(live "GO_YIELD_SPLIT=8" --case one --frames 5 --at 1=junk --at 2=8 --at 3=0,0); chmod 644 "$LIVE"; echo "== live, unreadable file"$'\n'"$out" >> "$RES/host.txt"
-    check host-live-bad-file "$(lines "$out" | cut -d';' -f1,2 | sed 's/submits=[0-9]* presents=0 //') $(hashof "$out")" "device created: active, every=0 split=8 budget=32 live=1;changed every=0 split=0 budget=32 draws=3 stamps=21 queries=21 split_draws=3 strips=24 unstamped: none uncut: none $one"
-    printf 'no numbers here' > "$LIVE"
-    out=$(live "GO_YIELD_SPLIT=8 GO_YIELD_BUDGET=16" --case one --frames 5 --at 1=junk --at 2=8 --at 3=0,0,7,7 --at 4=0,0); echo "== live, bad text"$'\n'"$out" >> "$RES/host.txt"
-    check host-live-bad-text "$(lines "$out" | cut -d';' -f1,2 | sed 's/submits=[0-9]* presents=0 //') $(hashof "$out")" "device created: active, every=0 split=8 budget=16 live=1;changed every=0 split=0 budget=16 draws=4 stamps=28 queries=28 split_draws=4 strips=32 unstamped: none uncut: none $one"
-    # without GO_YIELD_LIVE the file is not read and the layer is off; with it, the process controls still rule
-    printf '0 8\n' > "$LIVE"
-    out=$(env VK_LAYER_PATH="$H:$SYS_LAYERS" VK_INSTANCE_LAYERS=VK_LAYER_GOREVIVAL_yield:VK_LAYER_KHRONOS_validation GO_YIELD_LOG=1 GO_YIELD_LIVE=0 GO_YIELD_LIVE_FILE="$LIVE" \
-        "$H/yieldtest" --case one 2>&1); echo "== live 0"$'\n'"$out" >> "$RES/host.txt"
-    check host-live-not-set "$(grep -o 'device created: .*' <<< "$out") / $(hashof "$out")" "device created: inactive (controls off) / $one"
+    # A file that is broken while the device lives changes nothing: K=8 from the file stays through a line that is not
+    # key=value, a text without its line end, an empty file, no file, a value that is no number, the keys on two lines,
+    # until a whole file says 0. The first reading that does not take the file says so in one line; the six broken states
+    # that follow one another give no second line.
+    refusals() { grep -o 'control file .*' <<< "$1" | sed "s|control file $LIVE |control file CONF |" | tr '\n' ';'; }
+    base=$("$H/yieldtest" --case one --frames 8 2>&1 | grep -o 'hash=[0-9a-f]*')
+    out=$(live "" --case one --frames 8 --at -1=0,8 --at 1=junk --at 2=@nonl:every=0,split=0 --at 3=@empty --at 4=@rm --at 5=every=0,split=x --at 6=every=0/split=0 --at 7=0,0); echo "== live, file broken mid-run"$'\n'"$out" >> "$RES/host.txt"
+    check host-live-broken-mid-run "$(lines "$out" | cut -d';' -f1,2 | sed 's/submits=[0-9]* presents=0 //') $(grep -c ': changed every=' <<< "$out") changed, $(hashof "$out") / $(refusals "$out")" \
+        "device created: active, every=0 split=8 budget=32 live=1 $FROMFILE;changed every=0 split=0 budget=32 from=file draws=7 stamps=49 queries=49 split_draws=7 strips=56 unstamped: none uncut: none 1 changed, $base / control file CONF ignored: it holds a token that is not key=value; this device keeps every=0 split=8 budget=32;"
+    # One line each time a reading stops taking the file, and the values in it are the ones the device keeps: the file
+    # removed (frame 1), taken again with K=16 (frame 2), written with its keys on two lines (frame 3), emptied (frame 4,
+    # still refused: no line), whole again (frame 5).
+    base=$("$H/yieldtest" --case one --frames 6 2>&1 | grep -o 'hash=[0-9a-f]*')
+    out=$(live "GO_YIELD_LOG=0" --case one --frames 6 --at -1=0,8 --at 1=@rm --at 2=0,16 --at 3=every=0/split=0 --at 4=@empty --at 5=4,0); echo "== live, each refusal logged once"$'\n'"$out" >> "$RES/host.txt"
+    check host-live-refusal-lines "$(grep -o 'control file .*\|changed every=[0-9]* split=[0-9]* budget=[0-9]* from=[a-z+]*' <<< "$out" | sed "s|control file $LIVE |control file CONF |" | tr '\n' ';') $(hashof "$out")" \
+        "control file CONF ignored: it is not there any more; this device keeps every=0 split=8 budget=32;changed every=0 split=16 budget=32 from=file;control file CONF ignored: it holds key=value on more than one line; this device keeps every=0 split=16 budget=32;changed every=4 split=0 budget=32 from=file; $base"
+    # A device that has taken no file yet: a file that appears and cannot be taken is named once, with the same line as
+    # at device creation (the other sources rule, here none: the values stay 0); emptied, it is still refused and gives
+    # no line; removed and written whole, it is taken.
+    base=$("$H/yieldtest" --case one --frames 5 2>&1 | grep -o 'hash=[0-9a-f]*')
+    out=$(live "GO_YIELD_LOG=0" --case one --frames 5 --at 1=junk --at 2=@empty --at 3=@rm --at 4=0,8); echo "== live, a bad file appears"$'\n'"$out" >> "$RES/host.txt"
+    check host-live-bad-file-appears "$(grep -o 'control file .*\|changed every=[0-9]* split=[0-9]* budget=[0-9]* from=[a-z+]*' <<< "$out" | sed "s|control file $LIVE |control file CONF |" | tr '\n' ';') $(hashof "$out")" \
+        "control file CONF ignored: it holds a token that is not key=value;changed every=0 split=8 budget=32 from=file; $base"
+    # The file removed while the device lives: the values stay (frames 2 and 3 are cut like 0 and 1). Written again, it is read again.
+    out=$(live "" --case one --frames 6 --at -1=0,8 --at 2=@rm --at 4=4,0); echo "== live, file removed mid-run"$'\n'"$out" >> "$RES/host.txt"
+    check host-live-file-removed "$(lines "$out" | cut -d';' -f2 | sed 's/submits=[0-9]* presents=0 //') / $(grep -c ': changed every=' <<< "$out") changed / $(hashof "$out")" \
+        "changed every=4 split=0 budget=32 from=file draws=4 stamps=28 queries=28 split_draws=4 strips=32 unstamped: none uncut: none / 1 changed / $one"
+    # No file when the device is created: a live device looks for it at every reading, so a sweep can begin by writing it.
+    out=$(live "" --case one --at 2=0,8); echo "== live, file appears"$'\n'"$out" >> "$RES/host.txt"
+    check host-live-file-appears "$(lines "$out" | cut -d';' -f1,2 | sed 's/submits=[0-9]* presents=0 //') $(hashof "$out") $(cuts "$out")" \
+        "device created: active, every=0 split=0 budget=32 live=1;changed every=0 split=8 budget=32 from=file draws=2 $zero $one split_draws=2 strips=16 unstamped: none uncut: none"
+    # With live off the file is read when the device is created and not again; with live on, the process controls still rule.
+    conf() {   # conf "VAR=value ..." yieldtest arguments... ; the layer above the validation layers, the control file $LIVE as it is
+        local vars=$1; shift
+        # shellcheck disable=SC2086
+        env VK_LAYER_PATH="$H:$SYS_LAYERS" VK_INSTANCE_LAYERS=VK_LAYER_GOREVIVAL_yield:VK_LAYER_KHRONOS_validation GO_YIELD_CONF="$LIVE" $vars "$H/yieldtest" "$@" 2>&1
+    }
+    created() { grep -o 'device created: .*' <<< "$1" | head -1 | sed "s/ t=[0-9]*//; s| file $LIVE | file CONF |; s/^device created: //"; }
+    rm -rf "${LIVE:?}"; printf 'every=0 split=8\n' > "$LIVE"
+    out=$(conf "GO_YIELD_LOG=1 GO_YIELD_LIVE_MS=1" --case one --conf "$LIVE" --at 2=0,0); echo "== file, not live"$'\n'"$out" >> "$RES/host.txt"
+    check host-conf-not-live "$(created "$out") / $(grep -c ': changed every=' <<< "$out") changed / $(hashof "$out") $(cuts "$out")" \
+        "active, every=0 split=8 budget=32 live=0 controls: environment (log), file CONF (every split) / 0 changed / $one split_draws=4 strips=32 unstamped: none uncut: none"
     out=$(live "GO_YIELD_PROC=org.chromium.chrome" --case one --at 2=0,0); echo "== live, other process"$'\n'"$out" >> "$RES/host.txt"
     check host-live-proc-other "$(grep -o 'device created: .*' <<< "$out") / $(grep -c ': changed every=' <<< "$out") changed / $(hashof "$out")" \
         "device created: inactive (process filter: the process name does not contain debug.go.yield.proc \"org.chromium.chrome\"), every=0 split=0 live=1 were asked for / 0 changed / $one"
@@ -236,14 +276,164 @@ if [[ -x "$O/host/yieldtest" ]]; then
     # The interval without the test override is 500 ms: a change is read no sooner after the device was created.
     wrong=""; n=0
     for settle in 20 600; do
-        printf '0 0\n' > "$LIVE"
-        out=$(env VK_LAYER_PATH="$H:$SYS_LAYERS" VK_INSTANCE_LAYERS=VK_LAYER_GOREVIVAL_yield:VK_LAYER_KHRONOS_validation GO_YIELD_LOG=1 GO_YIELD_LIVE=1 GO_YIELD_LIVE_FILE="$LIVE" \
-            "$H/yieldtest" --case one --frames 2 --live-file "$LIVE" --settle-ms $settle --at 1=0,8 2>&1); echo "== live, default interval, settle $settle"$'\n'"$out" >> "$RES/host.txt"
-        t0=$(grep -o 'device created: active.* t=[0-9]*' <<< "$out" | grep -o '[0-9]*$'); t1=$(grep -o ': changed every=0 split=8 budget=32 t=[0-9]*' <<< "$out" | grep -o '[0-9]*$')
+        rm -rf "${LIVE:?}"; printf 'every=0 split=0\n' > "$LIVE"
+        out=$(conf "GO_YIELD_LOG=1 GO_YIELD_LIVE=1" --case one --frames 2 --conf "$LIVE" --settle-ms $settle --at 1=0,8); echo "== live, default interval, settle $settle"$'\n'"$out" >> "$RES/host.txt"
+        t0=$(grep -o 'device created: active.* t=[0-9]*' <<< "$out" | grep -o ' t=[0-9]*' | grep -o '[0-9]*$'); t1=$(grep -o ': changed every=0 split=8 budget=32 from=file t=[0-9]*' <<< "$out" | grep -o '[0-9]*$')
         [[ -z "$t1" ]] || { n=$((n+1)); [[ $((t1-t0)) -ge 500000000 ]] || wrong+=" [settle $settle ms: read after $(((t1-t0)/1000000)) ms]"; }
         [[ $settle == 20 || -n "$t1" ]] || wrong+=" [settle $settle ms: the change was not read]"
     done
     if [[ -z "$wrong" ]]; then ok host-live-interval "a change made 600 ms after the device was created is read, and none sooner than 500 ms ($n read)"; else bad host-live-interval "$wrong"; fi
+
+    # ---- the control file with a device that is not live (GO_YIELD_CONF names the file here; on Android it is
+    # /data/local/tmp/goyield.conf). The file alone turns the layer on.
+    rm -rf "${LIVE:?}"; printf 'every=0 split=8 log=1\n' > "$LIVE"
+    out=$(conf "" --case one); echo "== file alone"$'\n'"$out" >> "$RES/host.txt"
+    check host-conf-file "$(created "$out") / $(hashof "$out") $(cuts "$out")" "active, every=0 split=8 budget=32 live=0 controls: file CONF (every split log) / $one split_draws=4 strips=32 unstamped: none uncut: none"
+    # For each control the environment variable wins over the file, and the file gives the others. A variable that is
+    # set and empty is not set. (Without properties here: the rig checks file over property.)
+    printf '# all seven\nevery=4 split=8 budget=64 live=1 log=1 proc=yieldtest notproc=nosuch\n' > "$LIVE"
+    got=""; wrong=""
+    for v in "" GO_YIELD_EVERY=2 GO_YIELD_SPLIT=16 GO_YIELD_BUDGET=16 GO_YIELD_LIVE=0 GO_YIELD_LOG=0 GO_YIELD_PROC=other GO_YIELD_NOTPROC=yieldtest GO_YIELD_SPLIT=; do
+        out=$(conf "$v" --case one); echo "== precedence, ${v:-no variable}"$'\n'"$out" >> "$RES/host.txt"
+        got+="[${v:-none}] $(created "$out" | sed 's/ (process filter[^)]*)//'), $(grep -c 'device destroyed' <<< "$out") destroyed"$'\n'
+        [[ "$(hashof "$out")" == "$one" ]] || wrong+=" [$v: image $(hashof "$out"), without the layer $one]"
+        grep -q 'VUID\|Validation Error' <<< "$out" && wrong+=" [$v: validation message]"
+    done
+    all="file CONF (every split budget live log proc notproc)"
+    want="[none] active, every=4 split=8 budget=64 live=1 controls: $all, 1 destroyed
+[GO_YIELD_EVERY=2] active, every=2 split=8 budget=64 live=1 controls: environment (every), file CONF (split budget live log proc notproc), 1 destroyed
+[GO_YIELD_SPLIT=16] active, every=4 split=16 budget=64 live=1 controls: environment (split), file CONF (every budget live log proc notproc), 1 destroyed
+[GO_YIELD_BUDGET=16] active, every=4 split=8 budget=16 live=1 controls: environment (budget), file CONF (every split live log proc notproc), 1 destroyed
+[GO_YIELD_LIVE=0] active, every=4 split=8 budget=64 live=0 controls: environment (live), file CONF (every split budget log proc notproc), 1 destroyed
+[GO_YIELD_LOG=0] active, every=4 split=8 budget=64 live=1 controls: environment (log), file CONF (every split budget live proc notproc), 0 destroyed
+[GO_YIELD_PROC=other] inactive, every=4 split=8 live=1 were asked for controls: environment (proc), file CONF (every split budget live log notproc), 1 destroyed
+[GO_YIELD_NOTPROC=yieldtest] inactive, every=4 split=8 live=1 were asked for controls: environment (notproc), file CONF (every split budget live log proc), 1 destroyed
+[GO_YIELD_SPLIT=] active, every=4 split=8 budget=64 live=1 controls: $all, 1 destroyed
+"
+    if [[ "$got" == "$want" && -z "$wrong" ]]; then ok host-conf-precedence "each of the 7 controls set in the file and in the environment: the variable wins, the file gives the other six, the line names both; an empty variable does not count"
+    else bad host-conf-precedence "$wrong$(diff <(echo "$want") <(echo "$got") | grep '^[<>]' | tr '\n' ' ')"; fi
+    # A file that cannot be taken whole is not used at all: one line with the reason, the layer as with no file (here:
+    # off, and not even logging, though every such file but the last six asks for split=8 and log=1), the image the same.
+    got=""; wrong=""; n=0
+    broken() {   # broken NAME ; the file $LIVE is in place
+        out=$(conf "" --case one); echo "== broken file: $1"$'\n'"$out" >> "$RES/host.txt"; n=$((n+1))
+        got+="$1: $(grep -o 'control file .*' <<< "$out" | sed "s|control file $LIVE ignored: ||" | tr '\n' ';')"$'\n'
+        [[ "$(grep -o 'device created: .*\|device destroyed.*' <<< "$out" | tr '\n' ';')" == "device created: inactive (controls off);" ]] || wrong+=" [$1: $(grep -o 'device created: .*\|device destroyed' <<< "$out" | tr '\n' ';')]"
+        [[ "$(hashof "$out")" == "$one" ]] || wrong+=" [$1: image $(hashof "$out"), without the layer $one]"
+        rm -rf "${LIVE:?}"
+    }
+    rm -rf "${LIVE:?}" "${LIVE:?}.target"
+    printf 'split=8 log=1\njunk\n' > "$LIVE"; broken "a word"
+    printf 'split=8\nlog=1\n' > "$LIVE"; broken "the keys on two lines"
+    printf 'junk=1 every 4\nsplit=8 log=1\n' > "$LIVE"; broken "a word in the first line"
+    printf 'split=8 log=1 every=x4\n' > "$LIVE"; broken "a value that is no number"
+    printf 'split=8 log=1 live=\n' > "$LIVE"; broken "a number left out"
+    printf 'split=8 log=1' > "$LIVE"; broken "no line end"
+    printf 'split=8 log=1 \001\n' > "$LIVE"; broken "a control character"
+    { printf 'split=8 log=1 #'; head -c 497 /dev/zero | tr '\0' '.'; printf '\n'; } > "$LIVE"; size=$(wc -c < "$LIVE"); broken "$size bytes"
+    : > "$LIVE"; broken "empty"
+    printf '# split=8 log=1\n' > "$LIVE"; broken "only a comment"
+    mkdir "$LIVE"; broken "a directory"
+    mkfifo "$LIVE"; broken "a pipe"
+    # a pipe that holds a whole good line, its writer still there: not read, so the line is still in it afterwards
+    mkfifo "$LIVE"; exec 9<> "$LIVE"; printf 'split=8 log=1\n' >&9; broken "a pipe that holds a good line"
+    left=""; IFS= read -r -t 2 left <&9; exec 9>&-; [[ "$left" == "split=8 log=1" ]] || wrong+=" [the layer read the pipe: '$left' is left in it]"
+    printf 'split=8 log=1\n' > "$LIVE.target"; ln -s "$LIVE.target" "$LIVE"; broken "a symbolic link to a good file"
+    want="a word: it holds a token that is not key=value;
+the keys on two lines: it holds key=value on more than one line;
+a word in the first line: it holds a token that is not key=value;
+a value that is no number: the value of every is not a decimal number;
+a number left out: the value of live is not a decimal number;
+no line end: its last line has no line end;
+a control character: it holds a byte that is not printable text;
+513 bytes: it is longer than 512 bytes;
+empty: it is empty;
+only a comment: it sets none of every, split, budget, live, log, proc, notproc;
+a directory: it is not a plain file;
+a pipe: it is not a plain file;
+a pipe that holds a good line: it is not a plain file;
+a symbolic link to a good file: it is a symbolic link;
+"
+    if [[ "$got" == "$want" && -z "$wrong" ]]; then ok host-conf-broken "$n files that do not parse or are no plain file: each ignored whole with one line that says why, the layer off, image as without the layer; the line in the pipe was not read"
+    else bad host-conf-broken "$wrong$(diff <(echo "$want") <(echo "$got") | grep '^[<>]' | tr '\n' ' ')"; fi
+    # 512 bytes are read: a file of exactly that size is taken (one byte more is in the list above)
+    { printf 'split=8 log=1 #'; head -c 496 /dev/zero | tr '\0' '.'; printf '\n'; } > "$LIVE"
+    out=$(conf "" --case one); echo "== 512 bytes"$'\n'"$out" >> "$RES/host.txt"
+    check host-conf-512-bytes "$(wc -c < "$LIVE") bytes: $(created "$out") / $(cuts "$out")" "512 bytes: active, every=0 split=8 budget=32 live=0 controls: file CONF (split log) / split_draws=4 strips=32 unstamped: none uncut: none"
+    # A device at the file's name is not read either (before the layer looked at what it had opened, /dev/zero was
+    # read and called "longer than 512 bytes").
+    out=$(conf "GO_YIELD_CONF=/dev/zero" --case one); echo "== a device"$'\n'"$out" >> "$RES/host.txt"
+    check host-conf-device "$(grep -o 'control file .*' <<< "$out") / $(created "$out")" "control file /dev/zero ignored: it is not a plain file / inactive (controls off)"
+    # A path longer than a log line has room for (here 8 directories of 100 characters) is shown as "..." and its last
+    # 197 characters, so the line keeps what follows the path: the lists of keys, and the reason of a refusal.
+    long="$RES/long"; rm -rf "${long:?}"; deep=$long; for d in a b c d e f g h; do deep+="/$(head -c 100 /dev/zero | tr '\0' "$d")"; done; mkdir -p "$deep"
+    shown() { grep -o "$1" <<< "$2" | head -1 | sed "s|$3||" | awk '{ print length($1) " characters, " substr($1, 1, 3) " first, ends in " substr($1, length($1) - 16) }'; }
+    printf 'split=8 log=1\n' > "$deep/goyield.conf"; out=$(conf "GO_YIELD_CONF=$deep/goyield.conf" --case one); echo "== long path"$'\n'"$out" >> "$RES/host.txt"
+    r="path of $((${#deep} + 13)) characters: $(grep -o 'device created: active, every=0 split=8 budget=32 live=0' <<< "$out" | head -1) $(grep -o 'controls: file [^ ]* (split log)$' <<< "$out" | sed 's/file [^ ]* /file PATH /'), PATH shown as $(shown 'controls: file [^ ]*' "$out" 'controls: file ')"
+    printf 'split=8 log=1' > "$deep/goyield.conf"; out=$(conf "GO_YIELD_CONF=$deep/goyield.conf" --case one); echo "== long path, broken file"$'\n'"$out" >> "$RES/host.txt"
+    r+=" / $(grep -o 'control file [^ ]* ignored: .*' <<< "$out" | sed 's/file [^ ]* /file PATH /'), PATH shown as $(shown 'control file [^ ]*' "$out" 'control file ')"
+    rm -rf "${long:?}"
+    check host-conf-long-path "$r" "path of $((${#RES} + 826)) characters: device created: active, every=0 split=8 budget=32 live=0 controls: file PATH (split log), PATH shown as 200 characters, ... first, ends in hhhh/goyield.conf / control file PATH ignored: its last line has no line end, PATH shown as 200 characters, ... first, ends in hhhh/goyield.conf"
+    # The file is not opened through a symbolic link (O_NOFOLLOW): the link is refused, the file it points to is taken
+    # when the same name is that file.
+    rm -rf "${LIVE:?}"; ln -s "$LIVE.target" "$LIVE"; out=$(conf "" --case one); echo "== symbolic link"$'\n'"$out" >> "$RES/host.txt"
+    r="link: $(grep -o 'ignored: .*' <<< "$out") / $(created "$out")"
+    rm -f "${LIVE:?}"; mv "$LIVE.target" "$LIVE"; out=$(conf "" --case one)
+    check host-conf-symlink "$r; file: $(grep -c 'control file' <<< "$out") refusals / $(created "$out")" \
+        "link: ignored: it is a symbolic link / inactive (controls off); file: 0 refusals / active, every=0 split=8 budget=32 live=0 controls: file CONF (split log)"
+    # no file at that name: no line about it, and the layer is as without GO_YIELD_CONF
+    rm -rf "${LIVE:?}"; out=$(conf "GO_YIELD_LOG=1 GO_YIELD_SPLIT=8" --case one); echo "== no file"$'\n'"$out" >> "$RES/host.txt"
+    check host-conf-absent "$(grep -c 'control file' <<< "$out") lines about the file / $(created "$out") / $(hashof "$out") $(cuts "$out")" \
+        "0 lines about the file / active, every=0 split=8 budget=32 live=0 / $one split_draws=4 strips=32 unstamped: none uncut: none"
+    # A rewrite that is not atomic, racing the readings: a fifth thread empties the file, writes half of the next text,
+    # then the rest, every 2 ms, while four threads record and the layer reads every millisecond. Every value the layer
+    # takes is one of the four that were written whole: never part of a number, never 0 from the empty file. With
+    # strace the readings that met the file empty or half written are counted.
+    wrong=""; n=0; torn=0; emptied=0; whole=0
+    sets="every=3 split=64 budget=128|every=1 split=8 budget=32|every=2 split=16 budget=32|every=4 split=32 budget=64"
+    tracer=(); command -v strace > /dev/null && strace -f -qq -e trace=openat,read -o /dev/null true 2> /dev/null && tracer=(strace -f -qq -e "trace=openat,read" -o "$RES/torn.strace")
+    for a in "--n 4" "--n 32"; do
+        # shellcheck disable=SC2086
+        base=$("$H/yieldtest" --case threads $a --frames 16 2>&1 | grep -o 'hash=[0-9a-f]*')
+        rm -rf "${LIVE:?}" "${RES:?}/torn.strace"
+        # shellcheck disable=SC2086
+        out=$(env VK_LAYER_PATH="$H:$SYS_LAYERS" VK_INSTANCE_LAYERS=VK_LAYER_GOREVIVAL_yield:VK_LAYER_KHRONOS_validation GO_YIELD_LOG=1 GO_YIELD_LIVE=1 GO_YIELD_LIVE_MS=1 GO_YIELD_CONF="$LIVE" \
+            "${tracer[@]}" "$H/yieldtest" --conf "$LIVE" --case threads $a --frames 16 --churn --torn --at 0=3,64 --at 0=1,8,32 --at 0=2,16 --at 0=4,32,64 2>&1)
+        echo "== live, torn rewrites, threads $a"$'\n'"$out" >> "$RES/host.txt"
+        k=$(grep -c ': changed every=' <<< "$out"); n=$((n+k))
+        other=$(grep -o ': changed every=[0-9]* split=[0-9]* budget=[0-9]*' <<< "$out" | sed 's/: changed //' | grep -v -x -E "$sets" | sort -u | tr '\n' ',')
+        [[ -z "$other" ]] || wrong+=" [$a: took values that were never written: $other]"
+        [[ -n "$base" && "$(hashof "$out")" == "$base" ]] || wrong+=" [$a: image $(hashof "$out"), without the layer $base]"
+        [[ $k -gt 0 ]] || wrong+=" [$a: no change was read]"
+        grep -q 'VUID\|Validation Error' <<< "$out" && wrong+=" [$a: validation message]"
+        grep -q 'teardown done' <<< "$out" || wrong+=" [$a: did not finish]"
+        if [[ -s "$RES/torn.strace" ]]; then   # the read that follows each of the layer's opens of the file, in the same thread
+            r=$(awk -v f="$LIVE\"" 'index($0, f) && /O_RDONLY/ { fd[$1] = 1; next } fd[$1] && / read\(/ { fd[$1] = 0; n = $NF; if (n == 0) e++; else if ($0 ~ /\\n", 513\)/) w++; else t++ } END { print e + 0, t + 0, w + 0 }' "$RES/torn.strace")
+            # shellcheck disable=SC2086
+            set -- $r; emptied=$((emptied+$1)); torn=$((torn+$2)); whole=$((whole+$3))
+            cat "$RES/torn.strace" >> "$RES/torn-all.strace"
+        fi
+    done
+    seen="strace not here: the readings were not counted"; [[ ${#tracer[@]} == 0 ]] || seen="the layer read the file empty $emptied times, half written $torn times, whole $whole times"
+    [[ ${#tracer[@]} == 0 || $((emptied+torn)) -gt 0 ]] || wrong+=" [no reading met the file empty or half written: the check did not test what it is for]"
+    if [[ -z "$wrong" ]]; then ok host-live-torn "2 runs, $n changes taken while a thread rewrote the file in place: each one of the four value sets written, image as without the layer; $seen"; else bad host-live-torn "$wrong ($seen)"; fi
+    # How often the file is opened, with strace: once when a device is created, whether the file is there or not and
+    # whether the device is live or not; once per reading of a live device (here two, 600 ms after each rewrite, at the
+    # default interval of 500 ms); never when no variable names a file (off Android).
+    if command -v strace > /dev/null && strace -f -qq -e trace=openat -o /dev/null true 2> /dev/null; then
+        opens() {   # opens "VAR=value ..." yieldtest arguments... -> "<opens of the file by the layer> <of them failed>"
+            local vars=$1; shift
+            # shellcheck disable=SC2086
+            env VK_LAYER_PATH="$H" VK_INSTANCE_LAYERS=VK_LAYER_GOREVIVAL_yield $vars strace -f -qq -e trace=openat -o "$RES/opens.strace" "$H/yieldtest" "$@" > "$RES/opens.out" 2>&1
+            { echo "== opens: $vars $*"; cat "$RES/opens.out"; grep -F "goyield.conf" "$RES/opens.strace"; } >> "$RES/host.txt"
+            echo "$(grep -F "goyield.conf\"" "$RES/opens.strace" | grep -c 'O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC') $(grep -F "goyield.conf\"" "$RES/opens.strace" | grep -c 'O_RDONLY.* = -1 ENOENT')"
+        }
+        rm -rf "${LIVE:?}"; r="absent: $(opens "GO_YIELD_CONF=$LIVE" --case one)"
+        printf 'every=0 split=8\n' > "$LIVE"; r+=" / present, not live: $(opens "GO_YIELD_CONF=$LIVE" --case one)"
+        r+=" / live, 2 readings: $(opens "GO_YIELD_CONF=$LIVE GO_YIELD_LIVE=1" --case one --frames 3 --conf "$LIVE" --settle-ms 600 --at 1=0,16 --at 2=0,8,64) $(grep -c ': changed every=' "$RES/opens.out") changed"
+        r+=" / no file named: $(opens "GO_YIELD_SPLIT=8 GO_YIELD_LIVE=1" --case one | cut -d' ' -f1) $(grep -c 'openat' "$RES/opens.strace" | sed 's/^[1-9][0-9]*$/traced/')"
+        check host-conf-opens "$r" "absent: 1 1 / present, not live: 1 0 / live, 2 readings: 3 0 2 changed / no file named: 0 traced"
+    else echo "SKIP host-conf-opens: strace is not here or cannot trace"; fi
 
     # ---- yieldtest --all and --layer, as the headset runs them: once without the layer, then the layer by name at three settings
     wrong=""; first=""
@@ -283,17 +473,66 @@ if [[ -x "$O/host/yieldtest" ]]; then
     out=$(VK_LAYER_PATH="$H" VK_INSTANCE_LAYERS=VK_LAYER_GOREVIVAL_yield GO_YIELD_LOG=1 "$H/yieldtest" --case one 2>&1); echo "== inactive, log on"$'\n'"$out" >> "$RES/host.txt"
     check host-inactive-lines "$(grep -o 'device created: .*\|device destroyed.*' <<< "$out" | sed 's/ t=[0-9]*//' | tr '\n' ';')" \
         "device created: inactive (controls off);device destroyed every=0 split=0 budget=32 submits=0 presents=0 draws=0 $zero;"
-    # The PC side of the README's picture-hash block, run here as the README has it: "adb shell" is this machine's shell
-    # and the program is the host build. With a driver: four runs of 17 lines ok and three verdicts. Without one (every
-    # run fails the same way, so the hash columns are equal): no verdict.
-    readme=$(awk '/^### Picture hash/{sec=1} sec && /^```sh/{blk=1; next} sec && blk && /^```/{exit} sec && blk' "$T/../README.md")
-    script=$(grep -e '^E=' -e 'yieldtest-arm64 --all' -e '^for f in' <<< "$readme" | sed "s|adb shell \"|sh -c \"|; s|/data/local/tmp/yieldtest-arm64|$H/yieldtest|")
-    rm -rf "$RES/readme-hash"; mkdir -p "$RES/readme-hash/good" "$RES/readme-hash/bad"
-    good=$(cd "$RES/readme-hash/good" && VK_LAYER_PATH="$H" bash -c "$script" 2>&1 | grep 'lines ok$\|same pictures$')
-    bad=$(cd "$RES/readme-hash/bad" && VK_ICD_FILENAMES=/nonexistent/icd.json VK_LAYER_PATH="$H" bash -c "$script" 2>&1 | grep 'lines ok$\|same pictures$')
-    { echo "== README picture-hash block"; echo "$script"; echo "-- with a driver"; echo "$good"; echo "-- without"; echo "$bad"; } >> "$RES/host.txt"
-    check host-readme-hash-block "$(grep -c -- '--all' <<< "$script") runs / with a driver: $(grep -c ': 17 of 17 lines ok$' <<< "$good") files of 17 ok, $(grep -c 'same pictures$' <<< "$good") verdicts / without: $(grep -c ': 0 of 17 lines ok$' <<< "$bad") files of 0 ok, $(grep -c 'same pictures$' <<< "$bad") verdicts / first counters: $(grep -o '^case=one hash=[0-9a-f]* every=0 split=8 budget=[0-9]*' "$RES/readme-hash/good/hash-0-8.txt" | grep -o 'every.*')" \
-        "4 runs / with a driver: 4 files of 17 ok, 3 verdicts / without: 4 files of 0 ok, 0 verdicts / first counters: every=0 split=8 budget=32"
+    # The README's blocks for the headset, taken from the file as it is (test/readme_blocks.py).
+    README="$T/../README.md"; RB="$T/readme_blocks.py"
+    # Every block says where it runs, and every command for the headset is a full path to a program that side has.
+    if r=$(python3 -I "$RB" check "$README"); then ok host-readme-blocks "$r"; else bad host-readme-blocks "$r"; fi
+    # STEER's line that writes the control file and CLEAR's line that removes it, run here with this machine's chmod,
+    # mv and rm and the file's path replaced: the layer takes the file the line writes, and CLEAR leaves nothing.
+    setline=$(python3 -I "$RB" block "$README" STEER "# outer adb shell" 0 | grep '^echo "every=' | sed "s|/system/bin/toybox ||g; s|/data/local/tmp/goyield.conf|$LIVE|g")
+    clearline=$(python3 -I "$RB" block "$README" STEER "# outer adb shell" 1 | grep 'toybox rm -f' | sed "s|/system/bin/toybox ||g; s|/data/local/tmp/goyield.conf|$LIVE|g")
+    rm -rf "${LIVE:?}" "${LIVE:?}.new"
+    if [[ "$setline" == echo*"$LIVE.new"*"$LIVE" && "$clearline" == "rm -f $LIVE $LIVE.new" ]]; then
+        sh -c "$setline"; out=$(conf "" --case one); echo "== README SET line: $setline"$'\n'"$out" >> "$RES/host.txt"
+        r="$(stat -c %a "$LIVE") $(cat "$LIVE") / $(created "$out") / $(ls "$LIVE.new" 2> /dev/null | wc -l) left beside it"
+        sh -c "$clearline"; r+=" / after CLEAR $(ls "$LIVE" "$LIVE.new" 2> /dev/null | wc -l) files"
+        check host-readme-set-clear "$r" "644 every=0 split=8 budget=0 live=1 log=1 / active, every=0 split=8 budget=32 live=1 controls: file CONF (every split budget live log) / 0 left beside it / after CLEAR 0 files"
+    else bad host-readme-set-clear "the README's SET or CLEAR line was not found: '$setline' '$clearline'"; fi
+    # The README lets a line of an outer-shell block be run as  adb shell '<line>' . CLEAR, PROVE and REMOVE's outer
+    # block run that way here, line by line: adb is a function that hands its arguments, joined by blanks, to sh -c, as
+    # adb does; toolbox is a stand-in that records how many arguments it got; toybox runs this machine's tool of that
+    # name; /data/local is a directory here. Every setprop must arrive with a name and a value, the empty value
+    # included (a line with '' inside the quotes arrives with one argument fewer, and setprop then prints its usage and
+    # sets nothing), and PROVE's grep must print the lines of its table, each starting with its tag.
+    A="$RES/adb-form"; rm -rf "${A:?}"; mkdir -p "$A/bin" "$A/data/local/tmp" "$A/data/local/debug/vulkan"
+    printf '%s\n' '#!/bin/sh' "echo \"\$# [\$1] [\$2] [\$3]\" >> '$A/toolbox.log'" > "$A/bin/toolbox"
+    printf '%s\n' '#!/bin/sh' 'tool=$1; shift; exec "$tool" "$@"' > "$A/bin/toybox"; chmod 755 "$A/bin/toolbox" "$A/bin/toybox"
+    adb() { shift; sh -c "$*"; }   # adb shell ARGS...
+    asadb() {   # asadb HEADING INDEX : every line of that outer-shell block as adb shell '<line>'
+        local line
+        python3 -I "$RB" block "$README" "$1" "# outer adb shell" "$2" | sed "s|/system/bin/|$A/bin/|g; s|/data/local/|$A/data/local/|g" | while IFS= read -r line; do
+            [[ -z "$line" ]] || eval "adb shell '$line'"
+        done
+    }
+    printf '%s\n' 'every=0 split=8 budget=0 live=1 log=1' > "$A/data/local/tmp/goyield.conf"
+    printf '%s\n' 'ActivityManager Start proc 4321:org.chromium.chrome/u0a77 for top-activity' 'GraphicsEnvironment GPU debug layers enabled for org.chromium.chrome' \
+        'GraphicsEnvironment Vulkan debug layer list: VK_LAYER_GOREVIVAL_yield' "vulkan failed to open layer directory '/data/local/debug/vulkan': Permission denied" \
+        "vulkan failed to open apk '/data/app/x/base.apk': -5" "vulkan failed to load layer library '/data/app/x/lib/arm64/libVkLayer_GOREVIVAL_yield.so': dlopen failed" \
+        'vulkan Loaded layer VK_LAYER_GOREVIVAL_yield' 'SurfaceFlinger layer directory of nothing' \
+        'GoYield org.chromium.chrome:privileged_process0(4400): device created: active, every=0 split=8 budget=32 live=1 t=1 controls: file /data/local/tmp/goyield.conf (every split budget live log)' \
+        'chromium the last line' > "$A/data/local/tmp/fw-start"
+    : > "$A/toolbox.log"; asadb STEER 1 > "$A/clear.out" 2>&1
+    r="CLEAR: $(grep -c '^3 \[setprop\] \[debug\.go\.yield\.[a-z]*\] \[\]$' "$A/toolbox.log") of $(wc -l < "$A/toolbox.log") setprop lines arrived with a name and an empty value, $(ls "$A/data/local/tmp" | grep -c goyield) control files left"
+    prove=$(asadb PROVE 0 2>&1 | grep -v "^-.* $A/data/local/tmp/fw-start\$")
+    r+=" / PROVE: $(grep -c . <<< "$prove") lines, $(grep -c '^GoYield \|^GraphicsEnvironment \|^vulkan \|^SurfaceFlinger ' <<< "$prove") start with their tag, $(grep -c 'Loaded layer\|failed to' <<< "$prove") of the loader"
+    : > "$A/toolbox.log"; asadb REMOVE 0 > "$A/remove.out" 2>&1
+    r+=" / REMOVE: $(grep -c '^3 \[setprop\] \[debug\.[a-z.]*\] \[\]$' "$A/toolbox.log") of $(wc -l < "$A/toolbox.log") setprop lines arrived with a name and an empty value"
+    { echo "== README outer-shell lines as adb shell '<line>'"; cat "$A/clear.out"; echo "$prove"; cat "$A/remove.out" "$A/toolbox.log"; } >> "$RES/host.txt"
+    check host-readme-adb-form "$r" "CLEAR: 7 of 7 setprop lines arrived with a name and an empty value, 0 control files left / PROVE: 8 lines, 8 start with their tag, 4 of the loader / REMOVE: 2 of 2 setprop lines arrived with a name and an empty value"
+    # PICTURE-HASH: the guest launcher script run by sh, with the program's path and the output directory replaced,
+    # then the PC's two comparison lines. With a driver: four files of 17 lines ok and three verdicts. Without one
+    # (every run fails the same way, so the hash columns are equal): no verdict. A control file with other values in
+    # every key is in place during the good run and changes nothing, because the script sets every control.
+    guest=$(python3 -I "$RB" block "$README" PICTURE-HASH "# guest launcher script" | sed "s|/data/local/tmp/yieldtest-arm64|$H/yieldtest|g; s|/data/local/tmp/hash-|hash-|g")
+    pc=$(python3 -I "$RB" block "$README" PICTURE-HASH "# on the PC" 1 | grep '^for f in')
+    rm -rf "${RES:?}/readme-hash"; mkdir -p "$RES/readme-hash/good" "$RES/readme-hash/bad"
+    printf 'every=9 split=64 budget=7 live=1 log=0 proc=no-such-process notproc=yieldtest\n' > "$LIVE"
+    good=$(cd "$RES/readme-hash/good" && GO_YIELD_CONF="$LIVE" VK_LAYER_PATH="$H" sh -c "$guest" 2>&1 && bash -c "$pc" 2>&1 | grep 'lines ok$\|same pictures$')
+    bad=$(cd "$RES/readme-hash/bad" && VK_ICD_FILENAMES=/nonexistent/icd.json VK_LAYER_PATH="$H" sh -c "$guest" 2>&1 && bash -c "$pc" 2>&1 | grep 'lines ok$\|same pictures$')
+    rm -rf "${LIVE:?}"
+    { echo "== README picture-hash blocks"; echo "$guest"; echo "$pc"; echo "-- with a driver"; echo "$good"; echo "-- without"; echo "$bad"; } >> "$RES/host.txt"
+    check host-readme-hash-block "$(grep -c -- '--all' <<< "$guest") runs, $(grep -c 'picture-hash runs done' <<< "$good") done / with a driver: $(grep -c ': 17 of 17 lines ok$' <<< "$good") files of 17 ok, $(grep -c 'same pictures$' <<< "$good") verdicts / without: $(grep -c ': 0 of 17 lines ok$' <<< "$bad") files of 0 ok, $(grep -c 'same pictures$' <<< "$bad") verdicts / first counters: $(grep -o '^case=one hash=[0-9a-f]* every=0 split=8 budget=[0-9]*' "$RES/readme-hash/good/hash-0-8.txt" | grep -o 'every.*')" \
+        "4 runs, 1 done / with a driver: 4 files of 17 ok, 3 verdicts / without: 4 files of 0 ok, 0 verdicts / first counters: every=0 split=8 budget=32"
     # every line the layer logs starts with the process name and the pid
     n=$(grep -c '^GoYield: ' "$RES/host.txt"); m=$(grep -c "^GoYield: $H/yieldtest([0-9]*): " "$RES/host.txt")
     if [[ $n -gt 0 && $n == "$m" ]]; then ok host-log-identity "$n log lines, all start with the process name and pid"; else bad host-log-identity "$m of $n log lines start with the process name and pid"; fi
@@ -309,9 +548,13 @@ if [[ -x "$O/rig/yieldtest" ]]; then
     RUN="$T/../../driver-tests/offdevice/run.sh"; DUMP="$T/dump.py"
     : "${BLOB:?directory holding the driver files copied from your own headset}" "${ROOT:?Android root of the off-device rig}"
     LAYER=libVkLayer_GOREVIVAL_yield.so
+    # The rig's layer and test program are the ones of out/android: build.sh copies them, and a build without RIG_OUT
+    # leaves an out/rig of an earlier build as it was.
+    if cmp -s "$O/rig/lib/$LAYER" "$O/android/$LAYER" && cmp -s "$O/rig/yieldtest" "$O/android/yieldtest"; then ok rig-same-build "out/rig holds the layer and the test program of out/android"
+    else bad rig-same-build "out/rig holds another layer or test program than out/android: build again with RIG_OUT"; fi
     rig() {   # rig NAME "ENV=..." program args... ; writes NAME.ib (command stream), NAME.trace (calls the driver got), NAME.out
         local name=$1 vars=$2; shift 2
-        rm -f "$RES/$name.ib" "$RES/$name.trace"
+        rm -f "${RES:?}/$name.ib" "${RES:?}/$name.trace"
         # shellcheck disable=SC2086
         env $vars GO_YIELD_LOG=1 OUT="$O/rig" QUIET=1 FAKE_KGSL_DUMP="$RES/$name.ib" KLOG="$RES/$name.klog" CHAIN_TRACE="$RES/$name.trace" \
             timeout 600 bash "$RUN" "$@" > "$RES/$name.out" 2>&1
@@ -443,22 +686,22 @@ if [[ -x "$O/rig/yieldtest" ]]; then
     check rig-live-idle-static "$(words y-static-live0) / $(grep -c 'dynamic_scissor=1' "$RES/y-static-live0.trace") pipelines dynamic / $(grep -c 'timestamp\|resetqueries\|createquerypool type=2' "$RES/y-static-live0.trace") query commands / $(waits y-static-live0)" \
         "$(words y-static-none) / 4 pipelines dynamic / 0 query commands / draws=1 waits_after=[]"
     # values changed while the program draws: submission f+1 is frame f (0 is the program's set-up; a submit of nothing gives none)
-    LIVE="$RES/live.txt"; LV="GO_YIELD_LIVE=1 GO_YIELD_LIVE_MS=1 GO_YIELD_LIVE_FILE=$LIVE"; lone="draws=1 waits_after=[]; "; l8="draws=8 waits_after=[1,2,3,4,5,6,7]; "
-    rig y-live-one "CHAIN_LAYER=$LAYER $LV" yieldtest --case one --frames 6 --live-file "$LIVE" --at -1=0,0 --at 2=0,8 --at 4=0,0 --at 5=4,0
+    LIVE="$RES/goyield.conf"; LV="GO_YIELD_LIVE=1 GO_YIELD_LIVE_MS=1 GO_YIELD_CONF=$LIVE"; rm -rf "${LIVE:?}"; lone="draws=1 waits_after=[]; "; l8="draws=8 waits_after=[1,2,3,4,5,6,7]; "
+    rig y-live-one "CHAIN_LAYER=$LAYER $LV" yieldtest --case one --frames 6 --conf "$LIVE" --at -1=0,0 --at 2=0,8 --at 4=0,0 --at 5=4,0
     check rig-live-sweep-one "$(eachwaits y-live-one 1 2 3 4 5 6)" "$lone$lone$l8$l8$lone$lone"
-    check rig-live-lines "$(grep -o 'device created: .*\|changed every.*\|device destroyed.*' "$RES/y-live-one.out" | sed 's/ t=[0-9]*//' | tr '\n' ';')" \
-        "device created: active, every=0 split=0 budget=32 live=1;changed every=0 split=8 budget=32 submits=4 presents=0 draws=2 stamps=0 queries=0 split_draws=0 strips=0 unstamped: none uncut: none;changed every=0 split=0 budget=32 submits=7 presents=0 draws=4 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;changed every=4 split=0 budget=32 submits=9 presents=0 draws=5 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;device destroyed every=4 split=0 budget=32 submits=11 presents=0 draws=6 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;"
+    check rig-live-lines "$(grep -o 'device created: .*\|changed every.*\|device destroyed.*' "$RES/y-live-one.out" | sed "s/ t=[0-9]*//; s| file $LIVE | file CONF |" | tr '\n' ';')" \
+        "device created: active, every=0 split=0 budget=32 live=1 controls: environment (live log), file CONF (every split);changed every=0 split=8 budget=32 from=file submits=4 presents=0 draws=2 stamps=0 queries=0 split_draws=0 strips=0 unstamped: none uncut: none;changed every=0 split=0 budget=32 from=file submits=7 presents=0 draws=4 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;changed every=4 split=0 budget=32 from=file submits=9 presents=0 draws=5 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;device destroyed every=4 split=0 budget=32 submits=11 presents=0 draws=6 stamps=14 queries=14 split_draws=2 strips=16 unstamped: none uncut: none;"
     # the query pool is made when the first recording with a value on begins its render pass, and is reset in such recordings
     # only: frames 2 and 3 (K=8) and 5 (N=4), not frame 4 (both 0)
     check rig-live-pool "pool made after $(awk '/^submit cbs=1/{n++} /createquerypool type=2/{print n; exit}' "$RES/y-live-one.trace") submits, $(grep -c 'createquerypool type=2 count=64' "$RES/y-live-one.trace") pool, $(grep -c 'resetqueries' "$RES/y-live-one.trace") resets" \
         "pool made after 3 submits, 1 pool, 3 resets"
-    rig y-live-strips "CHAIN_LAYER=$LAYER $LV" yieldtest --case strips --n 16 --frames 5 --live-file "$LIVE" --at -1=0,0 --at 1=4,0 --at 2=1,0 --at 3=0,0
+    rig y-live-strips "CHAIN_LAYER=$LAYER $LV" yieldtest --case strips --n 16 --frames 5 --conf "$LIVE" --at -1=0,0 --at 1=4,0 --at 2=1,0 --at 3=0,0
     check rig-live-sweep-strips "$(eachwaits y-live-strips 1 2 3 4 5)" "draws=16 waits_after=[]; draws=16 waits_after=[4,8,12]; draws=16 waits_after=[$(seq -s, 1 15)]; draws=16 waits_after=[]; draws=16 waits_after=[]; "
     # a frame recorded before the change and submitted after it keeps the values it began with
-    rig y-live-late "CHAIN_LAYER=$LAYER $LV" yieldtest --case one --live-file "$LIVE" --at -1=0,0 --at 2=0,8 --late
+    rig y-live-late "CHAIN_LAYER=$LAYER $LV" yieldtest --case one --conf "$LIVE" --at -1=0,0 --at 2=0,8 --late
     check rig-live-late "$(eachwaits y-live-late 1 2 3 4)" "$lone$lone$lone$l8"
     # a pipeline created while K was 0 (its static scissor made dynamic then) is cut once K is 8
-    rig y-live-static "CHAIN_LAYER=$LAYER $LV" yieldtest --case static --live-file "$LIVE" --at -1=0,0 --at 2=0,8
+    rig y-live-static "CHAIN_LAYER=$LAYER $LV" yieldtest --case static --conf "$LIVE" --at -1=0,0 --at 2=0,8
     check rig-live-static "$(eachwaits y-live-static 1 2 3 4)" "$lone$lone$l8$l8"
     # command buffers freed after every frame: the second frame's starts with the size the first one asked for
     rig y-fresh "CHAIN_LAYER=$LAYER GO_YIELD_EVERY=1" yieldtest --case strips --n 100 --frames 3
@@ -516,8 +759,131 @@ if [[ -x "$O/rig/yieldtest" ]]; then
     # shellcheck disable=SC2086
     rig h-one-live0 "$HALW GO_YIELD_LIVE=1" gpuchunk --shape one $G
     if r=$(python3 -I "$DUMP" same "$RES/h-one-none.ib" "$RES/h-one-live0.ib" 100); then ok rig-hal-live-idle "$r"; else bad rig-hal-live-idle "$r"; fi
-    rig h-live "$HALW $LV" yieldtest --case one --live-file "$LIVE" --at -1=0,0 --at 2=0,8
-    check rig-hal-live "$(eachwaits h-live 1 2 3 4) $(grep -c 'changed every=0 split=8 budget=32 t=[0-9]* submits=4 ' "$RES/h-live.out") change" "$lone$lone$l8$l8 1 change"
+    rig h-live "$HALW $LV" yieldtest --case one --conf "$LIVE" --at -1=0,0 --at 2=0,8
+    check rig-hal-live "$(eachwaits h-live 1 2 3 4) $(grep -c 'changed every=0 split=8 budget=32 from=file t=[0-9]* submits=4 ' "$RES/h-live.out") change" "$lone$lone$l8$l8 1 change"
+
+    # ---- the three control sources on the Android build. A stand-in for Android's properties is preloaded
+    # (test/propshim.c: debug.go.yield.<key> from the file $PROPS, every call written to the output) and qemu writes
+    # the system calls to NAME.sys. Under qemu the path of the control file is the machine's own, so GO_YIELD_CONF
+    # names it, except where a copy of the rig's root holds /data/local/tmp/goyield.conf.
+    if [[ -f "$O/rig/shim/libpropshim.so" ]]; then
+    PROPS="$RES/props.txt"; FIXED=/data/local/tmp/goyield.conf
+    prig() {   # prig NAME "ENV=..." program args... ; as rig without GO_YIELD_LOG; the root is $ROOT2 when that is set
+        local name=$1 vars=$2 prog=$3; shift 3
+        rm -f "${RES:?}/${name:?}.ib" "${RES:?}/${name:?}.trace" "${RES:?}/${name:?}.sys"
+        # shellcheck disable=SC2086
+        env $vars CHAIN_TRACE="$RES/$name.trace" timeout 600 qemu-aarch64 -strace -D "$RES/$name.sys" -L "${ROOT2:-$ROOT}" \
+            -E "LD_LIBRARY_PATH=$O/rig/lib:$O/rig/shim:$BLOB" -E LD_PRELOAD=libfakekgsl.so:libpropshim.so -E "FAKE_KGSL_LOG=$RES/$name.klog" \
+            -E "FAKE_KGSL_DUMP=$RES/$name.ib" -E "PROPSHIM_FILE=$PROPS" "$O/rig/$prog" "$@" > "$RES/$name.out" 2>&1
+    }
+    gets() { local k out=""; for k in every split budget live log proc notproc; do out+="$k=$(grep -a -c "get debug.go.yield.$k " "$RES/$1.out") "; done; echo "${out% }"; }   # property reads per control
+    opens() { grep -a -F "$2\"" "$RES/$1.sys" | grep -a -c 'O_RDONLY'; }                      # the layer's opens of the file $2
+    failed() { grep -a -F "$2\"" "$RES/$1.sys" | grep -a 'O_RDONLY' | grep -a -c 'No such file'; }
+    pcreated() { grep -a -o 'device created: .*' "$RES/$1.out" | head -1 | sed "s/ t=[0-9]*//; s| file $LIVE | file CONF |; s/^device created: //"; }
+    changes() { grep -a -o ': changed every=[0-9]* split=[0-9]* budget=[0-9]* from=[a-z+]*' "$RES/$1.out" | sed 's/: changed //' | tr '\n' ';'; }
+    # Every control unset, no file: the command stream is the one without the layer, and creating a device costs one
+    # open that fails and one property read for each of every, split, budget, live and log (gpuchunk creates its device
+    # in two processes).
+    rm -rf "${LIVE:?}"; : > "$PROPS"; : > "$RES/rig-conf.txt"
+    # These three runs are compared over their first 100 submissions. Under qemu's system call trace the 0.4 s of $G
+    # gave about 125 on an idle machine and 85 on a busy one, so they run for 2 s.
+    GP="--seconds 2 --fps 0 --iters 4"
+    # The run it is compared with has no layer in the chain and is made the same way, stand-in and system call trace
+    # included, with the layer's file mapped and unused (CHAIN_MAP) so that the driver's addresses are the same.
+    # shellcheck disable=SC2086
+    prig p-one-map "CHAIN_MAP=$LAYER" gpuchunk --shape one $GP
+    # shellcheck disable=SC2086
+    prig p-one-off "CHAIN_LAYER=$LAYER" gpuchunk --shape one $GP
+    if r=$(python3 -I "$DUMP" same "$RES/p-one-map.ib" "$RES/p-one-off.ib" 100); then ok rig-conf-passthrough "$r"; else bad rig-conf-passthrough "$r"; fi
+    check rig-conf-passthrough-cost "$(grep -a -c 'device created: inactive (controls off)$' "$RES/p-one-off.out") devices: $(opens p-one-off $FIXED) opens of $FIXED, $(failed p-one-off $FIXED) of them found no file, $(grep -a -c 'goyield' "$RES/p-one-off.sys") system calls name the file; property reads $(gets p-one-off)" \
+        "2 devices: 2 opens of $FIXED, 2 of them found no file, 2 system calls name the file; property reads every=2 split=2 budget=2 live=2 log=2 proc=0 notproc=0"
+    # a file that turns nothing on: the same stream, and the line says what the file gave
+    printf 'log=1 budget=64\n' > "$LIVE"
+    # shellcheck disable=SC2086
+    prig p-one-logonly "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE" gpuchunk --shape one $GP
+    if r=$(python3 -I "$DUMP" same "$RES/p-one-map.ib" "$RES/p-one-logonly.ib" 100); then ok rig-conf-passthrough-file "$r"; else bad rig-conf-passthrough-file "$r"; fi
+    check rig-conf-passthrough-file-line "$(pcreated p-one-logonly) / property reads $(gets p-one-logonly)" "inactive (controls off) controls: file CONF (budget log) / property reads every=2 split=2 budget=0 live=2 log=0 proc=0 notproc=0"
+    # The fixed path: a copy of the rig's root with /data/local/tmp/goyield.conf in it, no variable set. Then
+    # GO_YIELD_CONF names another file: that one is read and the fixed one is not opened.
+    ROOT2="$RES/root-conf"; rm -rf "${ROOT2:?}"; cp -a "$ROOT" "$ROOT2"; mkdir -p "$ROOT2/data/local/tmp"; printf 'every=0 split=8 log=1\n' > "$ROOT2$FIXED"; chmod 644 "$ROOT2$FIXED"
+    prig p-fixed "CHAIN_LAYER=$LAYER" yieldtest --case one
+    printf 'split=16 log=1\n' > "$LIVE"
+    prig p-fixed-named "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE" yieldtest --case one
+    unset ROOT2
+    check rig-conf-fixed-path "$(pcreated p-fixed) / $(waits p-fixed) / $(opens p-fixed $FIXED) open" "active, every=0 split=8 budget=32 live=0 controls: file $FIXED (every split log) / draws=8 waits_after=[1,2,3,4,5,6,7] / 1 open"
+    check rig-conf-named-path "$(pcreated p-fixed-named) / $(opens p-fixed-named $FIXED) opens of $FIXED, $(opens p-fixed-named "$LIVE") of the named file" \
+        "active, every=0 split=16 budget=32 live=0 controls: file CONF (split log) / 0 opens of $FIXED, 1 of the named file"
+    # For each control the file wins over the property, and a control the file gives is not asked of the properties.
+    # The properties set all seven; the file sets one at a time.
+    printf 'every=4 split=8 budget=64 live=1 log=1 proc=yieldtest notproc=nosuch\n' > "$PROPS"
+    got=""; wrong=""
+    for v in "" every=2 split=16 budget=16 live=0 log=0 proc=other notproc=yieldtest; do
+        rm -rf "${LIVE:?}"; [[ -z "$v" ]] || printf '%s\n' "$v" > "$LIVE"
+        prig p-prec "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE" yieldtest --case one
+        { echo "== file over property: ${v:-no file}"; grep -a 'GoYield\|propshim' "$RES/p-prec.out"; } >> "$RES/rig-conf.txt"
+        got+="[${v:-no file}] $(pcreated p-prec | sed 's/ (process filter[^)]*)//'), $(grep -a -c 'device destroyed' "$RES/p-prec.out") destroyed"$'\n'
+        k=${v%%=*}; g=" $(gets p-prec) "
+        [[ -z "$k" || "$g" == *" $k=0 "* ]] || wrong+=" [$v: the property was read all the same:$g]"
+        [[ $(grep -o '=0 ' <<< "$g" | wc -l) == $([[ -z "$k" ]] && echo 0 || echo 1) ]] || wrong+=" [$v: property reads$g]"
+        finished p-prec || wrong+=" [$v: did not finish]"
+    done
+    want="[no file] active, every=4 split=8 budget=64 live=1, 1 destroyed
+[every=2] active, every=2 split=8 budget=64 live=1 controls: file CONF (every), property (split budget live log proc notproc), 1 destroyed
+[split=16] active, every=4 split=16 budget=64 live=1 controls: file CONF (split), property (every budget live log proc notproc), 1 destroyed
+[budget=16] active, every=4 split=8 budget=16 live=1 controls: file CONF (budget), property (every split live log proc notproc), 1 destroyed
+[live=0] active, every=4 split=8 budget=64 live=0 controls: file CONF (live), property (every split budget log proc notproc), 1 destroyed
+[log=0] active, every=4 split=8 budget=64 live=1 controls: file CONF (log), property (every split budget live proc notproc), 0 destroyed
+[proc=other] inactive, every=4 split=8 live=1 were asked for controls: file CONF (proc), property (every split budget live log notproc), 1 destroyed
+[notproc=yieldtest] inactive, every=4 split=8 live=1 were asked for controls: file CONF (notproc), property (every split budget live log proc), 1 destroyed
+"
+    if [[ "$got" == "$want" && -z "$wrong" ]]; then ok rig-conf-over-property "each of the 7 controls set by a property and by the file: the file wins, that property is not read, the properties give the other six, the line names both"
+    else bad rig-conf-over-property "$wrong$(diff <(echo "$want") <(echo "$got") | grep '^[<>]' | tr '\n' ' ')"; fi
+    # all three at once, a different control from each
+    printf 'split=16 proc=yieldtest\n' > "$LIVE"
+    prig p-three "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE GO_YIELD_EVERY=1" yieldtest --case one
+    check rig-conf-three-sources "$(pcreated p-three) / property reads $(gets p-three | sed 's/=[1-9][0-9]*/=n/g')" \
+        "active, every=1 split=16 budget=64 live=1 controls: environment (every), file CONF (split proc), property (budget live log notproc) / property reads every=0 split=0 budget=n live=n log=n proc=0 notproc=n"
+    # a file that does not parse, a symbolic link to one that does, a file with its keys on two lines and a pipe that
+    # holds a good line are ignored whole: the properties rule, and the line is still in the pipe afterwards. Each
+    # device is live here (the properties say so) and names its file once, not at every reading.
+    printf 'split=16 log=0 every=x\n' > "$LIVE"
+    prig p-broken "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE" yieldtest --case one
+    rm -rf "${LIVE:?}" "${LIVE:?}.target"; printf 'split=16 log=0\n' > "$LIVE.target"; ln -s "$LIVE.target" "$LIVE"
+    prig p-symlink "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE" yieldtest --case one
+    rm -f "${LIVE:?}" "${LIVE:?}.target"; printf 'split=16\nlog=0\n' > "$LIVE"
+    prig p-twolines "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE" yieldtest --case one
+    rm -f "${LIVE:?}"; mkfifo "$LIVE"; exec 9<> "$LIVE"; printf 'split=16 log=0\n' >&9
+    prig p-pipe "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE" yieldtest --case one
+    left=""; IFS= read -r -t 2 left <&9; exec 9>&-; rm -f "${LIVE:?}"
+    check rig-conf-broken "$(grep -a -o 'ignored: .*' "$RES/p-broken.out" | tr '\n' ';') $(pcreated p-broken) / link: $(grep -a -o 'ignored: .*' "$RES/p-symlink.out" | tr '\n' ';') $(pcreated p-symlink) / two lines: $(grep -a -o 'ignored: .*' "$RES/p-twolines.out" | tr '\n' ';') $(pcreated p-twolines) / pipe: $(grep -a -o 'ignored: .*' "$RES/p-pipe.out" | tr '\n' ';') $(pcreated p-pipe), left in the pipe: $left" \
+        "ignored: the value of every is not a decimal number; active, every=4 split=8 budget=64 live=1 / link: ignored: it is a symbolic link; active, every=4 split=8 budget=64 live=1 / two lines: ignored: it holds key=value on more than one line; active, every=4 split=8 budget=64 live=1 / pipe: ignored: it is not a plain file; active, every=4 split=8 budget=64 live=1, left in the pipe: split=16 log=0"
+    # What creating a device and one reading cost. Here the file gives every and split, the environment live and log,
+    # the properties the budget and proc. Creation: one open, one property read each for budget, proc and notproc.
+    # Each later reading: one open and one property read (the budget). The interval is the default; the two rewrites
+    # are read 600 ms after they were made.
+    printf 'budget=48 proc=yieldtest\n' > "$PROPS"
+    prig p-counts "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE GO_YIELD_LIVE=1 GO_YIELD_LOG=1" yieldtest --case one --frames 3 --conf "$LIVE" --settle-ms 600 --at -1=0,8 --at 1=0,16 --at 2=4,0
+    n=$(opens p-counts "$LIVE"); p=$((n-1)); before=$(sed '/device created/q' "$RES/p-counts.out" | grep -a -c 'propshim')
+    check rig-conf-counts "at creation $before property reads; in all $(gets p-counts | sed "s/budget=$((p+1)) /budget=1+readings /"); $(changes p-counts)" \
+        "at creation 3 property reads; in all every=0 split=0 budget=1+readings live=0 log=0 proc=1 notproc=1; every=0 split=16 budget=48 from=file+property;every=4 split=0 budget=48 from=file+property;"
+    if [[ $p -ge 2 ]]; then ok rig-conf-counts-readings "$n opens of the file: 1 at creation and 1 in each of $p readings, each reading with 1 property read"; else bad rig-conf-counts-readings "$n opens of the file"; fi
+    # A live sweep steered by the properties alone: no file. The stand-in's file is rewritten as the control file is elsewhere.
+    rm -rf "${LIVE:?}"
+    prig p-live-prop "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE GO_YIELD_LIVE_MS=1" yieldtest --case one --frames 6 --conf "$PROPS" --at -1=every=0,split=0,live=1,log=1 --at 2=0,8 --at 4=0,0 --at 5=4,0
+    check rig-live-property-sweep "$(eachwaits p-live-prop 1 2 3 4 5 6)/ $(pcreated p-live-prop) / $(changes p-live-prop)" \
+        "$lone$lone$l8$l8$lone$lone/ active, every=0 split=0 budget=32 live=1 / every=0 split=8 budget=32 from=property;every=0 split=0 budget=32 from=property;every=4 split=0 budget=32 from=property;"
+    # Both written, as the README tells the operator to: the properties say K=16 throughout, the file steers. Frames 0-1
+    # the file's 0/0, 2-3 its K=8, 4 the same after the file was removed (not the properties' 16; one line says that the
+    # file is gone and what the device keeps), 5 a file that gives only the budget: every and split are the properties'
+    # again.
+    printf 'every=0 split=16 live=1 log=1\n' > "$PROPS"
+    prig p-live-both "CHAIN_LAYER=$LAYER GO_YIELD_CONF=$LIVE GO_YIELD_LIVE_MS=1" yieldtest --case one --frames 6 --conf "$LIVE" --at -1=0,0 --at 2=0,8 --at 4=@rm --at 5=budget=64
+    check rig-live-file-over-property "$(eachwaits p-live-both 1 2 3 4 5 6)/ $(pcreated p-live-both) / $(changes p-live-both) / $(grep -a -o 'control file .*' "$RES/p-live-both.out" | sed "s|control file $LIVE |control file CONF |" | tr '\n' ';')" \
+        "$lone$lone$l8$l8${l8}draws=16 waits_after=[$(seq -s, 1 15)]; / active, every=0 split=0 budget=32 live=1 controls: file CONF (every split), property (live log) / every=0 split=8 budget=32 from=file;every=0 split=16 budget=64 from=file+property; / control file CONF ignored: it is not there any more; this device keeps every=0 split=8 budget=32;"
+    for n in p-fixed p-fixed-named p-three p-broken p-symlink p-twolines p-pipe p-counts p-live-prop p-live-both; do
+        finished $n || bad "rig-finished $n" "$(tail -2 "$RES/$n.out" | tr '\n' ' ')"
+    done
+    else echo "SKIP rig-conf-*: out/rig/shim/libpropshim.so was not built"; fi
 
     # ---- yieldtest --all and --layer: the stand-in loader finds the layer (CHAIN_FIND) and loads it when the program names it
     rig a-none "" yieldtest --all; rc0=$?
@@ -566,5 +932,66 @@ if command -v readelf > /dev/null; then
         check "build-android yieldtest" "$kind, needs: $needed" "Class: ELF64 Machine: AArch64 Type: DYN PIE interpreter: /system/bin/linker64, needs: libc.so libdl.so libm.so libvulkan.so "
     fi
 fi
+# The helper package, when build.sh made it: what it holds (unzip), that its signature verifies and by which key
+# (apksigner), what the package manager will read from it (aapt2) and that its libraries can be mapped from the APK
+# (zipalign). The three tools come from BUILD_TOOLS, as in build.sh.
+APK="$O/android/yield-layer-helper.apk"
+if [[ -f "$APK" ]]; then
+    BT="${BUILD_TOOLS:-}"; L32=""; [[ -f "$O/android32/libVkLayer_GOREVIVAL_yield.so" ]] && L32=1
+    if command -v unzip > /dev/null; then
+        list=$(unzip -lv "$APK" | awk '$NF ~ /^lib\// {print $NF " " $2}' | sort | tr '\n' ';')
+        want="lib/arm64-v8a/libVkLayer_GOREVIVAL_yield.so Stored;${L32:+lib/armeabi-v7a/libVkLayer_GOREVIVAL_yield.so Stored;}"
+        same="arm64-v8a is the built library"; unzip -p "$APK" lib/arm64-v8a/libVkLayer_GOREVIVAL_yield.so | cmp -s - "$O/android/libVkLayer_GOREVIVAL_yield.so" || same="arm64-v8a is NOT the built library"
+        if [[ -n "$L32" ]]; then unzip -p "$APK" lib/armeabi-v7a/libVkLayer_GOREVIVAL_yield.so | cmp -s - "$O/android32/libVkLayer_GOREVIVAL_yield.so" && same+=", armeabi-v7a too" || same+=", armeabi-v7a is NOT"; fi
+        check build-apk-contents "$list $(unzip -l "$APK" | grep -c '\.dex$') dex files, $(unzip -l "$APK" | grep -c 'AndroidManifest.xml$') manifest; $same" "$want 0 dex files, 1 manifest; arm64-v8a is the built library${L32:+, armeabi-v7a too}"
+    else echo "SKIP build-apk-contents: unzip is not here"; fi
+    if [[ -n "$BT" && -x "$BT/apksigner" ]]; then
+        if v=$("$BT/apksigner" verify --print-certs "$APK" 2>&1); then
+            check build-apk-signature "verifies; $(grep -c 'certificate DN' <<< "$v") signer: $(grep -o 'certificate DN: .*' <<< "$v" | sed 's/certificate DN: //')" "verifies; 1 signer: CN=Yield layer helper throwaway build key"
+        else bad build-apk-signature "$(tail -2 <<< "$v" | tr '\n' ' ')"; fi
+    else echo "SKIP build-apk-signature: BUILD_TOOLS does not name a directory with apksigner"; fi
+    if [[ -n "$BT" && -x "$BT/aapt2" ]]; then
+        b=$("$BT/aapt2" dump badging "$APK" 2>&1); x=$("$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" 2>&1)
+        # The attributes are read from the manifest tree, not from the badging lines: aapt2 2.19 (build-tools 34.0.0)
+        # prints the minimum SDK as sdkVersion:'28' there and aapt2 2.20 (37.0.0) as minSdkVersion:'28'.
+        attr() { grep -o ":$1([0-9a-fx]*)=[a-z0-9]*" <<< "$x" | sed 's/([0-9a-fx]*)//; s/^://' | head -1; }
+        check build-apk-badging "$(grep -o "^package: name='[^']*'" <<< "$b") $(grep -o "^native-code: .*" <<< "$b")$(grep -o "^alt-native-code: .*" <<< "$b" | sed 's/^/ /') $(attr hasCode) $(attr extractNativeLibs) $(attr multiArch) $(attr minSdkVersion)" \
+            "package: name='org.gorevival.yieldlayer' native-code: 'arm64-v8a'${L32:+ alt-native-code: 'armeabi-v7a'} hasCode=false extractNativeLibs=true multiArch=true minSdkVersion=28"
+    else echo "SKIP build-apk-badging: BUILD_TOOLS does not name a directory with aapt2"; fi
+    if [[ -n "$BT" && -x "$BT/zipalign" ]]; then
+        if z=$("$BT/zipalign" -c -v -p 4 "$APK" 2>&1); then ok build-apk-aligned "$(grep -c 'lib/.*\.so (OK)' <<< "$z") libraries stored on a page boundary"; else bad build-apk-aligned "$(grep -v '(OK' <<< "$z" | tail -3 | tr '\n' ' ')"; fi
+    else echo "SKIP build-apk-aligned: BUILD_TOOLS does not name a directory with zipalign"; fi
+fi
+# The build script itself, with stand-ins: each compiler and SDK tool here is a script that writes its output file and
+# does nothing else, so the run needs no NDK and no SDK and takes two key generations. What is checked is what
+# build.sh leaves in its output directory.
+if command -v keytool > /dev/null && command -v zip > /dev/null && command -v unzip > /dev/null; then
+    B="$RES/buildsh"; rm -rf "${B:?}"; TCB="$B/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"; mkdir -p "$TCB" "$B/bt"; : > "$B/android.jar"
+    # a compiler: writes the file named after -o
+    printf '%s\n' '#!/bin/sh' 'while [ $# -gt 1 ]; do [ "$1" = -o ] && { echo "stand-in output of $0" > "$2"; exit 0; }; shift; done; exit 1' > "$TCB/aarch64-linux-android28-clang++"
+    cp "$TCB/aarch64-linux-android28-clang++" "$TCB/armv7a-linux-androideabi28-clang++"
+    printf '%s\n' '#!/bin/sh' 'exit 0' > "$B/bt/aapt2"                         # makes no file: zip then makes the archive
+    printf '%s\n' '#!/bin/sh' 'cp "$4" "$5"' > "$B/bt/zipalign"                 # zipalign -f -p 4 IN OUT
+    # apksigner sign ... --out OUT IN copies; apksigner verify FILE ends with the status in STUB_VERIFY
+    printf '%s\n' '#!/bin/sh' 'if [ "$1" = verify ]; then exit "${STUB_VERIFY:-0}"; fi' 'while [ $# -gt 2 ]; do [ "$1" = --out ] && out=$2; shift; done; cp "$2" "$out"' > "$B/bt/apksigner"
+    chmod 755 "$TCB"/* "$B/bt"/*
+    buildsh() {   # buildsh OUTDIR [VAR=value] ; the NDK here has no 32-bit libraries
+        env -u HOST -u RIG_OUT -u API -u NEXT_HAL -u NEXT_HAL32 -u CXX ANDROID_NDK_HOME="$B/ndk" BUILD_TOOLS="$B/bt" ANDROID_JAR="$B/android.jar" HELPER_APK=1 OUT="$1" ${2:+"$2"} \
+            bash "$T/../build.sh" > "$1.log" 2>&1
+    }
+    # An output directory that holds an armeabi-v7a library of an earlier build, and an NDK without 32-bit libraries:
+    # the directory is gone afterwards and the helper package holds the arm64 library alone.
+    mkdir -p "$B/stale/android32"; echo "a library of an earlier build" > "$B/stale/android32/libVkLayer_GOREVIVAL_yield.so"
+    buildsh "$B/stale"; rc=$?
+    check build-script-stale-32bit "build status $rc, $(grep -c '^android32 not built' "$B/stale.log") message, $(find "$B/stale/android32" -type f 2> /dev/null | wc -l) files left in android32, package: $(unzip -l "$B/stale/android/yield-layer-helper.apk" 2> /dev/null | awk '$NF ~ /^lib\// {print $NF}' | sort | tr '\n' ' ')" \
+        "build status 0, 1 message, 0 files left in android32, package: lib/arm64-v8a/libVkLayer_GOREVIVAL_yield.so "
+    # The signing key of a build does not outlive it. After a build that worked: no key, no work directory. After a
+    # build whose signature did not verify: the same, and no package either.
+    left() { echo "$(find "$1" -name '*.keystore' | wc -l) keys, $(find "$1" -name helper-work | wc -l) work directories, $(find "$1" -name '*.apk' | wc -l) packages"; }
+    r="built: $(left "$B/stale")"
+    mkdir -p "$B/unverified/android"; echo "a package of an earlier build" > "$B/unverified/android/yield-layer-helper.apk"
+    buildsh "$B/unverified" STUB_VERIFY=1; rc=$?
+    check build-script-key-removed "$r / signature not verified: build status $rc, $(left "$B/unverified")" "built: 0 keys, 0 work directories, 1 packages / signature not verified: build status 1, 0 keys, 0 work directories, 0 packages"
+else echo "SKIP build-script-*: keytool, zip or unzip is not here"; fi
 echo "$pass passed, $fail failed; details in $RES"
 exit $((fail > 0))

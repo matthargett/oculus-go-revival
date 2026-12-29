@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -52,7 +53,7 @@ static void controls() {
     EXPECT(makeConfig(0, 32, 0, 32).budget == 32 && makeConfig(0, 64, 0, 4096).budget == 4096);   // a set budget is taken as it is
 }
 
-// What a live device reads again: the three values in one word, the text of the file, the interval.
+// What a live device reads again: the three values in one word, and the interval.
 static void liveValues() {
     for (uint32_t every : {0u, 1u, 4u, 65535u})
         for (uint32_t split : {0u, 2u, 8u, 64u})
@@ -75,41 +76,124 @@ static void liveValues() {
     b = a; b.every = 5; EXPECT(!sameValues(a, b));
     b = a; b.split = 0; EXPECT(!sameValues(a, b));
 
-    auto read = [](const char *text, Config start = makeConfig(4, 8, 1, 32)) {
-        Config c = start;
-        bool ok = parseLiveText(text, strlen(text), &c);
-        if (!ok && !(sameValues(c, start) && c.log == start.log)) c.every = 99999;   // a text that is refused must change nothing
-        return std::make_pair(ok, c);
-    };
-    {   // two numbers: the budget stays
-        auto r = read("0 16\n");
-        EXPECT(r.first && r.second.every == 0 && r.second.split == 16 && r.second.budget == 32 && r.second.log);
-        r = read("0 64", makeConfig(4, 8, 0, 48));
-        EXPECT(r.first && r.second.split == 64 && r.second.budget == 48 && r.second.budgetSet == 48);
-    }
-    {   // two numbers and a budget that was never set: it goes on following the split
-        auto r = read("0 32", makeConfig(0, 8, 0));
-        EXPECT(r.first && r.second.split == 32 && r.second.budgetSet == 0 && r.second.budget == 64);
-        r = read("0 8", r.second);
-        EXPECT(r.first && r.second.split == 8 && r.second.budget == 32);
-    }
-    { auto r = read("3 64 128"); EXPECT(r.first && r.second.every == 3 && r.second.split == 64 && r.second.budget == 128); }
-    { auto r = read("  7\t2 \r\n 1 \n\n"); EXPECT(r.first && r.second.every == 7 && r.second.split == 2 && r.second.budget == 1); }
-    { auto r = read("0 0"); EXPECT(r.first && !r.second.active() && r.second.budget == 32); }
-    { auto r = read("0 1"); EXPECT(r.first && r.second.split == 0); }                    // one strip is no split
-    { auto r = read("70000 100 5000"); EXPECT(r.first && r.second.every == kMaxEvery && r.second.split == kMaxSplit && r.second.budget == kMaxBudget); }
-    { auto r = read("99999999999999999999 8 99999999999999999999"); EXPECT(r.first && r.second.every == kMaxEvery && r.second.budget == kMaxBudget); }
-    { auto r = read("0 8 0"); EXPECT(r.first && r.second.budget == kBudgetDefault && r.second.budgetSet == 0); }   // as the control: 0 is the default
-    { auto r = read("0 32 0"); EXPECT(r.first && r.second.budget == 64 && r.second.budgetSet == 0); }
-    for (const char *bad : {"", " \n", "8", "0 8 64 1", "-1 8", "0 8x", "0,8", "4 +8", "every=4 split=8", "0x10 8", "4 8 #"})
-        EXPECT(!read(bad).first && read(bad).second.every == 4);
-    Config c = makeConfig(4, 8, 0, 32);
-    EXPECT(!parseLiveText(nullptr, 5, &c) && !parseLiveText("1 2", 0, &c) && c.every == 4);
-    EXPECT(parseLiveText("12 34 56", 5, &c) && c.every == 12 && c.split == 34 && c.budget == 32);   // only the bytes given
-
     EXPECT(liveIntervalMs(0) == 500 && liveIntervalMs(1) == 1 && liveIntervalMs(250) == 250);
     EXPECT(liveIntervalMs(60000) == 60000 && liveIntervalMs(600000) == kMaxLiveIntervalMs);
     EXPECT(liveIntervalMs(parseControl(nullptr, kMaxLiveIntervalMs)) == 500 && liveIntervalMs(parseControl("fast", kMaxLiveIntervalMs)) == 500);
+}
+
+// The text of the control file: taken whole or not at all.
+static void controlFile() {
+    auto read = [](const std::string &text, FileControls *f, std::string *why = nullptr) {
+        FileControls before;
+        before.has = 0x80;   // a mark: a text that is refused must leave *f as it was
+        *f = before;
+        char reason[160] = "";
+        bool ok = parseControlFile(text.data(), text.size(), f, reason, sizeof reason);
+        if (why) *why = reason;
+        if (!ok && f->has != 0x80) f->has = 0;
+        if (!ok && !reason[0]) f->has = 0;   // a refusal always has its reason
+        return ok;
+    };
+    FileControls f;
+    std::string why;
+    // the line an operator writes with echo
+    EXPECT(read("every=0 split=8 budget=0 live=1 log=1\n", &f) && f.has == 0x1f);
+    EXPECT(f.num[K_EVERY] == 0 && f.num[K_SPLIT] == 8 && f.num[K_BUDGET] == 0 && f.num[K_LIVE] == 1 && f.num[K_LOG] == 1);
+    EXPECT(f.sets(K_EVERY) && f.sets(K_LOG) && !f.sets(K_PROC) && !f.sets(K_NOTPROC));
+    // some keys only: the others are for the next source
+    EXPECT(read("split=32\n", &f) && f.has == 1u << K_SPLIT && f.num[K_SPLIT] == 32);
+    // tabs, carriage returns, comments and empty lines around the one line of tokens, a key twice (the last counts),
+    // keys of a later version
+    EXPECT(read("# sweep 3\r\n\n\tevery=4   split=8 budget=64\tsplit=16 future=1 x.y-z_2=..= proc=chrome:privileged notproc= # K\r\n\n# end\n", &f));
+    EXPECT(f.has == 0x67 && f.num[K_EVERY] == 4 && f.num[K_SPLIT] == 16 && f.num[K_BUDGET] == 64);
+    EXPECT(!strcmp(f.text[0], "chrome:privileged") && !strcmp(f.text[1], "") && f.sets(K_NOTPROC));
+    EXPECT(read("proc=a=b#c\n", &f) && !strcmp(f.text[0], "a=b"));               // the value ends at the comment
+    EXPECT(read("# \xc3\xa9\x01 in a comment\nlog=1\n", &f) && f.has == 1u << K_LOG);   // a comment may hold anything
+    // the numbers are limited as the controls are
+    EXPECT(read("every=70000 split=100 budget=5000 live=7 log=2\n", &f));
+    EXPECT(f.num[K_EVERY] == kMaxEvery && f.num[K_SPLIT] == kMaxSplit && f.num[K_BUDGET] == kMaxBudget && f.num[K_LIVE] == 1 && f.num[K_LOG] == 1);
+    EXPECT(read("every=99999999999999999999 budget=99999999999999999999\n", &f) && f.num[K_EVERY] == kMaxEvery && f.num[K_BUDGET] == kMaxBudget);
+    EXPECT(read("split=0008\n", &f) && f.num[K_SPLIT] == 8);
+    // refused whole, with the reason, and nothing of it kept
+    struct { const char *text, *why; } bad[] = {
+        {"", "it is empty"},
+        {"split=8", "its last line has no line end"},
+        {"every=0 split=3", "its last line has no line end"},            // the start of "every=0 split=32\n"
+        {"every=4\nsplit=8", "its last line has no line end"},
+        {"every=4\nsplit=8\n", "it holds key=value on more than one line"},
+        {"every=4 split=8\n# K\n\nbudget=64\n", "it holds key=value on more than one line"},
+        {"every=4 split=8\nfuture=1\n", "it holds key=value on more than one line"},   // a key of a later version is a token too
+        {"future=1\n\nsplit=8\n", "it holds key=value on more than one line"},
+        {"\n", "it sets none of every, split, budget, live, log, proc, notproc"},
+        {"# nothing\n", "it sets none of every, split, budget, live, log, proc, notproc"},
+        {"Split=8 EVERY=4\n", "it sets none of every, split, budget, live, log, proc, notproc"},
+        {"0 8\n", "it holds a token that is not key=value"},
+        {"every=4 split\n", "it holds a token that is not key=value"},
+        {"every=4 =8\n", "it holds a token that is not key=value"},
+        {"every=4 split = 8\n", "it holds a token that is not key=value"},
+        {"every=4 split=x8\n", "the value of split is not a decimal number"},
+        {"every=4 split=8x\n", "the value of split is not a decimal number"},
+        {"every=-1\n", "the value of every is not a decimal number"},
+        {"budget=\n", "the value of budget is not a decimal number"},
+        {"live=yes\n", "the value of live is not a decimal number"},
+        {"log=0x1\n", "the value of log is not a decimal number"},
+        {"split=8\x01\n", "it holds a byte that is not printable text"},
+        {"split=8 pro\xc3\xa9=1\n", "it holds a byte that is not printable text"},
+    };
+    for (auto &b : bad) EXPECT(!read(b.text, &f, &why) && f.has == 0x80 && why == b.why);
+    EXPECT(!read(std::string("split=8\0\n", 9), &f, &why) && why == "it holds a byte that is not printable text");
+    EXPECT(!read("proc=" + std::string(128, 'a') + "\n", &f, &why) && why == "the value of proc is longer than 127 characters");
+    EXPECT(read("notproc=" + std::string(127, 'a') + "\n", &f) && strlen(f.text[1]) == 127);
+    // a good line does not save a bad one, wherever it stands
+    EXPECT(!read("every=4 split=8\njunk\n", &f) && !read("junk\nevery=4 split=8\n", &f) && !read("every=4 split=8\nbudget=x\n", &f));
+    // 512 bytes are taken, 513 are not
+    std::string most = "split=8 #" + std::string(kConfMax - 10, '.') + "\n";
+    EXPECT(most.size() == 512 && read(most, &f) && f.num[K_SPLIT] == 8);
+    most.insert(9, ".");
+    EXPECT(most.size() == 513 && !read(most, &f, &why) && why == "it is longer than 512 bytes");
+    EXPECT(!parseControlFile(nullptr, 5, &f) && !parseControlFile("split=8\n", 0, &f));   // no reason asked for
+    // Every proper start of a text that is taken is refused, or sets exactly what the whole text sets: a file caught
+    // between two writes of a rewrite in place never gives other values than the ones being written.
+    auto same = [](const FileControls &a, const FileControls &b) {
+        return a.has == b.has && !memcmp(a.num, b.num, sizeof a.num) && !strcmp(a.text[0], b.text[0]) && !strcmp(a.text[1], b.text[1]);
+    };
+    const std::string whole = "every=3 split=64 budget=128\n";
+    for (size_t n = 0; n < whole.size(); ++n) EXPECT(!read(whole.substr(0, n), &f));
+    const char *taken[] = {
+        "every=3 split=64 budget=128\n",
+        "every=0 split=8 budget=0 live=1 log=1\n",
+        "# sweep 3\n\nevery=4 split=16 budget=64 proc=chrome notproc= # K\n\n# end\n",
+        "\n\r\n\tsplit=8\tsplit=32 future=1\n\n",
+        "notproc=monado every=65535\n#\n",
+    };
+    int starts = 0, equal = 0;
+    for (const char *t : taken) {
+        const std::string text = t;
+        FileControls all;
+        EXPECT(read(text, &all));
+        for (size_t n = 0; n < text.size(); ++n) {
+            ++starts;
+            if (!read(text.substr(0, n), &f)) continue;
+            ++equal;
+            EXPECT(same(f, all));
+        }
+    }
+    EXPECT(starts == 196 && equal == 4);   // the 4: starts that end at a line end after the line of tokens
+    // Tokens on several lines are refused, so the text an operator means is never taken; the first line alone is a text
+    // of its own and is taken while nothing follows it.
+    const std::string lines = "every=3\nsplit=64\nbudget=128\n";
+    EXPECT(!read(lines, &f, &why) && why == "it holds key=value on more than one line");
+    for (size_t n = 0; n < lines.size(); ++n) {
+        bool ok = read(lines.substr(0, n), &f);
+        EXPECT(ok == (n == 8));
+        if (ok) EXPECT(f.has == 1u << K_EVERY && f.num[K_EVERY] == 3);
+    }
+    // the names and the sources
+    EXPECT(!strcmp(controlKeyName(K_EVERY), "every") && !strcmp(controlKeyName(K_NOTPROC), "notproc") && !strcmp(controlKeyName(K_COUNT), "?"));
+    EXPECT(controlMax(K_EVERY) == kMaxEvery && controlMax(K_SPLIT) == kMaxSplit && controlMax(K_BUDGET) == kMaxBudget && controlMax(K_LIVE) == 1 && controlMax(K_LOG) == 1);
+    EXPECT(sourceBit(FROM_NOWHERE) == 0 && sourceBit(FROM_ENVIRONMENT) == 1 && sourceBit(FROM_FILE) == 2 && sourceBit(FROM_PROPERTY) == 4);
+    EXPECT(!strcmp(sourcesName(0), "default") && !strcmp(sourcesName(2), "file") && !strcmp(sourcesName(4), "property"));
+    EXPECT(!strcmp(sourcesName(6), "file+property") && !strcmp(sourcesName(3), "environment+file") && !strcmp(sourcesName(7), "environment+file+property"));
 }
 
 // The per-process switch (debug.go.yield.proc / debug.go.yield.notproc).
@@ -442,6 +526,7 @@ static void polling() {
 int main() {
     controls();
     liveValues();
+    controlFile();
     polling();
     processes();
     rects();

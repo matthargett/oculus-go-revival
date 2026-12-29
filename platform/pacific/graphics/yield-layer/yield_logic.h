@@ -2,14 +2,15 @@
 // The decisions of VK_LAYER_GOREVIVAL_yield that need no driver: reading a control value,
 // choosing the processes the layer acts in, cutting a rectangle into strips, deciding whether a
 // pipeline's draws may be re-issued in strips and how many of a subpass's draws are, counting the
-// views of a subpass, handing out timestamp queries, reading the values a live device takes
-// again while it runs, and deciding which call does that reading.
+// views of a subpass, handing out timestamp queries, reading the text of the control file, and
+// deciding which call reads a live device's values again.
 // Kept apart from the layer so test/logic_test.cpp can check them on any machine.
 #pragma once
 #include <vulkan/vulkan.h>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -84,29 +85,108 @@ inline Config unpackValues(uint64_t w, bool log = false) {
 // default already gives is no change.)
 inline bool sameValues(const Config &a, const Config &b) { return a.every == b.every && a.split == b.split && a.budget == b.budget; }
 
-// The text of a live file (GO_YIELD_LIVE_FILE): "every split" or "every split budget", decimal numbers with
-// blanks, tabs or line ends between and around them. Each number is limited as its control is; a budget that is
-// left out leaves the budget control as it is (set, or not set and following the split), and a budget of 0 unsets
-// it. False, and *c untouched, for anything else (a file caught half written, an empty file, a sign, a fourth
-// number), so a text that cannot be read changes nothing.
-inline bool parseLiveText(const char *text, size_t n, Config *c) {
-    uint32_t v[3] = {0, 0, 0};
-    int count = 0;
-    for (size_t i = 0; text && i < n;) {
-        char ch = text[i];
-        if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+// The controls by number. The first five are numbers, the last two text.
+enum ControlKey : uint8_t { K_EVERY = 0, K_SPLIT, K_BUDGET, K_LIVE, K_LOG, K_PROC, K_NOTPROC, K_COUNT };
+inline const char *controlKeyName(uint8_t k) {
+    static const char *const n[K_COUNT] = {"every", "split", "budget", "live", "log", "proc", "notproc"};
+    return k < K_COUNT ? n[k] : "?";
+}
+inline uint32_t controlMax(uint8_t k) {
+    static const uint32_t m[K_PROC] = {kMaxEvery, kMaxSplit, kMaxBudget, 1, 1};
+    return k < K_PROC ? m[k] : 0;
+}
+// Where a control's value came from. The environment wins over the control file, the file over the property.
+enum Source : uint8_t { FROM_NOWHERE = 0, FROM_ENVIRONMENT, FROM_FILE, FROM_PROPERTY };
+// The sources of several controls as one word for a log line: bit 0 environment, bit 1 file, bit 2 property.
+inline uint8_t sourceBit(Source s) { return s == FROM_NOWHERE ? 0 : uint8_t(1u << (s - 1)); }
+inline const char *sourcesName(uint8_t bits) {
+    static const char *const n[8] = {"default", "environment", "file", "environment+file",
+                                     "property", "environment+property", "file+property", "environment+file+property"};
+    return n[bits & 7];
+}
+
+// The control file: text of at most kConfMax bytes, key=value tokens with blanks or tabs between them, all on one
+// line; '#' to the end of its line a comment, and the other lines hold comments or nothing. The keys are every,
+// split, budget, live and log (decimal numbers, limited as the controls are) and proc and notproc (text of at most
+// 127 characters, which may be empty). A key this version does not know is skipped; of a key given twice the last
+// counts.
+struct FileControls {
+    uint8_t has = 0;                       // bit k: the file sets control k
+    uint32_t num[K_PROC] = {0, 0, 0, 0, 0};
+    char text[K_COUNT - K_PROC][128] = {{0}, {0}};
+    bool sets(uint8_t k) const { return (has >> k & 1) != 0; }
+};
+constexpr size_t kConfMax = 512;
+// False, with *out untouched and the reason in why, for a text that is not all of that: no text, more than
+// kConfMax bytes, a last line without its line end (a file caught half written ends anywhere, and "split=3" may
+// be the start of "split=32"), a token without '=' or with nothing before it, tokens on more than one line, a
+// number that is not one, a byte outside a comment that is not printable ASCII, or no known key at all. A file is
+// taken whole or not at all.
+// The two rules about lines make every proper start of a text that is taken either refused or equal to it in what
+// it sets: a start that ends inside the line of tokens has no line end, one that ends before it has no token. So a
+// file that is emptied and written again in place, in any number of writes, is never read as other values than the
+// ones it gets. (When tokens on several lines were still taken, a reading between the writes of two lines took the
+// first line alone and the keys of the later lines from the next source: a two-line file written again in place with
+// one write per line and read every millisecond gave 207 changes, 5 of them with split=0, which nobody wrote. Such a
+// file is refused now. Its first line alone is still a text that is taken; README.md, Limits, says what follows.)
+inline bool parseControlFile(const char *text, size_t n, FileControls *out, char *why = nullptr, size_t whySize = 0) {
+    auto no = [&](const char *fmt, const char *arg = "") {
+        if (why && whySize) snprintf(why, whySize, fmt, arg);
+        return false;
+    };
+    if (!text || n == 0) return no("it is empty");
+    if (n > kConfMax) return no("it is longer than 512 bytes");
+    if (text[n - 1] != '\n') return no("its last line has no line end");
+    auto blank = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
+    FileControls f;
+    size_t line = 0, tokenLine = 0;
+    bool token = false;
+    for (size_t i = 0; i < n;) {
+        unsigned char c = static_cast<unsigned char>(text[i]);
+        if (blank(c)) {
+            if (c == '\n') ++line;
             ++i;
             continue;
         }
-        if (ch < '0' || ch > '9' || count == 3) return false;
-        uint64_t x = 0;
-        for (; i < n && text[i] >= '0' && text[i] <= '9'; ++i)
-            if (x <= 0xffffffffull) x = x * 10 + uint64_t(text[i] - '0');
-        v[count++] = x > 0xffffffffull ? 0xffffffffu : uint32_t(x);
+        if (c == '#') {
+            while (text[i] != '\n') ++i;   // the text ends with one
+            continue;
+        }
+        const size_t start = i;
+        size_t eq = n;
+        for (; i < n; ++i) {
+            c = static_cast<unsigned char>(text[i]);
+            if (blank(c) || c == '#') break;
+            if (c < 0x21 || c > 0x7e) return no("it holds a byte that is not printable text");
+            if (c == '=' && eq == n) eq = i;
+        }
+        if (eq == n || eq == start) return no("it holds a token that is not key=value");
+        if (token && line != tokenLine) return no("it holds key=value on more than one line");
+        token = true;
+        tokenLine = line;
+        const size_t keyLen = eq - start, valueLen = i - eq - 1;
+        const char *value = text + eq + 1;
+        uint8_t k = 0;
+        for (; k < K_COUNT; ++k)
+            if (strlen(controlKeyName(k)) == keyLen && !memcmp(controlKeyName(k), text + start, keyLen)) break;
+        if (k == K_COUNT) continue;
+        if (k < K_PROC) {
+            uint64_t v = 0;
+            for (size_t j = 0; j < valueLen; ++j) {
+                if (value[j] < '0' || value[j] > '9') return no("the value of %s is not a decimal number", controlKeyName(k));
+                if (v <= 0xffffffffull) v = v * 10 + uint64_t(value[j] - '0');
+            }
+            if (valueLen == 0) return no("the value of %s is not a decimal number", controlKeyName(k));
+            f.num[k] = v > controlMax(k) ? controlMax(k) : uint32_t(v);
+        } else {
+            if (valueLen >= sizeof f.text[0]) return no("the value of %s is longer than 127 characters", controlKeyName(k));
+            memcpy(f.text[k - K_PROC], value, valueLen);
+            f.text[k - K_PROC][valueLen] = 0;
+        }
+        f.has = uint8_t(f.has | 1u << k);
     }
-    if (count < 2) return false;
-    Config next = makeConfig(v[0], v[1], c->log, count == 3 ? v[2] : c->budgetSet);
-    *c = next;
+    if (!f.has) return no("it sets none of every, split, budget, live, log, proc, notproc");
+    *out = f;
     return true;
 }
 // The interval at which a live device reads its values again, from the test override (0: not set).
