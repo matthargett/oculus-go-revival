@@ -236,8 +236,12 @@ close to, not the same as, the 30% more time seen on the headset.
 `openxr/scene/js/build.sh` with `PRISM_MINMAX=plain` builds the two Dawn clients with
 the plain forms so the headset can measure it.
 
-Open: Tint's output straight from its command-line tool, with its 17 functions not
-inlined, made the driver fault during pipeline creation on the rig (address 0x10).
-With `spirv-opt --inline-entry-points-exhaustive` alone it compiles. Dawn's own clients
-run on the headset, so either Dawn's settings differ from the tool's or this is specific
-to the rig. Not yet looked into.
+Tint's output straight from its command-line tool made the driver's shader compiler
+fault during pipeline creation on the rig (`libllvm-glnext.so+0xaadf7c`, read of address
+0x10). Reduced to one cause (MEASURED here, 24 small shaders): a function call whose
+argument is a constant matrix. Scalars, vectors, structs, up to 64 parameters, matrices
+built at run time and constant vectors all compile. This is the Qualcomm bug Dawn already
+works around: its `vulkan_pass_matrix_by_pointer` toggle is on by default for Qualcomm
+devices (crbug.com/tint/2045), and Tint's command-line tool does not apply it. So it is
+not a risk for WebGPU pages. A native Vulkan application whose SPIR-V passes a constant
+matrix by value would hit it; glslang passes parameters through pointers and does not.
