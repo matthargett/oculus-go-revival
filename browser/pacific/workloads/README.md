@@ -31,6 +31,7 @@ off its own origin.
 | `pages/playcanvas-vat.html` | PlayCanvas 2.25.0, vertex-animation-texture crowd | WebGPU, WebGL2 | native ES modules, Jolt WASM from an ES module |
 | `pages/three-radiance.html` | three.js r188 with the radiance-cascades module from an open upstream pull request | WebGPU with the cascades; WebGL2 with the same scene and physics and flat ambient light | ES modules, CommonJS (Rapier) with embedded WASM |
 | `pages/audio-worklet.html` | no engine: raw WebGL2 scene, Web Audio graph from GoogleChromeLabs/web-audio-samples | WebGL2 only | ES-module worklets, a classic Worker with a SharedArrayBuffer ring, Emscripten WASM compiled inside the audio worklet scope |
+| `pages/pad-models.html` | three.js r188: a model from primitives for every game pad and every XR input source, on the page and in a session. A test page, in the matrix plan only | WebGPU, WebGL2 | ES modules |
 
 Page switches used when measuring:
 
@@ -153,9 +154,10 @@ the browser reports. What each does instead:
 
 | Page | A controller, for example `oculus-touch` | A hand |
 | --- | --- | --- |
-| Babylon.js | The page forces the `oculus-go` profile on every input source and points Babylon at the pinned copy of `@webxr-input-profiles/assets` 1.0.20, so Babylon loads `profilesList.json`, `oculus-go/profile.json` and `oculus-go/none.glb` from `build/site` (read: `pages/babylon-interactivity.js:190`, `locks/babylon.json:112-125`). A Touch controller is drawn as a Go controller, with the Go's trigger and touchpad layout | Babylon's hand feature with its default meshes off: one instanced sphere per joint, nothing from `assets.babylonjs.com` (read: the same file, line 186). It removes the controller mesh of a source that has a hand |
+| Babylon.js | A source whose first profile is `oculus-go` or `oculus-touch` is drawn as itself, from the pinned copy of `@webxr-input-profiles/assets` 1.0.20 in `build/site`: Babylon loads `profilesList.json`, then `oculus-go/profile.json` and `none.glb`, or `oculus-touch/profile.json` with `left.glb` or `right.glb`. Every other source is given the `oculus-go` profile by force and drawn as a Go controller (read: `pages/babylon-interactivity.js:182-186, 193-195`, `locks/babylon.json:112-147`) | Babylon's hand feature with its default meshes off: one instanced sphere per joint, nothing from `assets.babylonjs.com` (read: the same file, lines 189-191). It removes the controller mesh of a source that has a hand |
 | three.js | The page's own target ray, and a plain box at the grip. The page imports no `XRControllerModelFactory`, which is the three.js part that would fetch a profile and model (read: `pages/three-radiance.js:135-158`) | three's `XRHandPrimitiveModel`, pinned in `locks/three.json`: instanced spheres, no glTF |
 | PlayCanvas | The page's own ray for the first source and a plain box at each grip. The engine has no controller models and names no input-profile host (measured: `grep -c "input-profiles\|profilesList" build/site/vendor/playcanvas/2.25.0/build/playcanvas.min.mjs` gives 0) | One sphere per `XrHand` joint, made by the page |
+| `pad-models` | The page's own shape for every source, built from primitives. For a held controller it reads the `profile.json` of the source's profile from the samples' staged registry, to learn which controls the profile has, and never the model file (read: `pages/pad-models.js:5-10`) | The page's own shape, joint by joint |
 
 Measured in the desktop check on 29 December 2026, with
 `PACIFIC_INPUT='{"hands":true,"controllers":2,"head":"6dof"}'` and
@@ -163,16 +165,31 @@ Measured in the desktop check on 29 December 2026, with
 WebGL2 each ran with two controllers and two hands seen, 50 joint poses
 read in a frame, no page error and no request off the site
 (`node smoke.mjs`, exit 0 five times). Those sources were scripted ones
-with the `oculus-go` profile. A source the browser itself reports as
-`oculus-touch` has not been in front of any of these pages.
+with the `oculus-go` profile.
 
-What is left out on purpose: the Touch model and Babylon's Touch layout
-(thumbstick, squeeze, face buttons). To add them, pin
-`oculus-touch/profile.json`, `left.glb` and `right.glb` of the same package
-version in `locks/babylon.json` and stop forcing the Go profile for a
-source whose first profile is pinned. A source whose profile is not
-pinned must keep the forced one: Babylon's fallback for it is a model
-from `controllers.babylonjs.com` (read: that host in the minified
+A source with the `oculus-touch` profile has been in front of the Babylon
+page only as a page-script stand-in (`pages/fixtures/virtual-pads.js`,
+below): in the matrix dry run the page then fetched
+`oculus-touch/profile.json`, `left.glb` and `right.glb` from the site
+(measured: the observer's `models` in the record of `babylon-webgl2`,
+state `6dof+sense`; it lists profiles and file names, not hosts) and
+nothing from another host (measured: a script injected with `--inject`
+that counts the hosts in the page's Resource Timing entries, over
+`--plan matrix --only babylon-webgl2 --states 6dof,6dof+sense --frames 60`,
+reported 28 requests, all to the site's own host). A source the browser
+itself reports as `oculus-touch` has not been in front of any of these
+pages.
+
+A PS VR2 Sense controller has no profile of its own in the registry at
+this version. The runtime's scripted Sense reaches the browser as an
+`oculus-touch` source (read:
+[SIM.md](../../../platform/pacific/monado/service/SIM.md), "A Sense or
+the gamepad in Chromium"), so Babylon draws it as a Touch, and the two
+`input-selection` samples ask the staged registry for the Touch model
+(read: `input-selection.html:170-173`, `webgpu/input-selection.html:268`
+of the staged samples). A source whose profile is not pinned must keep
+the forced Go profile on the Babylon page: Babylon's fallback for it is a
+model from `controllers.babylonjs.com` (read: that host in the minified
 `babylon.js`).
 
 ## Audio worklets and workers
@@ -216,6 +233,59 @@ Chromium patch.
 stand-in pad. It exists so the code path runs in the desktop check. No
 real pad has been tried.
 
+## Game pads and PS VR2 Sense controllers: the test page
+
+`pages/pad-models.html` answers one question for each controller the lab
+simulates: does it show up for a page, and does it move. It draws a model
+for every pad of the Gamepad API (one shape per family: DualShock 4,
+DualSense, Xbox, Steam Controller; an unknown id gets a plain shape) and
+for every XR input source, on the visible page before a session and
+inside one. A pad has no pose, so its model floats in front of the viewer.
+The page also makes the calls an application would make, so that the
+browser code behind them runs: the two gamepad events,
+`vibrationActuator.playEffect()` once a second, `pulse()` on a source's
+first haptic actuator, and the touch contacts of a pad under either
+attribute name (`touches`, the specification's, or `touchEvents`,
+Chromium's behind a flag). Switches: `api=webgpu|webgl2`, `hands=1`,
+`ref=`, `mv=1`, as on the engine pages. It tells the observer what it
+drew.
+
+The observer (`pages/xr-status.js`) keeps the record. It touches the
+Gamepad API only when it is armed, `__pacificXR.pads(true)`, which the
+trainer does for a state with a game pad and for no other. A window then
+carries:
+
+- `pads`: every pad seen (`id`, vendor and product read from the id,
+  `mapping`, button and axis counts), the `gamepadconnected` and
+  `gamepaddisconnected` events, which axes moved and which buttons were
+  seen pressed or between 0 and 1, touch and motion samples where the
+  browser has an attribute for them, pointer movement, the haptic calls
+  and how they ended, `inSession` (whether the pad's data still advanced
+  while an immersive session ran: `live`, `stale` or `absent`) and `keys`
+  (key events that arrived meanwhile);
+- `sources`: every XR input source with its profiles, `mapping`, button
+  and axis counts, what changed, the number of haptic actuators, how far
+  the grip moved, and `changes`, one entry for each `inputsourceschange`
+  event;
+- `models`: what the page says it drew, or, for a page that says
+  nothing, which profile files it fetched from a staged registry;
+- `clock` and `ticks`: `xr` and the XR frames in a session, `raf` and the
+  page's animation frames before one.
+
+`pages/fixtures/virtual-pads.js` has page-script stand-ins for the same
+devices, for a desktop without the hardware or the lab's simulators:
+`pad-models.html?fake=<mode>` loads it, and the trainer injects it under
+the `page-script` back end. `__pacificPads.mode('xbox-bt:full')` takes the
+pad player's device names and timelines, and `sense` for a Sense pair.
+The stand-ins show what a page does with a pad. They run no gamepad
+provider, no mapping, no kernel driver and no OpenXR action, so a record
+made with them trains none of that code; every id they report carries
+`(page script)`.
+
+None of this has run on a headset, and no real pad or Sense controller
+has been in front of the page. What ran is the desktop check with the
+stand-ins (measured: the dry run under "Which cells are valid today").
+
 ## Stage and check on a desktop
 
 Node.js 22.4 or later. The smoke run needs Playwright with Chromium and
@@ -228,7 +298,7 @@ node --test
 PACIFIC_IWER=/path/to/iwer/build/iwer.min.js node smoke.mjs 'pages/playcanvas-vat.html?api=webgpu' 10
 ```
 
-`stage.mjs` builds `build/site`, 86 MiB in 218 pinned files including the
+`stage.mjs` builds `build/site`, 90.0 MiB in 221 pinned files including the
 heavier `load=mid` and `load=high` assets (measured: `node stage.mjs`).
 The `low` pages download 9 to 20 MB each.
 `smoke.mjs` enters an emulated session with the scripted controller and
@@ -242,8 +312,10 @@ observer counted.
 Ten pages of the Immersive Web samples are staged under
 `build/site/vendor/webxr-samples/6d548461/` with the 61 files they load:
 71 pinned files and 11.6 MiB, out of the archive's 322 files and 170 MiB.
-With the 26 pinned dependency files the staged tree is 28 MB on disk
-(measured: `du -sm build/site/vendor/webxr-samples`).
+With the 33 pinned dependency files the staged tree is 36 MB on disk
+(measured: `du -sm build/site/vendor/webxr-samples`). The dependencies
+include the input-profile registry entries the samples can ask for,
+`oculus-touch` and `generic-trigger-squeeze-thumbstick` among them.
 `locks/samples.json` pins each file by SHA-256 at the revision the lab
 already uses (`../chromium-build/series.json`, `pins.sample`; the hashes
 were taken from the archive `../samples/sources.lock` pins, after checking
@@ -262,11 +334,11 @@ what the observer saw, since they report nothing themselves.
 | Sample | API | Covers | States run |
 | --- | --- | --- | --- |
 | `immersive-vr-session` | WebGL2 | a session with no input, `local` | `3dof`, `6dof` |
-| `input-selection` | WebGL2 | target rays and select, `local-floor` required | `3dof+controllers`, `6dof+controllers` |
+| `input-selection` | WebGL2 | target rays and select, `local-floor` required; a controller model from the staged registry | `3dof+controllers`, `6dof+controllers`, `6dof+sense` |
 | `immersive-hands` | WebGL2 | hand joints through `fillPoses` | `3dof+hands`, `6dof+hands` |
-| `controller-state` | WebGL2 | gamepad buttons and axes | `3dof+controllers`, `6dof+controllers` |
+| `controller-state` | WebGL2 | gamepad buttons and axes | `3dof+controllers`, `6dof+controllers`, `3dof+sense`, `6dof+sense` |
 | `webgpu/immersive-vr-session` | WebGPU | `XRGPUBinding` projection layer | `3dof`, `6dof` |
-| `webgpu/input-selection` | WebGPU | input on WebGPU | `3dof+controllers`, `6dof+controllers` |
+| `webgpu/input-selection` | WebGPU | input on WebGPU | `3dof+controllers`, `6dof+controllers`, `6dof+sense` |
 | `webgpu/immersive-hands` | WebGPU | hands on WebGPU | `3dof+hands`, `6dof+hands` |
 | `room-scale` | WebGL2 | `bounded-floor`, then `local-floor` | `6dof`, `6dof+controllers` |
 | `teleportation` | WebGL2 | offset reference spaces | `3dof+controllers`, `6dof+controllers` |
@@ -306,7 +378,20 @@ The `pgo` plan above gives each page one fixed input: one controller, a
 still head. The matrix plan trains the whole grid the build is meant for:
 Babylon.js, three.js, PlayCanvas and the Immersive Web samples, each with
 WebGL2 and WebGPU, with and without multiview, and inside each session
-3DoF and 6DoF, with and without hands, with and without controllers.
+3DoF and 6DoF, with and without hands, with and without controllers. On
+some pages it adds PS VR2 Sense controllers in place of the Touch ones
+and game pads, before the session and inside it.
+
+**None of the Sense and game pad states has run on a headset.** The
+Sense states need the runtime's scripted devices with the Sense bit
+([SIM.md](../../../platform/pacific/monado/service/SIM.md)), which has
+passed a host check only. The game pad states need two things on the
+headset that this directory does not provide: the pad player
+([`input/padsim`](../../../input/padsim/README.md)) and the hook in the
+lab image that starts it as root with the uhid and uinput descriptors it
+needs. The hook is not in this tree as this is written. Without them the
+trainer records every game pad state as `not run` with the reason, and
+the rest of the plan runs as before.
 
 ```sh
 node stage.mjs
@@ -314,9 +399,11 @@ node train.mjs --plan matrix --dump --pull out/profraw
 ```
 
 It loads a page once, enters one immersive session and steps the input
-state inside it. A state lasts for a number of XR frames drawn, 600 by
-default (`--frames`), not for a time, so a slow instrumented build trains
-the same frame mix as a fast one.
+state inside it. A state of the first eight lasts for a number of XR
+frames drawn, 600 by default (`--frames`), not for a time, so a slow
+instrumented build trains the same frame mix as a fast one. A state with
+a Sense or a game pad lasts for a time, because what it plays is a
+script with a clock of its own (below).
 
 **Cells.** A cell is engine, graphics API and multiview. Each of the six
 engine pages is loaded with `hands=1&ref=local-floor&mv=1`. The page then
@@ -330,29 +417,197 @@ reports whether multiview was active:
 - not active and drawn differently, or failed: the session counts for
   nothing and the plain cell gets its own load.
 
-So the plan needs 16 page loads today and 22 when every engine page runs
+So the plan needs 17 page loads today and 23 when every engine page runs
 with multiview (measured: `node train.mjs --plan matrix --budget`,
 `pageLoads`). A sample page is one cell with the states it names in
-`workloads.json`. Multiview counts only when the page says so and the
+`workloads.json`, and so is the test page `pad-models-webgl2`. Multiview counts only when the page says so and the
 observer saw the calls: a `texture-array` projection layer with
 `framebufferTextureMultiviewOVR` calls on WebGL, a pipeline with a view
 count on WebGPU. A session whose API differs from the one asked for is an
 error.
 
-**States.** The eight states are run in an order that changes one thing
-at a time: `3dof`, `3dof+controllers`, `3dof+hands+controllers`,
-`3dof+hands`, `6dof+hands`, `6dof+hands+controllers`, `6dof+controllers`,
-`6dof`. A 3DoF state has one controller, as the Oculus Go has; a 6DoF
-state has two. Both device back ends below follow that. `--states a,b`
-narrows the list. After each switch the
-trainer waits up to 5 s for the page to show the state, then counts
-frames. A state counts only if the observer's window for it shows what was
-asked: the state's number of controllers (none, one or two), hand sources
-present with at least 25 joint poses read by the page in a frame, or no
-hands, and a head that
-moved at least 0.05 m (6DoF) or less than that (3DoF). A state the device
-cannot enter costs the 5 s, not the frames, and is recorded with the
-reason. `--state-timeout` (120 s) bounds a state that draws too slowly.
+**States.** A state name is `3dof` or `6dof` and any of these, joined
+with `+`:
+
+| Token | The state has | Asked of |
+| --- | --- | --- |
+| `+hands` | both hands tracked | the runtime's mode, 4 |
+| `+controllers` | held Touch controllers: the right one in 3DoF, as the Oculus Go has one controller; a pair in 6DoF | the runtime's mode, 2, and 8 for the one |
+| `+sense` | the same number of held controllers, as PS VR2 Sense controllers. It stands in place of `+controllers`; a name with both is refused | the runtime's mode, 2 and 16 |
+| `+ds4`, `+dualsense`, `+dualsenseusb`, `+edge`, `+xbox`, `+xboxone`, `+xboxusb`, `+steam` | one game pad that plays a scripted timeline. One pad to a state; a name with two is refused | the pad player's mode |
+| `+xrpad` | a gamepad in the runtime's gamepad role | the runtime's mode, 128 |
+
+The trainer writes a name in one order whatever order it was given in:
+head, `+hands`, `+sense` or `+controllers`, the pad, `+xrpad`. A token
+written twice, an unknown token or a name without a head is refused with
+"no input state" before anything runs, on the command line and in a
+`state` step of an external description alike (`node --test`, "input
+states: a Sense in place of the held controllers, one game pad, the
+runtime's gamepad").
+
+The eight states every engine page runs change one thing at a time:
+`3dof`, `3dof+controllers`, `3dof+hands+controllers`, `3dof+hands`,
+`6dof+hands`, `6dof+hands+controllers`, `6dof+controllers`, `6dof`.
+`--states a,b` narrows the run: a page with a list of its own in
+`workloads.json` runs those of its states that are named, in its own
+order; any other page runs the states as given.
+
+The Sense and game pad states are not run on every page. The browser's
+gamepad code does not depend on the engine, so the plan samples them
+(`workloads.json`: a page's `states` are run in its session in the order
+given, and may repeat; its `inlineStates` are run on the visible page
+before the session):
+
+| Page | Before the session | In the session, after the page's other states |
+| --- | --- | --- |
+| `pad-models-webgl2` | each of the eight pads once, on `3dof` | `6dof+sense`, `6dof+xbox`, `6dof+sense`, `6dof`, `6dof+sense`, `6dof+hands+sense+xbox` |
+| `playcanvas-webgl2`, `playcanvas-webgpu` | `3dof+dualsense`, `3dof+xbox`: the one engine page that reads the Gamepad API itself | |
+| `babylon-webgl2`, `three-radiance-webgl2` | | `6dof+sense`, `6dof`, `6dof+sense`: a pair that comes, goes and comes back |
+| `sample-controller-state` | | `3dof+sense`, `6dof+sense` |
+| `sample-input-selection`, `sample-webgpu-input-selection` | | `6dof+sense` |
+
+`+xrpad` is in no plan: the browser at the pin makes no input source of a
+gamepad in the runtime's gamepad role, so the state can be asked for
+(`--states 6dof+xrpad`) and records `no-gamepad-source` until a browser
+change gives it one. Such a source is taken to be one in no hand
+(`handedness` `none`), without an `XRHand` and with buttons. The observer
+counts it among the controllers, as it does every source with a gamepad
+and no hand; in a state with `+xrpad` the trainer takes one such source
+out of that number before holding it to the state's, so the state counts
+and the gap leaves the record (`node --test`, "a state counts only when
+the frames show it"; run against stand-in windows only, no browser makes
+this source today).
+
+**Game pads.** A pad token names a device of the pad player:
+
+| Token | Pad player's device | Ids | What a page is expected to see |
+| --- | --- | --- | --- |
+| `+ds4` | `ds4-bt` | 054c:05c4 | `standard`, 17 buttons, 4 axes |
+| `+dualsense` | `dualsense-bt` | 054c:0ce6 | `standard`, 17 buttons, 4 axes |
+| `+dualsenseusb` | `dualsense-usb` | 054c:0ce6 | `standard`, 17 buttons, 4 axes |
+| `+edge` | `edge-bt` | 054c:0df2 | `standard`, 17 buttons, 4 axes |
+| `+xbox` | `xbox-bt` | 045e:0b13 | `standard`, 18 buttons (Share at 17), 4 axes |
+| `+xboxone` | `xboxone-bt` | 045e:02fd | `standard`, 16 or 17 buttons, 4 axes |
+| `+xboxusb` | `xbox-usb` | 045e:0b12 | `standard`, 16 or 17 buttons, 4 axes |
+| `+steam` | `steam-usb` | 28de:1302 | mapping `""`, 19 buttons, 10 axes: a prediction |
+
+The last column is read from Chromium's Android gamepad mappings at the
+pin, as the stand-in file states them; no device has confirmed it. The
+Steam Controller's and the Xbox One S pad's layouts are predictions. The
+trainer therefore demands the Sony and Xbox layouts and only records how
+the Steam Controller's differs (`recorded.notAsPredicted`).
+
+**Windows.** What a state lasts for, and on which clock:
+
+| State | Where | Lasts | The pad plays |
+| --- | --- | --- | --- |
+| one of the first eight, or with `+xrpad` | session | 600 XR frames (`--frames`) | |
+| with `+sense` | session | 12 s (`senseWindowMs`), with at least 60 XR frames (`senseFrames`) | |
+| with a pad | the page before the session | 22 s (`padWindowMs`) on the page's own frame clock | `full`: 20 s of every control, with a disconnect at 17 s and a connect at 19 s |
+| with a pad | session | 8 s (`axesWindowMs`) | `axes`: the right stick and the triggers, a disconnect at 5 s, no button |
+| with `+sense` and a pad | session | the longer of the two, 12 s | `axes` |
+
+Each control of the Sense script in the runtime has its own period, the
+longest 10 s with a press of 1.5 s, and none starts when a mode is
+written; so a window of 12 s holds a whole press of every control
+wherever it opens, at any frame rate (read: SIM.md, "What a session
+sees" and "The PS VR2 Sense script").
+
+The pad's `full` timeline presses buttons that Android turns into keys,
+Back among them, and Back ends an immersive session; so inside a session
+the pad plays `axes`, which presses nothing. `--pads-in-session full`
+plays the whole timeline there, for a browser that keeps pad buttons
+from becoming keys. `--pad-options sys,click,realname,hz=125` passes the
+pad player's options on. The list is held to the pad player's own rule
+before anything runs: those four options separated by commas, no empty
+item, `hz` from 1 to 1000, and a mode line of at most 127 bytes for the
+longest device name, which leaves the options 108 (read: the pad
+player's note, "Steering"; `node --test`, "device commands: {held} and
+{xrpad} for the runtime's mode, {pad} for the pad player, and what a
+line may not carry"). A pad state before the session has no XR frame at
+all: it counts by the observer's own frame loop on the page (`clock`
+`raf`, `ticks`).
+
+After each switch inside a session the trainer waits up to 5 s for the
+page to show the state, then opens the window. A state the device cannot
+enter costs the 5 s, not the window, and is recorded with the reason.
+`--state-timeout` (120 s) bounds a state counted in frames that draws too
+slowly; a timed window is not stretched.
+
+A pad window runs in this order, so that the connect, the first press and
+the first stick circle fall inside it: the runtime's mode and its settle,
+as for any state; pad mode `off`, and a wait until the pad player's log
+shows it, which is when the pad of the state before is gone from the
+kernel; 0.5 s more (`padOffMs`); arm the observer and restart its window;
+the pad's mode, which is time 0 of its timeline; the window; read the
+observer; read the pad player's log, which the next mode would truncate;
+`off`; disarm. Whatever ends a window early, the last two still happen.
+
+**What a state has to show.** A state counts only if the observer's
+window for it shows what was asked. For every state in a session: the
+state's number of controllers (none, one or two), hand sources present
+with at least 25 joint poses read by the page in a frame, or no hands,
+and a head that moved at least 0.05 m (6DoF) or less than that (3DoF).
+Then, by kind (`node --test`, the tests named "what a ... state has to
+show"):
+
+- **A pad on the page before the session.** The pad player's log is for
+  this mode, refused nothing, wrote without error, and has connect,
+  disconnect, connect with the ids asked for. The page saw exactly one
+  pad with those ids, with the mapping and the button and axis counts of
+  the table above. Axes 0 to 3 moved; buttons 0 to 15 were seen pressed
+  (16 as well with the option `sys`, 17 on `xbox-bt`); buttons 6 and 7,
+  the triggers, were seen between 0 and 1. The page got two
+  `gamepadconnected` events and one `gamepaddisconnected`. On the test
+  page, a model of the pad's family was drawn.
+- **A pad inside a session.** The log shows connect and disconnect, and
+  the session is still there at the end. What the Gamepad API did inside
+  the session is written down and not demanded: `recorded.inSession` and
+  `recorded.keys`. The browser at the pin is not expected to give a page
+  live pad data in an immersive session, so `stale` or `absent` there is
+  a named gap, not a failure; so is a window in which the observer had no
+  XR frame while it was armed and so did not look
+  (`not-observed-in-session`). `--pads-live` demands it instead, for a
+  browser changed to keep pads live: `live`, no key events, the pad seen,
+  and the axes and triggers of the timeline moved. `axes` presses no
+  button, and a browser shows pads to a page only after a button press
+  on one (read: the pad player's note), so a page that was shown no pad
+  before its session may report `absent` for that reason alone.
+- **A Sense.** One source for each held controller, with the handedness
+  the state implies and `oculus-touch` first in its profiles
+  (`senseProfile` in `workloads.json`, for a browser that reports
+  another). On each: trigger, squeeze and both face buttons seen pressed
+  (buttons 0, 1, 4 and 5) and the thumbstick moved (axes 2 and 3). The
+  scripted Touch presses one face button and never the other, which is
+  how a Touch pair left in place of a Sense pair fails this check with
+  the same profile. The grip moved more than 0.02 m, in 3DoF as well:
+  the script waves a controller 0.05 m each way about its place in front
+  of the viewer (read: `pacific_sim.cpp:140-148` of the runtime's
+  variant; the runtime's host check measured the grip in 6DoF only). At
+  least 60 XR frames in the window. A model: drawn, on the test page; the source's
+  profile fetched from the staged registry at some time in this page
+  load, on the Babylon page and the two `input-selection` samples
+  (`"models"` in `workloads.json`); not asked elsewhere.
+- **A pair that comes and goes.** When a state differs from the one
+  before it only in having or not having held controllers, and that one
+  counted, the page must have had `inputsourceschange` events that added
+  or removed that many sources since the switch. The sources of the
+  events are counted whatever profiles they carried at that moment (the
+  browser may hold the profile list of the source before for a frame);
+  the profiles of the sources that stayed are checked in the window.
+  States with hands are left out: their sources change in the same
+  events.
+
+What this stack is known to lack is written into the record by name,
+under `gaps`, and held against no state: `no-vibrator` (the pad has no
+`vibrationActuator`), `no-touch-api`, `no-sensor-api` (no attribute for
+touch contacts or motion on a pad), `stale-in-session`,
+`absent-in-session` or `not-observed-in-session` (the observer did not
+look), `no-source-haptics`, `no-pose-velocity`,
+`no-grip-pose` (the page asked for no grip pose), `no-gamepad-source`. A
+gap leaves the list when a build closes it. Each of them names something
+a browser or kernel change can supply; none is a statement that it cannot
+be done.
 
 **Device control.** What switches the state is a back end chosen with
 `--device`:
@@ -361,22 +616,89 @@ reason. `--state-timeout` (120 s) bounds a state that draws too slowly.
   of a run says in `device.trains` what that is worth: the engines' input
   code and the browser code they call are trained; **no browser C++ input
   code is trained**, because the sources, joints and head movement never
-  pass through it.
+  pass through it. A Sense or a game pad of a state is then a stand-in of
+  `pages/fixtures/virtual-pads.js`, which the trainer injects for a run
+  that has such a state: page script as well, and no gamepad code of the
+  browser or the kernel runs. It has no stand-in for `+xrpad`.
 - `command` runs a host command for each state and switches the page
-  script off (no scripted sources, real ones passed through). Placeholders:
-  `{state}`, `{dof}` (3 or 6), `{hands}` (0 or 1), `{controllers}` (0, 1 or
-  2), `{serial}`, `{package}`. `sh` runs the line on the host, so `$(( ))`
-  arithmetic over the placeholders is worked out there.
-  `--device-settle-ms` waits after it.
+  script off (no scripted sources, real ones passed through). Placeholders
+  of `--device-command`: `{state}`, `{dof}` (3 or 6), `{hands}` (0 or 1),
+  `{controllers}` (0, 1 or 2), `{held}` (16 when the held controllers are
+  Sense controllers, else 0), `{xrpad}` (128 or 0), `{serial}`,
+  `{package}`. `sh` runs the line on the host, so `$(( ))` arithmetic over
+  the placeholders is worked out there. `--device-settle-ms` waits after
+  it.
+- `command` takes two more lines for the game pads, always together:
+  `--pad-command`, run with `{pad}` set to `off` or to
+  `<device>:<timeline>[:<options>]`, and `--pad-log-command`, which prints
+  the pad player's log. `{pad}` is refused unless it is made of the
+  characters `a-z 0-9 : , . = -` only, so it carries one pad and nothing a
+  shell would act on (`node --test`, "device commands: {held} and {xrpad}
+  for the runtime's mode, {pad} for the pad player, and what a line may
+  not carry").
+- `sim-file` and `sim-property` are short for `command` with the lines
+  below: the mode command of that source and both pad commands.
 
-The commands that go with this tree are the two for the runtime's
-scripted devices, [`PACIFIC_SIM`](../../../platform/pacific/monado/service/SIM.md):
-a Monado service build that presents a moving head position, Touch
-controllers and hands, switched by a mode. The mode is a sum: 1 for 6DoF,
-2 for controllers, 4 for hands, 8 for the right controller alone. The
-runtime takes it from the property `debug.pacific.sim` or from the mode
-file `/data/local/tmp/apptest/sim-mode`, and there is one command for
-each. The arithmetic is the same in both.
+A state the back end cannot ask for is recorded as `not run` with the
+reason and costs nothing: a Sense state with a `--device-command` that
+has no `{held}` term, `+xrpad` with one that has no `{xrpad}` term, a pad
+state without `--pad-command`, and every pad state when the pad player
+does not answer. The trainer asks once, before the first page: it writes
+`off` and looks for the player's own line about it in the log, reading
+the log every 0.2 s for up to 3 s as it does after every `off`, since a
+player that still holds pads from an earlier run removes them first
+(`padPlayer` in the output). A player that has stopped since it last read
+`off` leaves the same log as a running one; its pad states then fail one
+by one on a log that is for the mode `off`.
+
+**The two mode files.** Two programs on the headset are steered, each by
+one file in `/data/local/tmp/apptest`, each written beside and renamed
+over so that the reader never sees half a line. The pad player also
+writes a log there:
+
+| File | Read by | Holds | Written by |
+| --- | --- | --- | --- |
+| `sim-mode` | the runtime's scripted devices, [`PACIFIC_SIM`](../../../platform/pacific/monado/service/SIM.md): a Monado service build that presents a moving head position, held controllers, hands and a gamepad | one decimal number from 0 to 1023 | `--device-command` (or the property `debug.pacific.sim` holds the number instead) |
+| `pad-mode` | the pad player, [`input/padsim`](../../../input/padsim/README.md): kernel devices for game pads, made through uhid and uinput | one line: `off`, or `<device>[:<timeline>[:<option>,...]]` | `--pad-command` |
+| `pad-log` | written by the pad player, started again at every mode it reads | lines `<ms> <slot> <device> <event> <fields>` | read by `--pad-log-command` |
+
+The runtime's mode is a sum:
+
+| Add | For |
+| --- | --- |
+| 1 | 6DoF |
+| 2 | held controllers |
+| 4 | hands |
+| 8 | with 2: the right controller alone |
+| 16 | with 2: the controllers are PS VR2 Sense controllers, not Touch ones |
+| 32, 64 | kept for further kinds of controller; the trainer never sets them |
+| 128 | the gamepad in the runtime's gamepad role |
+| 256, 512 | no meaning; taken and ignored |
+
+(read: SIM.md, "The mode and its two sources".) The runtime takes the
+number from the property `debug.pacific.sim` or from the mode file, and
+there is one command for each. The arithmetic is the same in both:
+
+```
+$(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) + {held}*({controllers}>0) + {xrpad} ))
+```
+
+A command without the last two terms still works for the first eight
+states and gives them the same numbers; the trainer then records a Sense
+or `+xrpad` state as `not run`.
+
+The pad commands are the same whichever source the runtime's mode has:
+
+```
+--pad-command 'adb -s {serial} shell "echo {pad} > /data/local/tmp/apptest/pad-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/pad-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/pad-mode.new /data/local/tmp/apptest/pad-mode"'
+--pad-log-command 'adb -s {serial} shell /system/bin/toybox cat /data/local/tmp/apptest/pad-log'
+```
+
+They need the pad player running on the headset, which needs the lab
+image's hook for it; see the note at the top of this section. They also
+need the directory `/data/local/tmp/apptest`, which the first line of the
+mode file block below makes; in a property run make it with that line if
+nothing else has. None of these lines has been run on the guest.
 
 **Which command.** The operator picks by one check:
 
@@ -400,7 +722,9 @@ adb -s PACIFICRAM shell /system/bin/cmd activity force-stop --user 0 org.freedes
 # start the pgo-gen browser now, with the flags above, then:
 node stage.mjs
 node train.mjs --plan matrix --device command --device-settle-ms 500 --dump --pull out/profraw \
-  --device-command 'adb -s {serial} shell /system/bin/toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))'
+  --device-command 'adb -s {serial} shell /system/bin/toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) + {held}*({controllers}>0) + {xrpad} ))' \
+  --pad-command 'adb -s {serial} shell "echo {pad} > /data/local/tmp/apptest/pad-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/pad-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/pad-mode.new /data/local/tmp/apptest/pad-mode"' \
+  --pad-log-command 'adb -s {serial} shell /system/bin/toybox cat /data/local/tmp/apptest/pad-log'
 adb -s PACIFICRAM shell '/system/bin/toolbox setprop debug.pacific.sim ""'
 adb -s PACIFICRAM shell /system/bin/cmd activity force-stop --user 0 org.freedesktop.monado.openxr_runtime
 ```
@@ -414,7 +738,9 @@ adb -s PACIFICRAM shell /system/bin/cmd activity force-stop --user 0 org.freedes
 # start the pgo-gen browser now, with the flags above, then:
 node stage.mjs
 node train.mjs --plan matrix --device command --device-settle-ms 500 --dump --pull out/profraw \
-  --device-command 'adb -s {serial} shell "echo $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) )) > /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode"'
+  --device-command 'adb -s {serial} shell "echo $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) + {held}*({controllers}>0) + {xrpad} )) > /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode"' \
+  --pad-command 'adb -s {serial} shell "echo {pad} > /data/local/tmp/apptest/pad-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/pad-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/pad-mode.new /data/local/tmp/apptest/pad-mode"' \
+  --pad-log-command 'adb -s {serial} shell /system/bin/toybox cat /data/local/tmp/apptest/pad-log'
 adb -s PACIFICRAM shell /system/bin/toybox rm -f /data/local/tmp/apptest/sim-mode /data/local/tmp/apptest/sim-mode.new
 adb -s PACIFICRAM shell '/system/bin/toolbox setprop debug.pacific.sim ""'
 adb -s PACIFICRAM shell /system/bin/cmd activity force-stop --user 0 org.freedesktop.monado.openxr_runtime
@@ -426,10 +752,15 @@ file is valid when its service starts, and the browser connects to the
 runtime when it looks for one. The source that gave the mode then is the
 only one the runtime reads until its service restarts, and the mode file
 wins when both are valid. So a run uses one command from start to end.
+`node train.mjs --plan matrix --device sim-property` and `--device
+sim-file` give the same three lines without typing them.
 
 - The property block removes a mode file left from an earlier run first.
   With that file in place the runtime would follow the file, and every
   `setprop` of the run would succeed and change nothing.
+- The pad player is not started or stopped by these blocks. The trainer
+  leaves its mode at `off` after every pad state, also when a state fails
+  or the run is stopped, and `off` removes every pad.
 - The lines after `train.mjs` take the devices away again: they clear the
   source and restart the service. In the mode file block the `setprop`
   line clears a property that the check above may have set. On a guest
@@ -458,12 +789,21 @@ How the lines are put together:
   runtime reads the old value or the new one and never an empty file.
 - Each device tool is named through the binary that holds it, by its full
   path, because the guest image has `toolbox` and `toybox` and no
-  `setprop`, `chmod`, `mv`, `rm` or `mkdir` name. `setprop` and `getprop`
-  are `toolbox` tools on Android 14; `chmod`, `mv`, `rm` and `mkdir` are
-  `toybox` tools (read: AOSP `android-14.0.0_r50`,
+  `setprop`, `chmod`, `mv`, `rm`, `mkdir` or `cat` name. `setprop` and
+  `getprop` are `toolbox` tools on Android 14; `chmod`, `mv`, `rm` and
+  `mkdir` are `toybox` tools (read: AOSP `android-14.0.0_r50`,
   `system/core/toolbox/Android.bp:42, 44` and
   `external/toybox/Android.bp:91, 94, 111, 118`;
-  `../../../platform/pacific/linux44/stage_framework.py:25-31`).
+  `../../../platform/pacific/linux44/stage_framework.py:25-31`). `cat` is
+  taken to be a `toybox` tool as well, as the pad player's note has it;
+  that line of AOSP was not read here. The trainer's own lines name no
+  other program on the headset (`node --test`, "device commands: every
+  program the trainer runs on the headset is named by its full path").
+- The pad command has the same shape as the file command: one argument
+  after `shell`, the mode written to `pad-mode.new` and renamed over
+  `pad-mode`. The pad player starts every timeline again when the file is
+  a new one, also with the same text, which is why the trainer can ask
+  for the same pad twice in a row.
 - None of these lines has been run on the guest.
   [SIM.md](../../../platform/pacific/monado/service/SIM.md#operator-commands)
   has the ownership and modes the file needs, where each line can run,
@@ -475,16 +815,28 @@ and, on the lab image, which boots with SELinux permissive, any process.
 Keep the build on the lab image and off any headset a person uses
 ([SIM.md](../../../platform/pacific/monado/service/SIM.md)).
 
-| State | `{dof}` | `{controllers}` | `{hands}` | Value set |
-| --- | --- | --- | --- | --- |
-| `3dof` | 3 | 0 | 0 | 0 |
-| `3dof+controllers` | 3 | 1 | 0 | 10 |
-| `3dof+hands+controllers` | 3 | 1 | 1 | 14 |
-| `3dof+hands` | 3 | 0 | 1 | 4 |
-| `6dof+hands` | 6 | 0 | 1 | 5 |
-| `6dof+hands+controllers` | 6 | 2 | 1 | 7 |
-| `6dof+controllers` | 6 | 2 | 0 | 3 |
-| `6dof` | 6 | 0 | 0 | 1 |
+| State | `{dof}` | `{controllers}` | `{hands}` | `{held}` | `{xrpad}` | Value set | `{pad}` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `3dof` | 3 | 0 | 0 | 0 | 0 | 0 | |
+| `3dof+controllers` | 3 | 1 | 0 | 0 | 0 | 10 | |
+| `3dof+hands+controllers` | 3 | 1 | 1 | 0 | 0 | 14 | |
+| `3dof+hands` | 3 | 0 | 1 | 0 | 0 | 4 | |
+| `6dof+hands` | 6 | 0 | 1 | 0 | 0 | 5 | |
+| `6dof+hands+controllers` | 6 | 2 | 1 | 0 | 0 | 7 | |
+| `6dof+controllers` | 6 | 2 | 0 | 0 | 0 | 3 | |
+| `6dof` | 6 | 0 | 0 | 0 | 0 | 1 | |
+| `3dof+sense` | 3 | 1 | 0 | 16 | 0 | 26 | |
+| `3dof+hands+sense` | 3 | 1 | 1 | 16 | 0 | 30 | |
+| `6dof+sense` | 6 | 2 | 0 | 16 | 0 | 19 | |
+| `6dof+hands+sense` | 6 | 2 | 1 | 16 | 0 | 23 | |
+| `6dof+xrpad` | 6 | 0 | 0 | 0 | 128 | 129 | |
+| `6dof+sense+xrpad` | 6 | 2 | 0 | 16 | 128 | 147 | |
+| `3dof+ds4`, before the session | 3 | 0 | 0 | 0 | 0 | 0 | `ds4-bt:full` |
+| `6dof+xbox` | 6 | 0 | 0 | 0 | 0 | 1 | `xbox-bt:axes` |
+| `6dof+hands+sense+xbox` | 6 | 2 | 1 | 16 | 0 | 23 | `xbox-bt:axes` |
+
+A pad does not change the runtime's number, and a Sense pair taken away
+and put back is 19, 1, 19, as SIM.md has it.
 
 (measured: `node --test`, "the property command sets the runtime
 simulator's property for every state" and "the file command hands the
@@ -493,7 +845,10 @@ mode file". Both run the line through `sh` as the trainer does, with an
 `adb` that prints its arguments. The second also runs the device's half
 on the host, with the host's `chmod` and `mv` in place of toybox's and a
 scratch directory in place of the guest's, and finds the value, a
-newline, mode 644 and no `.new` file left.)
+newline, mode 644 and no `.new` file left. "device commands: the pad
+command leaves the pad player's mode file, and the log command reads its
+log" does the same for `pad-mode` with every device name. No line was
+run against a headset, the runtime or the pad player.)
 
 **One controller or two.** The trainer says a 3DoF state has one
 controller. The simulator's first version always presented two. The
@@ -510,6 +865,9 @@ is recorded as not entered with that reason (`node --test`, "a state
 counts only when the frames show it"). Before this it accepted any number
 from one up, and a run of the `command` back end against a browser that
 already had two controllers counted `3dof+controllers` with two.
+
+A `+sense` state follows the same rule: the right Sense alone in 3DoF, a
+pair in 6DoF.
 
 The one controller is a Touch, which is not what a Go will give. Chromium
 binds no `oculus/go_controller` profile, so a Go controller can reach it
@@ -588,16 +946,28 @@ end vouches for itself: the check is always what the page saw.
 **Records.** One JSON line per page load: `requested` and `active` (API,
 multiview, reference space, views, session output), `reported` (the page's
 own `status.xr`), `seen` (the observer's totals), `cell` (the cell the
-session trained), `states` (for each: `wanted`, `frames` drawn, `seconds`,
-`counted`, the observer's window as `seen`, and `reason` when not
-counted), `processes`, and `fellBack`, `notValid` or `error`. A window's
+session trained), `states` (for each: `wanted`, `window`, `frames` drawn,
+`seconds`, `counted`, the observer's window as `seen`, and `reason` when
+not counted), `processes`, and `fellBack`, `notValid` or `error`. A state
+run before the session has `phase: "inline"` and `ticks`, the page's own
+frames, with `frames` 0. A state with a pad has `pad`: the `mode` asked
+for, whether the observer was `armed`, what the command `said`, and the
+pad player's `log` as read (at most 200 lines; `logError` when it could
+not be read). `gaps` are the named gaps above, and `recorded` is what
+was written down without being demanded: the pad as the page read it,
+`padLog` in numbers, `inSession`, `keys`, `haptics`, the Sense sources,
+`sourceChanges`, `notAsPredicted`. A state under `page-script` with a
+stand-in says so in `standIn`. Marks of a state that a page runs more
+than once are numbered: `6dof+sense`, `6dof+sense #2`. A window's
 `headY` is the height of its first viewer pose in the page's reference
 space, in metres. A 3DoF head should be near 0 in `local` and near eye
 height in `local-floor`. On a Linux host the ordinary head driver gave
 -1.6 in `LOCAL` and 0 in `LOCAL_FLOOR` (`../../../platform/pacific/monado/service/SIM.md`);
 the headset has not been checked. A last line
 lists per cell what counted. `--strict` makes any state that did not
-count fail the run; without it only errors do.
+count fail the run; without it only errors do. A state recorded as `not
+run` did not count, so `--strict` fails a run whose pad states had no
+pad player.
 
 **Profile integrity.** A process writes its profile only when the dump is
 requested, and a renderer that is replaced first exits without writing
@@ -622,7 +992,7 @@ same-site navigation keeps its process:
 --disable-features=SpareRendererForSitePerProcess,ProactivelySwapBrowsingInstance,BackForwardCache
 ```
 
-Measured on desktop Chromium 158 with these flags: the 16 loads of the
+Measured on desktop Chromium 158 with these flags: the 17 loads of the
 plan ran in one renderer process and one GPU process. Killing the renderer
 after the first of three cells gave `PROFILE INCOMPLETE`, no further cells
 and exit code 4. On the headset this is not tested; whether Android keeps
@@ -640,21 +1010,43 @@ each engine its own browser launch and pull directory:
 
 ### How long the matrix takes
 
-Counted frames: 6 engine pages x 8 states + 20 sample states = 68 states,
-x 600 frames = 40,800 frames (measured: `--budget`, `countedFrames`).
+Counted frames: 6 engine pages x 8 states + 20 sample states + 3 plain
+`6dof` states that stand between two Sense states = 71 states, x 600
+frames = 42,600 frames. Timed windows: 10 pad states before a session at
+22 s, one pad state in a session at 8 s and 12 states with a Sense at
+12 s = 372 s at any frame rate (measured: `--budget`, `countedFrames` and
+`timedWindows`, whose `windows` is all 23 of them and whose `inline` is
+the 10 before a session).
 
-| Frame rate held | In-session time |
-| --- | --- |
-| 72 Hz | 567 s (9.5 min) |
-| 60 Hz | 680 s (11.3 min) |
-| 30 Hz | 1,360 s (22.7 min) |
-| 10 Hz | 4,080 s (68 min) |
+| Frame rate held | Counted frames | With the timed windows |
+| --- | --- | --- |
+| 72 Hz | 592 s | 964 s (16.1 min) |
+| 60 Hz | 710 s | 1,082 s (18.0 min) |
+| 30 Hz | 1,420 s | 1,792 s (29.9 min) |
+| 10 Hz | 4,260 s | 4,632 s (77 min) |
 
-Add 16 page loads, and up to 5 s for each state that cannot be entered.
-The frame rate of the instrumented build on the headset is not tested, so
-which row applies is not known. `budget.worstCaseSeconds` is 21,625 s
-(6 h): every load, settle and state running to its limit. Size a watchdog
-from it, or lower `--state-timeout`.
+The same plan without its Sense and pad states is 41,400 frames, 575 s at
+72 Hz (`budget.before`): the 68 states of the plan as it was, and the
+one plain `6dof` state of the test page.
+
+Add 17 page loads, up to 5 s for each state that cannot be entered, and
+for each pad state the host commands around it (two writes of `off`, each
+followed by a wait of at most 3 s for the pad player's log to show it,
+the mode, the log read and 0.5 s). The frame rate of the instrumented
+build on the headset is not tested, so which row applies is not known.
+`budget.worstCaseSeconds` is 24,903 s (6.9 h): every load, settle, state
+and host command running to its limit. With `--device sim-file` or
+`sim-property` it is 24,941 s: the check of the pad player before the
+first page is one write of `off` at up to 30 s and the wait for its line
+at up to 8 s (`budget.padPlayerCheck`; measured:
+`--plan matrix --device sim-file --budget`). Size a watchdog from it, or
+lower `--state-timeout`.
+
+A pad state before the session depends on the page's own frame rate in
+one way: the observer reads the pad once per frame of the page, and the
+timeline holds each button for 150 ms. A page that draws fewer than about
+seven frames a second there can miss presses, and the state then fails
+naming the buttons; `ticks` in the record is the number of frames it had.
 
 ### Which cells are valid today
 
@@ -663,32 +1055,44 @@ Chromium 158 started with `--remote-debugging-port`, SwiftShader Vulkan and
 the three disabled features above, IWER 2.10.0, then
 `PACIFIC_DEVTOOLS=http://127.0.0.1:9333 PACIFIC_IWER=.../iwer.min.js node train.mjs --plan matrix --frames 60`.
 It took 490 s for 16 loads, counted 11 of them, and exited with code 1
-because of the five samples that could not start. Nothing in the table is
-a headset result.
+because of the five samples that could not start. The same command was
+run again on that day with the Sense and game pad states in the plan, on
+port 9347 (measured): 1,069 s for 17 loads, 12 of them counted, one
+renderer process and one GPU process throughout, and exit code 1 for the
+same five samples. The table is that second run. A third run of that
+day, with the trainer as it is here and on port 9351 (measured): 1,000 s
+for the same 17 loads, 12 of them counted, one renderer process and one
+GPU process, exit code 1 for the same five samples, and every state of
+the 12 counted pages counted. Under emulation the
+Sense controllers and the game pads are the page-script stand-ins, so
+the run checks the trainer, the observer and the pages, and no input
+code of the browser or the kernel. Nothing in the table is a headset
+result.
 
 | Cell | Emulation | What the cell needs |
 | --- | --- | --- |
-| Babylon.js / WebGL2 / no multiview | counted, 8 of 8 states | |
+| Babylon.js / WebGL2 / no multiview | counted, 11 of 11 states: the eight, then a Sense pair put in, taken out and put in again, with the Touch profile fetched from the staged registry | |
 | Babylon.js / WebGPU / no multiview | counted, 8 of 8 states | on the headset: Chromium's `XRGPUBinding` |
-| three.js / WebGL2 / no multiview | counted, 8 of 8 states | |
+| three.js / WebGL2 / no multiview | counted, 11 of 11 states, the Sense pair as on Babylon. The test page `pad-models-webgl2` is in this cell too: 8 of 8 pads counted before the session, each with its model drawn, and 6 of 6 states in the session | |
 | three.js / WebGPU / no multiview | counted, 8 of 8 states | on the headset: Chromium's `XRGPUBinding` |
-| PlayCanvas / WebGL2 / no multiview | counted, 8 of 8 states | |
-| PlayCanvas / WebGPU / no multiview | counted, 8 of 8 states | on the headset: Chromium's `XRGPUBinding` |
+| PlayCanvas / WebGL2 / no multiview | counted, 8 of 8 states, and `3dof+dualsense` before the session | |
+| PlayCanvas / WebGPU / no multiview | counted, 8 of 8 states. `3dof+xbox` before the session did not count: on the software GPU the page drew 116 frames in the 22 s, about five a second, and the observer missed five of the presses (buttons 0, 2, 3, 5 and 17). In the third run the page drew 195 frames in the 22 s and the state counted | on the headset: Chromium's `XRGPUBinding`. For the pad state: a page that draws about seven frames a second or more before the session |
 | Babylon.js / WebGL2 / multiview | fell back: the emulator has no `XRWebGLBinding.createProjectionLayer` | a browser that offers `OVR_multiview2` on the XR context and gives the session `layers`. The lab saw the extension only on the ANGLE-Vulkan route (read: `../samples/MULTIVIEW.md`, runs 241 and 266). The engine path exists. Not tested |
 | three.js / WebGL2 / multiview | fell back, same reason | the same. The engine path exists (read: `three.webgpu.js:21714`). Not tested |
 | PlayCanvas / WebGL2 / multiview | fell back: the engine draws one view per pass | an engine build that uses `OVR_multiview2`, and the browser as above |
 | Babylon.js / WebGPU / multiview | fell back: Babylon 9.40.0 turns it off on WebGPU | an engine branch with two-view pipelines, and a browser whose WebGPU XR binding takes them (`../view-instancing`) |
 | three.js / WebGPU / multiview | fell back: r188 turns it off on WebGPU | the same |
 | PlayCanvas / WebGPU / multiview | fell back: one view per pass | the same |
-| Samples / WebGL2 / no multiview | `immersive-vr-session`, `immersive-hands` counted. `input-selection`, `controller-state`, `room-scale`, `teleportation` did not start | the four hold an inline session while asking for the immersive one, which the emulator refuses ("An active XRSession already exists"). A browser with a real runtime allows it. Not tested |
-| Samples / WebGPU / no multiview | all three pages counted | on the headset: Chromium's `XRGPUBinding` |
+| Samples / WebGL2 / no multiview | `immersive-vr-session`, `immersive-hands` counted. `input-selection`, `controller-state`, `room-scale`, `teleportation` did not start, so their Sense states did not run either | the four hold an inline session while asking for the immersive one, which the emulator refuses ("An active XRSession already exists"). A browser with a real runtime allows it. Not tested |
+| Samples / WebGPU / no multiview | all three pages counted; `webgpu/input-selection` 3 of 3 states, `6dof+sense` with the Touch profile fetched from the staged registry | on the headset: Chromium's `XRGPUBinding` |
 | Samples / WebGL2 / multiview | `proj-multiview` did not start, for the inline-session reason | as the engine WebGL2 multiview cells. Without the extension the page keeps its button disabled and the cell is recorded as `notValid`, not as an error |
 | Samples / WebGPU / multiview | no page in the plan | a sample that draws two views in one WebGPU pass. The lab's view-instancing sample patch (`../chromium-build/series.json`, `view-instancing-sample`) is the candidate; it is served by the samples harness, not staged here |
 
 The runtime simulator does not change which cells are valid: a cell is
 engine, graphics API and multiview, and the table above stands with it or
-without it. It changes what the eight input states inside a cell train,
-and it has run nowhere but on a Linux host:
+without it. It changes what the input states inside a cell train, and it
+has run nowhere but on a Linux host. The pad player has run nowhere but
+under an emulator of its own (its note says where):
 
 | Input states | `page-script` | `command` with the runtime simulator |
 | --- | --- | --- |
@@ -696,6 +1100,9 @@ and it has run nowhere but on a Linux host:
 | Controllers: one in 3DoF, two in 6DoF | Scripted `oculus-go` sources inside the page. Emulation: counted. No browser C++ input code | The runtime presents `oculus/touch_controller` devices; the browser reports `oculus-touch` sources through its OpenXR action code. Runtime side measured on the host. Browser side read. Headset: not tested |
 | Hands | Scripted sources with 25 joints, only in a session granted `hand-tracking`. Emulation: counted | The runtime's hand trackers and `ext/hand_interaction_ext`; the browser's hand tracker and `XRHand`. Needs the `hand-tracking` permission, which the trainer now grants. Runtime side measured on the host. Browser side read. Headset: not tested |
 | Hands and controllers together | Separate controller and hand sources | One source per hand: the controller's profiles with an `XRHand`. In 3DoF the left source is a bare hand. Runtime side measured on the host. Browser side read. Headset: not tested |
+| PS VR2 Sense controllers: one in 3DoF, two in 6DoF | Stand-in sources of `pages/fixtures/virtual-pads.js` with the profiles `oculus-touch`, `generic-trigger-squeeze-thumbstick`, six buttons used and a thumbstick. Emulation: counted. No browser C++ input code | The runtime presents `mndx/pssense_controller_mndx` devices; Chromium binds no profile for them and is expected to report them as `oculus-touch` sources, as the runtime's note works out. Runtime side measured on the host. Browser side read and inferred. Headset: not tested |
+| A game pad on the page before the session | A stand-in pad behind `navigator.getGamepads()`, with the ids, layout and timeline of the device. Emulation: counted. No gamepad provider, no mapping, no kernel driver | The pad player makes a kernel device through uhid or uinput; the kernel's HID driver, Android's input devices and the browser's gamepad provider and mapping carry it to the page. Needs the pad player and the lab image's hook on the headset. Headset: not tested. Nothing of this directory has run against the pad player |
+| A game pad inside a session | The stand-in stays live in the emulator | The same devices. Whether the page still gets pad data in an immersive session is what the state records (`inSession`); the browser at the pin is not expected to give it. Headset: not tested |
 
 "Measured on the host" is the simulator's own check, `sim-host/run.sh`
 beside its note: an OpenXR client with the shape of Chromium's input
@@ -711,9 +1118,14 @@ Not tested with the simulator, anywhere: the Android build of the
 variant, a session on the headset, any page of this directory against
 sources the browser reports, the frame mix of an instrumented browser
 with real input, and whether a state settles within the 5 s the trainer
-allows. The first recording run should be `--plan matrix --only
-three-radiance-webgl2 --frames 120` with the command above, read state by
-state.
+allows. Not tested with the pad player, anywhere: any page of this
+directory, the trainer's two pad commands, the wait for its `off` line,
+and whether 0.5 s after that line is enough for the browser to have
+dropped the pad of the state before. The first recording run should be
+`--plan matrix --only three-radiance-webgl2 --frames 120` with the
+command above, read state by state; the first run with pads `--plan
+matrix --only pad-models-webgl2 --states 3dof+xbox,6dof+sense,6dof` in
+the same way, with the pad player's log beside it.
 
 Hands, under either back end:
 
@@ -737,6 +1149,38 @@ Hands, under either back end:
 - three.js, PlayCanvas and the samples read hands from the input sources.
   Babylon attaches a feature only when the session lists it (read for
   `layers` in the minified `babylon.js`; not tested for `hand-tracking`).
+
+More desktop runs of that day, all with stand-ins and none a headset
+result (measured, with the trainer as it is here):
+
+- The `command` back end, with a stand-in for `adb` that runs the
+  device's half of each line on the host in a scratch directory:
+  `node train.mjs --plan matrix --only pad-models-webgl2 --device sim-file
+  --states 3dof+xbox,6dof,6dof+sense,6dof+xbox --frames 60`. With no pad
+  log in the directory the trainer wrote `off`, read for the log 15 times
+  over 3 s, printed `padPlayer` with `answers: false` and recorded both
+  pad states as `not run: the pad player did not answer`. With a stand-in
+  that answers each mode in the log, the check passed at its first read,
+  and the pad state before the session ran through `off`, the wait for
+  the log, the mode, the log read and `off`, and failed as it should,
+  because no pad reached the page: `no pad 045e:0b13 seen`. The mode
+  file got 0, 19, 1, 19, 1, 19 for the states in turn. No state can be
+  entered this way: the emulator does not read the mode file.
+- An external description with four state steps (`6dof+sense` for 12 s,
+  `6dof`, `6dof+sense`, `6dof+xbox`) on the test page, under
+  `page-script`: the four steps counted and the run passed with no
+  `select` and no scripted pose.
+- An external description with the steps `6dof+hands` and `6dof` on the
+  three.js page, under `page-script`. Loaded without `hands=1`, so that
+  the page asks for no `hand-tracking`: the trainer asked the browser
+  for the hand-tracking permission (the desktop browser refuses that
+  grant, and the record says so), the hands step was recorded as not
+  entered with "the session was not granted hand-tracking", and the run
+  failed. Loaded with `hands=1`: both steps counted and the run passed.
+- The same stand-in for `adb` with a pad player that answers, and
+  `SIGTERM` sent to the trainer 3 s into the pad window of `3dof+xbox`:
+  exit code 2, the record marked as interrupted, and `off` left in the
+  pad's mode file.
 
 In the emulation run, the pointer click on a sample's button started the
 session on five pages. On the five that hold an inline session the click
@@ -783,8 +1227,57 @@ node train.mjs --external /path/to/app.workload.json --seconds 120 --dump --pull
 | `routes` | `[{pattern, dir}]`, `[{pattern, status, body}]` or `[{pattern, fail}]`. Requests to other hosts are answered from staged files, with a fixed reply, or failed, through DevTools request interception. Patterns are `https://host/path*` or `https://*.domain/*`. A last route `{"pattern": "https://*", "fail": "NameNotResolved"}` fails every other HTTPS request at once |
 | `ready`, `enter` | selector that appears when the app has loaded, and the element to click (a real pointer click) or an expression to run |
 | `input` | initial settings for `xr-input.js`, such as a fixed aim in `local-floor` space with timed presses off |
-| `steps` | after the session starts, one of each per step: `wait` ms, `config` changes, one `press`, `eval` (a returned promise is awaited), or `until` (an expression polled until true). `eval` and `until` take `timeoutMs`, 30000 by default |
+| `steps` | after the session starts, one of each per step: `wait` ms, `config` changes, one `press`, `eval` (a returned promise is awaited), `until` (an expression polled until true), or `state` (an input state of the matrix plan, below). `eval` and `until` take `timeoutMs`, 30000 by default |
+| `models` | `"page"` if the app tells the observer what it drew (`__pacificXR.models([...])`), `"registry"` if it fetches the profile of an input source from a staged registry. A Sense or pad state step then has to find the model; without the field it is not asked |
 | `probe` or `probeFile`, `status`, `check` | script injected with the controller (inline, or a file beside the description), an expression recorded at the end, and an expression that must be true for the run to count |
+
+**State steps.** `{"state": "6dof+sense", "ms": 12000}` puts the app's
+running session into an input state of the matrix plan and holds it to
+the same check: the trainer switches the device with `--device` and its
+commands exactly as in the matrix, waits up to 5 s for the state to
+show, opens the window, and records the step under `states` with
+`counted`, `reason`, `gaps` and `recorded`. `ms` (1,000 to 600,000) or
+`frames` (30 to 36,000) sets the window; without either the state has
+the window it has in the matrix. A state name the matrix would refuse is
+refused when the file is read. The trainer injects the observer,
+`pages/xr-status.js`, into the page of every external app, with a state
+step or without, after the scripted input and the app's own probe; a
+state step is judged by what it saw. For a description with a Sense or
+pad step it also injects, under `page-script`, the stand-ins of
+`pages/fixtures/virtual-pads.js` before the observer. A step with
+`+hands` needs a session that was given `hand-tracking`: the app has to
+ask for the feature when it starts its session, and the trainer grants
+the site permission for the load when a step has `+hands` (as it does
+for `hands=1` in the page's address or `hands` in `input`). A hands step
+in a session without the feature is recorded as not entered, with "the
+session was not granted hand-tracking" in its reason. Under `--device
+command` an app with a state step starts with the page script in `mode:
+'add'` and no scripted source, as the matrix does, unless its `input`
+says otherwise (the record's `input0`). An app whose description has a
+state step passes when the session drew frames, `check` is true and
+every state step counted. The poses and the `select` of the page script
+are then not asked for: under `--device command` it feeds neither, and a
+state step that counted has held the page to the sources, joints and
+head movement of its state. Without state steps the rule is as before. `--budget` counts
+the steps, and the check of the pad player when a step has a pad and
+there is a pad command.
+
+```json
+"steps": [
+  {"state": "6dof+sense", "ms": 12000},
+  {"state": "6dof"},
+  {"state": "6dof+sense"},
+  {"state": "6dof+xbox"}
+]
+```
+
+An app that loads a controller model from an input-profile registry
+needs the profiles of a Touch in its mirror for a Sense state:
+`oculus-touch` and `generic-trigger-squeeze-thumbstick`. That is the
+app's route table, kept with the app. None of this has run on a headset;
+the step was run against stand-in objects only (`node --test`, "external
+apps: a state step runs a window of the matrix inside the app's session,
+with the observer injected").
 
 Use routes for every telemetry host the app has, so that training runs
 report nothing. Without an app-side signal the trainer can only confirm
@@ -874,6 +1367,15 @@ Known gaps:
   not positional tracking. The runtime simulator moves the head itself.
 * The runtime simulator has passed a host check only. Nothing in this
   directory has run against it.
+* No Sense or game pad state has run on a headset, against the runtime's
+  scripted devices or against the pad player. The trainer's commands for
+  them were run on the host with stand-ins for `adb` and the guest's
+  tools, and its checks against stand-in windows and against the
+  page-script stand-ins under emulation. What a real pad's driver,
+  Android's input devices and the browser's gamepad provider give a page
+  is exactly what those states are there to show.
+* The game pad states need the pad player on the headset and the lab
+  image's hook that starts it. The hook is not in this tree.
 * The matrix plan leaves out `audio-worklet-webgl2` and
   `babylon-tick-webgpu`. They stay in the `pgo` plan.
 
