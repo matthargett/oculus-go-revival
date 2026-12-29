@@ -399,7 +399,9 @@ async function main() {
       try { return processes((await call('SystemInfo.getProcessInfo')).processInfo); }
       catch (e) {
         if (desktop) return {source: `none: ${e.message}`, renderers: [], gpu: [], browser: []};
-        return psProcesses(adb('shell', 'ps', '-A', '-o', 'PID,NAME'), pkg);
+        // Named by full path: the lab's adb shell has no ps, ls or tar on its PATH, only /system/bin/toybox.
+        try { return psProcesses(adb('shell', '/system/bin/toybox', 'ps', '-A', '-o', 'PID,NAME'), pkg); }
+        catch (e2) { return {source: `none: ${e.message}; ps: ${String(e2.message).split('\n')[0]}`, renderers: [], gpu: [], browser: []}; }
       }
     };
     // Trained processes that are gone took their counters with them: say so at once, and again at the end.
@@ -705,10 +707,10 @@ async function main() {
     if (o.pull && !stopping) {
       const dir = process.env.PACIFIC_PROFILE_DIR || `/data/data/${pkg}/cache/pgo_profiles`;
       fs.mkdirSync(o.pull, {recursive: true});
-      const tar = execFileSync('adb', ['-s', serial, 'exec-out', 'tar', '-C', dir, '-cf', '-', '.'], {maxBuffer: 1 << 31});
+      const tar = execFileSync('adb', ['-s', serial, 'exec-out', '/system/bin/toybox', 'tar', '-C', dir, '-cf', '-', '.'], {maxBuffer: 1 << 31});
       const file = path.join(o.pull, `profraw-${Date.now()}.tar`);
       fs.writeFileSync(file, tar);
-      out({pulled: file, bytes: tar.length, names: adb('shell', 'ls', '-l', dir).split('\n').slice(0, 40)});
+      out({pulled: file, bytes: tar.length, names: adb('shell', '/system/bin/toybox', 'ls', '-l', dir).split('\n').slice(0, 40)});
     }
     await call('Target.closeTarget', {targetId}).catch(() => {});
   } finally {
