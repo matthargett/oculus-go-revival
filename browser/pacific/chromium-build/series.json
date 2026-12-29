@@ -17,6 +17,7 @@
     {"name": "monado-ahb", "tree": "chromium", "patch": "../monado-ahb/chromium.patch"},
     {"name": "monado-ahb-layout-chromium", "tree": "chromium", "patch": "../monado-ahb-layout/chromium.patch"},
     {"name": "monado-ahb-layout-blink", "tree": "chromium", "patch": "../monado-ahb-layout/blink.patch"},
+    {"name": "pgo-browser-profile", "tree": "chromium", "patch": "pgo-browser-profile.patch", "optional": true},
     {"name": "angle-multiview", "tree": "angle", "patch": "../angle/native.patch", "optional": true},
     {"name": "view-instancing-sample", "tree": "sample", "generated": "sample.patch"}
   ]

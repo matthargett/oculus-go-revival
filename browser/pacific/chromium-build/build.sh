@@ -7,7 +7,7 @@
 #   bash build.sh build collect   run only the named stages
 #
 # Stages: check deps fetch patch gen build collect. Extra stages: tests,
-# profile. Each stage can be repeated. Nothing here touches a headset.
+# profile, pgocheck. Each stage can be repeated. Nothing here touches a headset.
 #
 # Environment:
 #   PACIFIC_WORK         work directory (default ./pacific-chromium)
@@ -16,14 +16,13 @@
 #                        pgo-gen  instrumented build that records profiles
 #                        pgo-use  ThinLTO plus the profile from the profile stage
 #                        Each variant has its own output and deliver directory.
-#   PACIFIC_PGO_STOCK    1 (default) = the profile stage merges Chrome's stock
-#                        Android profile, trained on Chromium's own benchmarks,
-#                        with the headset profile at equal total weight.
-#                        0 = headset profile only.
-#   PACIFIC_PGO_OWN_WEIGHT  override the computed weight of the headset profile
+#   PACIFIC_PGO_WEIGHTS  weights file for the profile stage (default
+#                        profile-weights beside this script): which recorded
+#                        profiles count, how much, and whether Chrome's stock
+#                        Android profile is merged in
 #   PACIFIC_TARGETS      ninja targets (default chrome_public_apk system_webview_apk)
 #   PACIFIC_SKIP         optional series entries to leave out, comma-separated
-#                        (adreno-clear, angle-multiview)
+#                        (adreno-clear, pgo-browser-profile, angle-multiview)
 #   PACIFIC_MIN_FREE_GB  free space required before fetching (default 100)
 set -euo pipefail
 
@@ -46,6 +45,7 @@ WORK=$(cd "$WORK" && pwd)
 SRC=$WORK/chromium/src
 OUT=$SRC/out/$OUT_NAME
 PROFDATA=$WORK/profile/pacific.profdata
+PROFDATA_TOOL=$SRC/third_party/llvm-build/Release+Asserts/bin/llvm-profdata
 STAMP=$SRC/.git/pacific-series.json
 export PATH="$WORK/depot_tools:$PATH"
 
@@ -91,6 +91,10 @@ stage_fetch() {
         git clone -q --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git \
             "$WORK/depot_tools"
     mkdir -p "$SRC"
+    # checkout_pgo_profiles runs the DEPS hook that downloads V8's builtin
+    # profiles. checkout_clang_coverage_tools fetches the package that holds
+    # llvm-profdata. Chrome's stock android-arm64 profile needs neither: it is
+    # in the orderfile CIPD package that every Android sync fetches.
     cat > "$WORK/chromium/.gclient" <<'EOF'
 solutions = [
   {
@@ -98,7 +102,10 @@ solutions = [
     "url": "https://chromium.googlesource.com/chromium/src.git",
     "managed": False,
     "custom_deps": {},
-    "custom_vars": {},
+    "custom_vars": {
+      "checkout_pgo_profiles": True,
+      "checkout_clang_coverage_tools": True,
+    },
   },
 ]
 target_os = ["android"]
@@ -137,78 +144,118 @@ stage_patch() {
         --work "$WORK/series" ${SKIP:+--skip "$SKIP"}
 }
 
-llvm_profdata() { "$SRC/third_party/llvm-build/Release+Asserts/bin/llvm-profdata" "$@"; }
+llvm_profdata() { "$PROFDATA_TOOL" "$@"; }
 
-stock_profile() {
-    # Chrome's own Android arm64 profile, from the public bucket DEPS names.
-    (cd "$SRC" && python3 tools/update_pgo_profiles.py --target=android-arm64 update \
-        --gs-url-base=chromium-optimization-profiles/pgo_profiles >&2)
-    local name
-    name=$(cat "$SRC/chrome/build/android-arm64.pgo.txt")
-    [ -s "$SRC/chrome/build/pgo_profiles/$name" ] || { echo "stock profile $name is missing" >&2; exit 1; }
-    echo "$SRC/chrome/build/pgo_profiles/$name"
+need_profdata() {
+    [ -x "$PROFDATA_TOOL" ] && return
+    # Not in the default clang package. tools/pgo/generate_profile.py fetches
+    # it with this same command when it is absent.
+    (cd "$SRC" && python3 tools/clang/scripts/update.py --package=coverage_tools)
+    [ -x "$PROFDATA_TOOL" ] || { echo "$PROFDATA_TOOL is missing" >&2; exit 1; }
 }
 
-profile_total() { llvm_profdata show --detailed-summary "$1" | awk '/^Total count:/ { print $3 }'; }
+# Print the path of Chrome's stock profile for android-arm64, found the way gn
+# finds it: build/config/compiler/pgo/BUILD.gn runs this script with these
+# arguments when pgo_data_path is empty. The script prints a GN string and
+# fails when the file is absent. At the pin the file is
+# chrome/android/orderfiles/arm64/pgo_profile.arm64.profdata.
+stock_profile() {
+    local quoted
+    quoted=$(cd "$SRC" && python3 tools/update_pgo_profiles.py --target=android-arm64 get_profile_path) || {
+        echo "Chrome's stock android-arm64 profile is missing. gclient sync fetches it with the" >&2
+        echo "CIPD package named in DEPS for src/chrome/android/orderfiles/arm64: run the fetch stage." >&2
+        exit 1
+    }
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import gn_helpers
+print(gn_helpers.GNValueParser(sys.argv[2]).Parse())' "$SRC/build" "$quoted"
+}
+
+# V8's builtin profiles. With chrome_pgo_phase = 2 v8/BUILD.gn hands
+# tools/builtins-pgo/profiles/x64.profile to mksnapshot for arm64 and nothing
+# checks that the file exists. This is the DEPS hook's own command, run from
+# the directory gclient runs it in. It downloads nothing when the profiles for
+# this V8 version are present, and fails when they were made for another V8
+# revision than DEPS names.
+v8_builtin_profiles() {
+    (cd "$WORK/chromium" && python3 src/v8/tools/builtins-pgo/download_profiles.py download \
+        --depot-tools src/third_party/depot_tools --check-v8-revision --quiet >&2) ||
+        { echo "V8's builtin profiles are missing or do not match the V8 revision in DEPS" >&2; exit 1; }
+    [ -s "$SRC/v8/tools/builtins-pgo/profiles/x64.profile" ] ||
+        { echo "v8/tools/builtins-pgo/profiles/x64.profile is missing" >&2; exit 1; }
+}
 
 variant_args() {
     case "$VARIANT" in
         release) ;;
         official)
             stock_profile > /dev/null
+            v8_builtin_profiles
             printf '%s\n' 'is_official_build = true' 'enable_resource_allowlist_generation = false' ;;
         pgo-gen)
             printf '%s\n' 'is_official_build = true' 'enable_resource_allowlist_generation = false' \
                 'chrome_pgo_phase = 1' ;;
         pgo-use)
             [ -s "$PROFDATA" ] || { echo "Run the profile stage first: $PROFDATA is missing" >&2; exit 1; }
+            v8_builtin_profiles
             printf '%s\n' 'is_official_build = true' 'enable_resource_allowlist_generation = false' \
                 'chrome_pgo_phase = 2' "pgo_data_path = \"$PROFDATA\"" ;;
     esac
 }
 
-# Merge the raw profiles pulled from the headset (files or tar archives under
-# $WORK/profraw) with the toolchain that built the instrumented APK.
+# Merge the raw profiles pulled from the headset (files or tar archives at any
+# depth under $WORK/profraw) with the toolchain that built the instrumented
+# APK. Which files count, and how much, is in the weights file.
 stage_profile() {
     say "merge raw profiles into $PROFDATA"
-    local raw=$WORK/profraw tar
+    local raw=$WORK/profraw tar stock= weights=${PACIFIC_PGO_WEIGHTS:-$HERE/profile-weights}
     [ -d "$raw" ] || { echo "Copy the pulled profraw files or tars into $raw"; exit 1; }
-    for tar in "$raw"/*.tar; do
-        [ -e "$tar" ] || continue
+    # A tar becomes a directory of the same name, at any depth, so a pull into
+    # profraw/babylon-1 stays under that name for the weights file to match.
+    find "$raw" -type f -name '*.tar' -print0 | while IFS= read -r -d '' tar; do
         mkdir -p "${tar%.tar}" && tar -xf "$tar" -C "${tar%.tar}" && rm "$tar"
     done
-    mapfile -t files < <(find "$raw" -name '*.profraw' -size +0 | sort)
-    [ "${#files[@]}" -gt 0 ] || { echo "No .profraw files under $raw"; exit 1; }
-    echo "${#files[@]} raw profiles"
-    mkdir -p "$(dirname "$PROFDATA")"
-    llvm_profdata merge -o "$PROFDATA.own" "${files[@]}"
-    if [ "${PACIFIC_PGO_STOCK:-1}" = 1 ]; then
-        # Chrome's profile comes from much longer runs. Scale ours so that both
-        # carry about the same total weight, or the headset runs are drowned out.
-        local stock own_total stock_total weight
+    need_profdata
+    if awk '$1 == "@stock" && $2 > 0 { found = 1 } END { exit !found }' "$weights"; then
         stock=$(stock_profile)
-        own_total=$(profile_total "$PROFDATA.own")
-        stock_total=$(profile_total "$stock")
-        weight=${PACIFIC_PGO_OWN_WEIGHT:-$(awk -v a="$own_total" -v b="$stock_total" \
-            'BEGIN { w = (a > 0) ? int(b / a + 0.5) : 1; if (w < 1) w = 1; if (w > 100000) w = 100000; print w }')}
-        echo "own total $own_total, stock total $stock_total, own weight $weight"
-        llvm_profdata merge -o "$PROFDATA" --weighted-input="$weight,$PROFDATA.own" "$stock"
-    else
-        cp "$PROFDATA.own" "$PROFDATA"
     fi
-    llvm_profdata show "$PROFDATA" | tee "$WORK/profile/summary.txt"
-    # Evidence that the XR and WebGPU paths were trained, not only page load.
-    llvm_profdata show --all-functions --counts "$PROFDATA.own" |
-        awk '/^  [^ ].*:$/ { name = $1; seen = 0 }
-             /Function count:|Block counts:/ {
-                 gsub(/[^0-9 ]/, " ")
-                 for (i = 1; i <= NF && !seen; i++) if ($i + 0 > 0) { print name; seen = 1 }
-             }' > "$WORK/profile/hot-functions.txt"
-    # Substrings of mangled names.
-    for probe in dawn openxr xrframe xrsession webgpu wasm; do
-        printf '%-14s %s executed functions\n' "$probe" "$(grep -c -i -- "$probe" "$WORK/profile/hot-functions.txt" || true)"
-    done | tee -a "$WORK/profile/summary.txt"
+    mkdir -p "$WORK/profile"
+    {
+        python3 -B "$HERE/merge_profiles.py" --profdata "$PROFDATA_TOOL" --raw "$raw" --out "$PROFDATA" \
+            --own-out "$PROFDATA.own" --weights "$weights" ${stock:+--stock "$stock"}
+        llvm_profdata show "$PROFDATA"
+        echo "$(find "$raw" -name browser.profraw -size +0 | wc -l) browser.profraw files"
+        # Evidence that the XR and WebGPU paths were trained, not only page load.
+        python3 -B "$HERE/check_profile.py" hot --profdata "$PROFDATA_TOOL" --profile "$PROFDATA.own" || true
+    } | tee "$WORK/profile/summary.txt"
+    cp "$weights" "$WORK/profile/profile-weights"
     sha256sum "$PROFDATA"
+}
+
+# After a build: list what the profile holds for the XR and GPU code, and
+# recompile a few of those sources with the profile warnings switched back on.
+stage_pgocheck() {
+    say "check that $OUT used its profile"
+    local profile trained report=$WORK/pgocheck-$VARIANT.txt
+    case "$VARIANT" in
+        official) profile=$(stock_profile); trained=$profile ;;
+        pgo-use) profile=$PROFDATA; trained=$PROFDATA.own ;;
+        *) echo "pgocheck applies to the official and pgo-use variants"; exit 2 ;;
+    esac
+    need_profdata
+    {
+        python3 -B "$HERE/check_profile.py" hot --profdata "$PROFDATA_TOOL" --profile "$trained" || true
+        if grep -rqs --include='*.ninja' -e '--turbo-profiling-input' "$OUT"; then
+            echo "V8 builtins: mksnapshot is given a builtin profile"
+        else
+            echo "V8 builtins: no --turbo-profiling-input in $OUT, so builtins are built without a profile"
+        fi
+    } | tee "$report"
+    python3 -B "$HERE/check_profile.py" used --out "$OUT" --ninja "$SRC/third_party/ninja/ninja" \
+        --profile "$profile" | tee -a "$report" || {
+        # The stock profile was recorded from unpatched source at another
+        # commit, so stale functions are expected there and do not stop the run.
+        [ "$VARIANT" = official ] || exit 1
+    }
 }
 
 stage_gen() {
@@ -220,6 +267,10 @@ stage_gen() {
     if grep -q '"name": "angle-multiview"' "$STAMP"; then
         echo 'angle_pacific_multiview_test = true' >> "$OUT/args.gn"
     fi
+    if [ "$VARIANT" = pgo-gen ] && ! grep -q '"name": "pgo-browser-profile"' "$STAMP"; then
+        echo "warning: pgo-browser-profile is not applied. This build will not record the browser"
+        echo "process, which runs the OpenXR device and the XR render loop."
+    fi
     (cd "$SRC" && gn gen "$OUT")
     (cd "$SRC" && gn args "$OUT" --list=enable_openxr --short) | tee "$WORK/enable_openxr.txt"
     grep -q 'enable_openxr = true' "$WORK/enable_openxr.txt" ||
@@ -228,6 +279,7 @@ stage_gen() {
     for arg in is_official_build chrome_pgo_phase use_thin_lto optimize_for_size chrome_orderfile_path; do
         (cd "$SRC" && gn args "$OUT" --short --list="$arg" 2>/dev/null) || echo "$arg = (not a build argument here)"
     done | tee "$WORK/optimisation-$VARIANT.txt"
+    case "$VARIANT" in official) echo "stock profile = $(stock_profile)" | tee -a "$WORK/optimisation-$VARIANT.txt" ;; esac
 }
 
 run_ninja() {
@@ -264,7 +316,8 @@ stage_collect() {
     cp "$OUT/args.gn" "$deliver/args.gn"
     cp "$STAMP" "$deliver/pacific-series.json"
     cp "$WORK/optimisation-$VARIANT.txt" "$deliver/" 2>/dev/null || true
-    case "$VARIANT" in pgo-use) cp "$PROFDATA" "$WORK/profile/summary.txt" "$deliver/" ;; esac
+    case "$VARIANT" in pgo-use) cp "$PROFDATA" "$WORK/profile/summary.txt" "$WORK/profile/profile-weights" "$deliver/" ;; esac
+    cp "$WORK/pgocheck-$VARIANT.txt" "$deliver/" 2>/dev/null || true
     (cd "$deliver" && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
     local signer
     signer=$(find "$SRC/third_party/android_sdk/public/build-tools" -name apksigner 2>/dev/null | sort | tail -1)
@@ -282,7 +335,7 @@ if [ "$#" -eq 0 ]; then
 fi
 for stage in "$@"; do
     case "$stage" in
-        check|deps|fetch|patch|gen|build|tests|collect|profile) "stage_$stage" ;;
+        check|deps|fetch|patch|gen|build|tests|collect|profile|pgocheck) "stage_$stage" ;;
         *) echo "unknown stage: $stage"; exit 2 ;;
     esac
 done
