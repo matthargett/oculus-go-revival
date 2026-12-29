@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Offline test page: a model built from primitives for every Gamepad API pad (DualShock 4, DualSense, Xbox,
+     Steam Controller, a PS VR2 Sense should a browser ever list one as a game pad, anything else) and every
+     WebXR input source (held controllers, hands), moved by what the browser reports. On the page before a session and inside one. three.js r188 WebGPURenderer.
+     ?api=webgpu|webgl2  ?mv=1 (multiview where engine and browser have it)  ?hands=1  ?ref=local-floor|local
+     ?fake=<mode> (TEST ONLY: page-script stand-ins instead of hardware, see fixtures/virtual-pads.js) -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controller models: Gamepad API and WebXR input sources</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+canvas { display: block; }
+#enter-xr { position: fixed; left: 12px; bottom: 12px; padding: 10px 16px; font: 16px sans-serif; }
+#hud { position: fixed; left: 12px; top: 8px; color: #ccc; font: 12px monospace; white-space: pre-wrap; }
+</style>
+<script type="importmap">
+{"imports": {
+  "three": "../vendor/three/0.188.0/build/three.webgpu.js",
+  "three/webgpu": "../vendor/three/0.188.0/build/three.webgpu.js",
+  "three/tsl": "../vendor/three/0.188.0/build/three.tsl.js"
+}}
+</script>
+</head>
+<body>
+<button id="enter-xr">Enter XR</button>
+<div id="hud"></div>
+<script>
+// The stand-ins go in below the observer, so that the observer sees them as it sees the browser.
+if (new URLSearchParams(location.search).has('fake')) document.write('<script src="fixtures/virtual-pads.js"><\/script>');
+</script>
+<script src="xr-status.js"></script>
+<script type="module" src="pad-models.js"></script>
+</body>
+</html>

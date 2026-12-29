@@ -127,6 +127,24 @@
       "bytes": 397212
     },
     {
+      "url": "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.20/dist/profiles/oculus-touch/profile.json",
+      "to": "vendor/babylon/xr-input-profiles-1.0.20/profiles/oculus-touch/profile.json",
+      "sha256": "7d5cfff17c2b9894d18ae65f4004bbe16209521bd4d11dc4bfe9f575f4eb073c",
+      "bytes": 10749
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.20/dist/profiles/oculus-touch/left.glb",
+      "to": "vendor/babylon/xr-input-profiles-1.0.20/profiles/oculus-touch/left.glb",
+      "sha256": "9615c90065466283917acdbae619a27783cdea84af6974baafe68ab3d54b2b09",
+      "bytes": 2695944
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.20/dist/profiles/oculus-touch/right.glb",
+      "to": "vendor/babylon/xr-input-profiles-1.0.20/profiles/oculus-touch/right.glb",
+      "sha256": "de007e79dc6dd67a4566aadc11a4bcdbd3266757c34643cdb555eca6b3d7f617",
+      "bytes": 1528052
+    },
+    {
       "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Test-Assets-Interactivity/2df474fc6754b4882d4bea99ca305a2d6ff50b81/Models/Flocking/glTF-Binary/Flocking.glb",
       "to": "vendor/babylon/interactivity-2df474f/Flocking.glb",
       "sha256": "62b76c0a745f8205e61f138873dfd91ecfa88bc122b8c6d947883e4443d1bf71",

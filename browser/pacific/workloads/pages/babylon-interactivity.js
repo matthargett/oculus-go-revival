@@ -179,6 +179,11 @@ async function createXR() {
     noXR = 'XRGPUBinding is missing: Babylon cannot present WebGPU to WebXR in this browser (use api=webgl2)';
     return;
   }
+  // A source whose first profile is pinned (locks/babylon.json) is drawn as itself. Any other keeps the forced
+  // Go profile below: Babylon's fallback for a profile it cannot find here is a host that is not vendored.
+  const controllers = B.WebXRMotionControllerManager, pick = controllers.GetMotionControllerWithXRInput;
+  controllers.GetMotionControllerWithXRInput = (source, scene, forced) =>
+    pick.call(controllers, source, scene, ['oculus-go', 'oculus-touch'].includes(source.profiles[0]) ? undefined : forced);
   xr = await scene.createDefaultXRExperienceAsync({
     disableDefaultUI: true, disableTeleportation: true, disableNearInteraction: true, disableHandTracking: !wantHands,
     // Babylon's hand feature asks for 'hand-tracking' as an optional session feature and draws one instanced
@@ -186,7 +191,7 @@ async function createXR() {
     handSupportOptions: {handMeshes: {disableDefaultMeshes: true}, jointMeshes: {enablePhysics: false}},
     optionalFeatures: false,
     // Controller profile and model come from the vendored copy of @webxr-input-profiles/assets. Forcing the Go
-    // profile keeps any other input source from asking for files that are not vendored.
+    // profile keeps an input source whose files are not vendored from asking for them.
     inputOptions: {customControllersRepositoryURL: vendor + 'xr-input-profiles-1.0.20', forceInputProfile: 'oculus-go'},
     pointerSelectionOptions: {enablePointerSelectionOnAllControllers: true},
     outputCanvasOptions: {canvasOptions: {antialias: msaa, depth: true, stencil: false, alpha: true,
