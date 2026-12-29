@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: BSD-3-Clause -->
 <!-- Offline WebXR workload: three.js r188 WebGPURenderer with real-time radiance-cascades GI
      (mrdoob/three.js#35349) and Rapier physics loaded as CommonJS + WebAssembly.
-     ?api=webgpu|webgl2  ?load=low|mid|high  ?test=input (webgl2 only: controller logic without GI) -->
+     ?api=webgpu|webgl2 (webgl2: the same scene on three's WebGL2 backend, without the GI)  ?load=low|mid|high
+     ?mv=1 (multiview where engine and browser have it)  ?hands=1 (hand tracking, optional)  ?ref=local-floor|local -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -27,6 +28,7 @@ canvas { display: block; }
 <body>
 <button id="enter-xr">Enter XR</button>
 <div id="hud"></div>
+<script src="xr-status.js"></script>
 <script src="cjs-loader.js"></script>
 <script type="module" src="three-radiance.js"></script>
 </body>

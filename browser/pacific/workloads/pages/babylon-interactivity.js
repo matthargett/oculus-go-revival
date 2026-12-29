@@ -9,7 +9,15 @@ const msaa = query.get('msaa') !== '0', scale = Number(query.get('scale')) || 1;
 // Transmission renders the opaque scene once more per eye, so it is opt-in at load=low.
 const transmission = query.has('transmission') ? query.get('transmission') === '1' : load !== 'low';
 
-const status = {api, backend: '', load, frames: 0, xrFrames: 0, selects: 0, errors: []};
+// mv=1 asks for multiview, hands=1 for hand tracking (optional, joints drawn by Babylon's own feature),
+// ref=local-floor|local picks the reference space. status.xr says what each of them came to.
+const wantMultiview = query.get('mv') === '1', wantHands = query.get('hands') === '1';
+const refSpace = pick('ref', ['local-floor', 'local']);
+
+const status = {api, backend: '', load, frames: 0, xrFrames: 0, selects: 0, errors: [],
+  xr: {api: '', multiview: {requested: wantMultiview, active: false, engine: wantMultiview ? 'not started' : 'not requested'},
+    hands: {requested: wantHands, enabled: false, tracked: 0}, referenceSpace: {requested: refSpace, active: ''},
+    seen: globalThis.__pacificXR?.status ?? null}};
 const workload = globalThis.__pacificWorkload = {ready: false, status, enterXR, exitXR};
 const fail = e => { if (status.errors.length < 16) status.errors.push(String(e && e.message || e).slice(0, 200)); };
 const note = document.getElementById('note'), button = document.getElementById('enter-xr');
@@ -87,7 +95,7 @@ const sets = {
   high: [['flocking', 'events', 'perf', 'magicball'],
     ['lamp', 'sunglasses', 'sofa', 'carpaint', 'suzanne', 'dragon', 'chair', 'toycar']]};
 
-let engine, scene, stage, xr, local = null, noXR = 'WebXR is not set up yet';
+let engine, scene, stage, xr, layers = null, handTracking = null, local = null, noXR = 'WebXR is not set up yet';
 const spinning = [];
 
 async function createEngine(canvas) {
@@ -165,14 +173,17 @@ async function addPhysics() {
 async function createXR() {
   if (!navigator.xr) { noXR = 'navigator.xr is missing'; return; }
   // WebGPU XR in Babylon goes through its layers feature: an XRGPUBinding projection layer on a session that
-  // requires 'webgpu' (and, in stock Babylon, 'layers'). One view per pass, no multiview. Not tested on a real
-  // XRGPUBinding. Without one the page still renders inline and enterXR() reports why it cannot.
+  // requires 'webgpu' (and, in stock Babylon, 'layers'). Not tested on a real XRGPUBinding. Without one the
+  // page still renders inline and enterXR() reports why it cannot.
   if (engine.isWebGPU && !(globalThis.XRGPUBinding && XRGPUBinding.prototype.createProjectionLayer)) {
     noXR = 'XRGPUBinding is missing: Babylon cannot present WebGPU to WebXR in this browser (use api=webgl2)';
     return;
   }
   xr = await scene.createDefaultXRExperienceAsync({
-    disableDefaultUI: true, disableTeleportation: true, disableNearInteraction: true, disableHandTracking: true,
+    disableDefaultUI: true, disableTeleportation: true, disableNearInteraction: true, disableHandTracking: !wantHands,
+    // Babylon's hand feature asks for 'hand-tracking' as an optional session feature and draws one instanced
+    // sphere per joint. Its default hand meshes come from assets.babylonjs.com, which is not vendored.
+    handSupportOptions: {handMeshes: {disableDefaultMeshes: true}, jointMeshes: {enablePhysics: false}},
     optionalFeatures: false,
     // Controller profile and model come from the vendored copy of @webxr-input-profiles/assets. Forcing the Go
     // profile keeps any other input source from asking for files that are not vendored.
@@ -183,11 +194,17 @@ async function createXR() {
   const base = xr.baseExperience;
   if (!base) { xr = null; noXR = 'immersive-vr is not supported here'; return; }
   const manager = base.sessionManager, setSpace = manager.setReferenceSpaceTypeAsync.bind(manager);
+  let spaceType = '';
   // Babylon falls back from local-floor to viewer; the contract wants local.
-  manager.setReferenceSpaceTypeAsync = type => setSpace(type === 'local-floor' &&
+  manager.setReferenceSpaceTypeAsync = type => setSpace(spaceType = type === 'local-floor' &&
     manager.session.enabledFeatures && !manager.session.enabledFeatures.includes('local-floor') ? 'local' : type);
+  handTracking = wantHands ? base.featuresManager.getEnabledFeature(B.WebXRFeatureName.HAND_TRACKING) : null;
+  const multiview = status.xr.multiview;
   if (engine.isWebGPU) {
-    base.featuresManager.enableFeature(B.WebXRFeatureName.LAYERS, 'latest', {});
+    // Babylon 9.40.0 sets multiview off for a WebGPU engine whatever is preferred here (its layers feature,
+    // attach()). The preference is passed all the same: a Babylon build that honours it on WebGPU, in a browser
+    // whose XRGPUBinding can give it two views in one pass, turns it on without a change to this page.
+    layers = base.featuresManager.enableFeature(B.WebXRFeatureName.LAYERS, 'latest', {preferMultiviewOnInit: wantMultiview});
     // One XRGPUBinding projection layer does not need the 'layers' session feature, and the device may not
     // offer it, so by default only 'webgpu' is required. xrlayers=1 keeps Babylon's stock request.
     if (query.get('xrlayers') !== '1') {
@@ -198,11 +215,33 @@ async function createXR() {
       Object.defineProperty(manager, 'enabledFeatures', {get: () =>
         manager.session ? [...manager.session.enabledFeatures || [], 'layers'] : null});
     }
+  } else if (wantMultiview) {
+    // WebGL multiview in Babylon is its layers feature with preferMultiviewOnInit: a texture-array projection
+    // layer from XRWebGLBinding, drawn through OVR_multiview2. Without the extension or the binding the feature
+    // is left out, so that a session that cannot have multiview is exactly the session mv=0 gets.
+    if (!engine.getCaps().multiview) multiview.engine = 'OVR_multiview2 is not offered on this WebGL2 context';
+    else if (!globalThis.XRWebGLBinding?.prototype.createProjectionLayer) multiview.engine = 'XRWebGLBinding.createProjectionLayer is missing (WebXR layers)';
+    else layers = base.featuresManager.enableFeature(B.WebXRFeatureName.LAYERS, 'latest', {preferMultiviewOnInit: true}, true, false);
   }
   // Keep the stage on the session's `local` origin, which is where the viewer starts and what the scripted
   // controller is posed in, whatever floor height local-floor reports.
   manager.onXRSessionInit.add(session => session.requestReferenceSpace('local').then(space => { local = space; }, fail));
+  manager.onXRReferenceSpaceChanged.add(() => { status.xr.referenceSpace.active = spaceType; });
   manager.onXRFrameObservable.add(frame => {
+    // What the engine ended up doing, read from it on every frame: these are the facts a cell is counted on.
+    if (wantMultiview) {
+      multiview.active = !!(layers && layers.attached && layers._isMultiviewEnabled);
+      // Without multiview the session draws as mv=0 does, except on WebGL2 when the layers feature attached
+      // all the same: that is a projection layer where mv=0 has an XRWebGLLayer, and it is not counted as either.
+      multiview.sameAsOff = !multiview.active && (engine.isWebGPU || !layers || !layers.attached);
+      if (layers) multiview.engine = multiview.active ? 'layers feature, texture-array projection layer' :
+        !layers.attached ? "layers feature did not attach: the session was not given 'layers'" :
+        engine.isWebGPU ? 'Babylon 9.40.0 has no multiview path on a WebGPU engine' : 'layers feature attached without multiview';
+    }
+    if (handTracking) {
+      status.xr.hands.enabled = manager.session.enabledFeatures?.includes('hand-tracking') === true;
+      status.xr.hands.tracked = ['left', 'right'].filter(side => handTracking.getHandByHandedness(side)).length;
+    }
     const pose = local && manager.referenceSpace && frame.getPose(local, manager.referenceSpace);
     if (!pose) return;
     const {position: p, orientation: o} = pose.transform;
@@ -220,8 +259,9 @@ async function createXR() {
 async function enterXR() {
   try {
     if (!xr) throw Error(noXR);
-    // Babylon adds 'local-floor' to optionalFeatures itself; nothing else is requested on WebGL.
-    await xr.baseExperience.enterXRAsync('immersive-vr', 'local-floor', xr.renderTarget);
+    // Babylon adds the reference space type to optionalFeatures itself, and the native feature of every
+    // enabled feature ('hand-tracking' with hands=1, 'layers' with mv=1 on WebGL2).
+    await xr.baseExperience.enterXRAsync('immersive-vr', refSpace, xr.renderTarget);
   } catch (e) { fail(e); throw e; }
 }
 
@@ -235,6 +275,7 @@ async function main() {
   engine.onContextLostObservable.add(() => fail('the graphics context or device was lost'));
   const info = engine.getInfo ? engine.getInfo() : engine.getGLInfo();
   status.backend = (engine.isWebGPU ? 'webgpu' : 'webgl' + engine.webGLVersion) + ' / ' + info.renderer;
+  status.xr.api = engine.isWebGPU ? 'webgpu' : 'webgl' + engine.webGLVersion;
   scene = workload.scene = new B.Scene(engine);
   scene.useRightHandedSystem = true;
   scene.clearColor.set(0.05, 0.06, 0.09, 1);

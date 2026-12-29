@@ -35,6 +35,9 @@ const count = Math.round(number('count', preset.count, 1, 10000));
 const xrScale = number('scale', 1, 0.25, 2);      // XR framebuffer scale, 1 = the runtime's recommended size
 const foveation = number('ffr', -1, 0, 1);        // fixed foveation level, left to the runtime when absent
 const padMode = ['off', 'hid'].includes(query.get('pad')) ? query.get('pad') : 'auto';
+// mv=1 asks for multiview, hands=1 for hand tracking (optional), ref picks the reference space.
+const wantMultiview = query.get('mv') === '1', wantHands = query.get('hands') === '1';
+const refSpace = query.get('ref') === 'local' ? 'local' : 'local-floor';
 
 const noPad = () => ({connected: false, index: -1, id: '', vendor: '', product: '', isDualSense: false, edge: false,
   mapping: '', buttons: 0, axes: 0, effects: [], adaptiveTriggers: 'unavailable',
@@ -44,7 +47,14 @@ const status = {api, backend: '', load, frames: 0, xrFrames: 0, selects: 0, erro
   // haptics.path: 'adaptive-api' | 'trigger-rumble' | 'dual-rumble' | 'webhid' | 'none'
   // r2Max and glided (metres the left stick moved the rig) show that the analogue inputs arrived.
   gamepad: {mode: padMode, pads: 0, ...noPad(), r2Max: 0, glided: 0,
-    haptics: {path: 'none', calls: 0, ok: 0, failed: 0, last: ''}}};
+    haptics: {path: 'none', calls: 0, ok: 0, failed: 0, last: ''}},
+  // PlayCanvas 2.25.0 has no single-pass multiview: on WebGL2 it draws each eye into its half of the frame
+  // buffer, on WebGPU it repeats its passes for each view (FramePassMultiView). mv=1 therefore changes nothing
+  // in the engine today; `active` is read from what the browser was asked for (status.xr.seen), so an engine
+  // build that draws both views in one pass shows up here without a change to this page.
+  xr: {api: '', multiview: {requested: wantMultiview, active: false, engine: 'PlayCanvas 2.25.0 draws one view per pass'},
+    hands: {requested: wantHands, enabled: false, tracked: 0}, referenceSpace: {requested: refSpace, active: ''},
+    seen: globalThis.__pacificXR?.status ?? null}};
 const fail = (error) => {
   const text = String(error?.message ?? error).slice(0, 200);
   if (status.errors.length < 16 && !status.errors.includes(text)) status.errors.push(text);
@@ -104,8 +114,9 @@ function describePad(pad) {
 
 // The XrManager always adds 'hand-tracking' to optionalFeatures and makes the reference space a
 // required feature, with no option to change either. The workload contract allows only an optional
-// 'local-floor' (plus 'webgpu' when the WebGPU backend needs it), so the request is normalised here,
-// where it leaves the engine. A runtime without local-floor then gets 'local' and a raised rig.
+// 'local-floor' (plus 'webgpu' when the WebGPU backend needs it, and 'hand-tracking' with hands=1),
+// so the request is normalised here, where it leaves the engine. A runtime without local-floor then
+// gets 'local' and a raised rig.
 let seated = false;
 if (navigator.xr) {
   const xr = navigator.xr, request = xr.requestSession.bind(xr);
@@ -113,9 +124,10 @@ if (navigator.xr) {
     if (mode !== 'immersive-vr') return request(mode, init);
     const asked = init.requiredFeatures ?? [];
     status.request = {requiredFeatures: asked.filter(feature => feature === 'webgpu'),
-      optionalFeatures: asked.includes('local-floor') ? ['local-floor'] : []};
+      optionalFeatures: [...(asked.includes('local-floor') ? ['local-floor'] : []), ...(wantHands ? ['hand-tracking'] : [])]};
     seated = !asked.includes('local-floor');
     return request(mode, status.request).then((session) => {
+      status.xr.hands.enabled = wantHands && session.enabledFeatures?.includes('hand-tracking') === true;
       const space = session.requestReferenceSpace.bind(session);
       session.requestReferenceSpace = type => space(type).catch((error) => {
         if (type !== 'local-floor') throw error;
@@ -156,7 +168,7 @@ async function main() {
   joltLoading.catch(() => {});
 
   const device = await pc.createGraphicsDevice(canvas, {deviceTypes: [api], antialias: preset.antialias});
-  status.backend = device.deviceType;
+  status.backend = status.xr.api = device.deviceType;
   // createGraphicsDevice always appends WebGL2 to the list it tries, so a missing WebGPU shows up here.
   if (device.deviceType !== api) fail(`api=${api} is not available here: the engine fell back to ${device.deviceType}`);
 
@@ -525,6 +537,30 @@ async function main() {
     if (axes && axes.length >= 2) glide(direction, axes[0], axes[1], dt);
   });
 
+  // ----- hands (hands=1): one small sphere per joint the engine tracks (XrHand, XrJoint), as in the
+  // engine's own xr-hands example. Nothing is created until a hand is tracked. -----
+  const jointMaterial = plain(0.85, 0.64, 0.51, false), jointPool = [];
+  app.on('update', () => {
+    let used = 0, tracked = 0;
+    for (const source of app.xr.active && wantHands ? app.xr.input.inputSources : []) {
+      if (!source.hand?.tracking) continue;
+      tracked++;
+      for (const joint of source.hand.joints) {
+        const entity = jointPool[used] ??= prop(`joint${used}`, 'sphere', jointMaterial, 1, 1, 1);
+        const size = 2 * (joint.radius || 0.008);
+        entity.setLocalScale(size, size, size);
+        entity.setPosition(joint.getPosition());
+        entity.enabled = true;
+        used++;
+      }
+    }
+    for (let i = used; i < jointPool.length; i++) jointPool[i].enabled = false;
+    status.xr.hands.tracked = tracked;
+    const seen = status.xr.seen;
+    status.xr.multiview.active = !!seen && (seen.multiviewPipelines > 0 ||
+      seen.output?.textureType === 'texture-array' && seen.multiviewCalls > 0);
+  });
+
   // ----- gamepad: a DualSense (or any standard-mapped pad) next to the XR controller -----
   // It is read through navigator.getGamepads(), where XR input sources never appear, so its selects
   // are counted on their own. pc.GamePads does the polling and the button mapping. Effects go to the
@@ -706,7 +742,7 @@ async function main() {
   app.xr.on('start', () => {
     const p = rig.getLocalPosition();
     rig.setLocalPosition(p.x, seated ? EYE : 0, p.z);       // a 'local' space has its origin at the head
-    status.space = seated ? 'local' : 'local-floor';
+    status.space = status.xr.referenceSpace.active = seated ? 'local' : 'local-floor';
     if (foveation >= 0) app.xr.fixedFoveation = foveation;
     button.textContent = 'Exit VR';
   });
@@ -741,7 +777,7 @@ async function main() {
   workload.enterXR = () => {
     if (app.xr.active) return Promise.resolve();
     entering ??= available()
-      .then(() => start(pc.XRSPACE_LOCALFLOOR).catch(() => start(pc.XRSPACE_LOCAL)))
+      .then(() => (refSpace === 'local' ? start(pc.XRSPACE_LOCAL) : start(pc.XRSPACE_LOCALFLOOR).catch(() => start(pc.XRSPACE_LOCAL))))
       .catch((error) => {
         fail(error);
         throw error;

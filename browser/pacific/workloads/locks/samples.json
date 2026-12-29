@@ -1,0 +1,449 @@
+{
+  "note": "Immersive Web WebXR samples (MIT), the ten pages of the training matrix and the files they load, at the revision the lab already pins (../chromium-build/series.json pins.sample, ../samples/sources.lock samples.zip). The hashes were taken from that archive after checking its own SHA-256. stage.mjs then applies the corrections in ../samples/fixes.json that touch these files, points the two CDN URLs at files under deps/, and fetches those from the pins in ../samples/sources.lock.",
+  "samples": {
+    "root": "vendor/webxr-samples/6d548461",
+    "revision": "6d548461574f733e2d0578deb32b6f0387735dab",
+    "archiveSha256": "c615cc92b333e7e9c6411c99d1a25ec8395b872723ddeb8b06a5a169658a3429",
+    "corrections": "../samples/fixes.json",
+    "deps": "../samples/sources.lock",
+    "depsWanted": "^deps/(motion\\.js|profiles/)",
+    "localize": [
+      [
+        "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/motion-controllers@1.0/dist/motion-controllers.module.js",
+        "/vendor/webxr-samples/6d548461/deps/motion.js"
+      ],
+      [
+        "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0/dist/profiles",
+        "/vendor/webxr-samples/6d548461/deps/profiles"
+      ]
+    ]
+  },
+  "files": [
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/controller-state.html",
+      "to": "vendor/webxr-samples/6d548461/controller-state.html",
+      "sha256": "31bab929a1677e3f60ed941e092f71f89f43ed23b8b8ceefdcece36035ea684c",
+      "bytes": 13043
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/css/common.css",
+      "to": "vendor/webxr-samples/6d548461/css/common.css",
+      "sha256": "c48cb825f38c76a91059f64307dba35baa2447da724906d0bdbbd2ae6f75543f",
+      "bytes": 1399
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/css/pygment_trac.css",
+      "to": "vendor/webxr-samples/6d548461/css/pygment_trac.css",
+      "sha256": "d3a91f6a42ec45642d962f077ba1a5e0cb4473a7bfd7ca32917fdc62a273da26",
+      "bytes": 4168
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/css/stylesheet.css",
+      "to": "vendor/webxr-samples/6d548461/css/stylesheet.css",
+      "sha256": "da7590c84c69655a625ec4b79d053a8c487d331e5989b154d1ea3efa4b094dd9",
+      "bytes": 2756
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/favicon-32x32.png",
+      "to": "vendor/webxr-samples/6d548461/favicon-32x32.png",
+      "sha256": "fc48a339fe368a190776128ea224deee9f8614c7be976067fc4eb095621818fc",
+      "bytes": 1080
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/favicon-96x96.png",
+      "to": "vendor/webxr-samples/6d548461/favicon-96x96.png",
+      "sha256": "b03d633ab6757819148165756379869b1ba3962e9c9d49ed315efcff0f067b96",
+      "bytes": 3254
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/immersive-hands.html",
+      "to": "vendor/webxr-samples/6d548461/immersive-hands.html",
+      "sha256": "eee2615e85b23f61063f9dd8524ce060ed57368c96fb20ca78db3fb96d45f3ac",
+      "bytes": 22097
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/immersive-vr-session.html",
+      "to": "vendor/webxr-samples/6d548461/immersive-vr-session.html",
+      "sha256": "c8f567e51cc77fbf469cf1c895f41bf7675d5710d4a268a7153f5f2e4c6edc93",
+      "bytes": 10010
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/input-selection.html",
+      "to": "vendor/webxr-samples/6d548461/input-selection.html",
+      "sha256": "6278a02c3d360fe644e3bb1b2ce1387702b239c60d4d356875c1daa90a01f0cc",
+      "bytes": 14571
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/core/material.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/core/material.js",
+      "sha256": "5826a3b57e0be4cafe871d17893ebdaa9539000160280ed7a74f95c487d7d121",
+      "bytes": 6569
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/core/node.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/core/node.js",
+      "sha256": "db2bf44eec53a054c84633858597446e4536cca0e91c084ce90d875874f3414b",
+      "bytes": 11380
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/core/primitive.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/core/primitive.js",
+      "sha256": "bb29fce08b2587a16da4d9558ebb1860f2ac1b4e70d0348f738cfe1d9becfd98",
+      "bytes": 2175
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/core/program.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/core/program.js",
+      "sha256": "e03b5fb22c773001d20411ace5c1efa3322e8874fea269fcea1c9ccde4e9307b",
+      "bytes": 4899
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/core/renderer-gpu.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/core/renderer-gpu.js",
+      "sha256": "af25321a9b22de9ee2a5e0dfd639cf365f52a880d8e1422160540af80be4fe8d",
+      "bytes": 40933
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/core/renderer.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/core/renderer.js",
+      "sha256": "9f6332f6e3ea0ac2bdc84aa56bbee485dcf411116996e6de7550b66f0672da39",
+      "bytes": 48896
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/core/texture.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/core/texture.js",
+      "sha256": "2de9a0609b542e2a99c2008c9a839b7eade0983f0aa1630d8c3191d79201e76d",
+      "bytes": 5165
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/geometry/box-builder.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/geometry/box-builder.js",
+      "sha256": "fbc0c4c8ebfa3a06db00f8b524e6d7d208b5d1d2f4ab6149b0af7f232f95c1fc",
+      "bytes": 4438
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/geometry/primitive-stream.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/geometry/primitive-stream.js",
+      "sha256": "dab4b181bebca431c4592bda18de6c5eaaa5f4c3eb0c9166399ae95f47d50607",
+      "bytes": 7627
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/loaders/gltf2-gpu.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/loaders/gltf2-gpu.js",
+      "sha256": "7281768d58032e9cfa78099c6b3618bb26876f80c6dc60e8fbfc623b3a830586",
+      "bytes": 13826
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/loaders/gltf2.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/loaders/gltf2.js",
+      "sha256": "ed82ed03853a8bb4b2fcb6aa9ac7db21a01bc8163b6f136c1e471d3984b7da4b",
+      "bytes": 13181
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/materials/pbr-gpu.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/materials/pbr-gpu.js",
+      "sha256": "d3f231b384e48439a457a5e0c37122aaecb3624179c5adfee536073ebc4f2e90",
+      "bytes": 6509
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/materials/pbr.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/materials/pbr.js",
+      "sha256": "24ff40accb92ce643d4b4615ae0571c64ecd5fb880480d4650ac0f531596f772",
+      "bytes": 7768
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/math/gl-matrix.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/math/gl-matrix.js",
+      "sha256": "46d208aaefac9f7a6318069d5e8ad45cc04261b1e1b82b06a3c4a0baf1b427f1",
+      "bytes": 1983
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/math/ray.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/math/ray.js",
+      "sha256": "bfee42564036c994734fb54a7315a4d6f52a7a0f7153a8fe24cbc506a3cda0d4",
+      "bytes": 3793
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/bounds-renderer.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/bounds-renderer.js",
+      "sha256": "f94373b7c52c6f8124e9ce4619503fd00ed90a35fe24bfba8129da9febd67cfe",
+      "bytes": 4227
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/cube-sea.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/cube-sea.js",
+      "sha256": "eb9d33f607c6e468d853ca95fef9e56d28d71180c33a8940982e350ed6f070e2",
+      "bytes": 8256
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/gltf2-gpu.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/gltf2-gpu.js",
+      "sha256": "4907022f3bb092d3585f222f9d3d80d0b2d3b2c9af6ce7cf7e9e726724399738",
+      "bytes": 2384
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/gltf2.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/gltf2.js",
+      "sha256": "c2b0465b27c4b0fefeb5a84f32e3f7915963d42d135506db6f59288992a1ddc9",
+      "bytes": 2590
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/input-renderer.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/input-renderer.js",
+      "sha256": "ebae97ac3269e0a6c8c52668e67be46176f6d106b33628fc6ad094c9d4fd24be",
+      "bytes": 16573
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/seven-segment-text-gpu.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/seven-segment-text-gpu.js",
+      "sha256": "4f23c954a1c941d7bdabb1cdce49bd6b1c1c49f44ba5a6a02ec32dc3e7aa4b65",
+      "bytes": 7019
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/seven-segment-text.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/seven-segment-text.js",
+      "sha256": "371e89192f2ee967110b983afbd846cd8e782e3fcba09bef70bb1dda550f8697",
+      "bytes": 6318
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/skybox-gpu.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/skybox-gpu.js",
+      "sha256": "dcf309a786358eefadcaca09f599c0282b5f4c744f6cb08d9e3f73b2d88566e2",
+      "bytes": 6168
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/skybox.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/skybox.js",
+      "sha256": "1c065caf99dd77c41f29e76fb040a07299a783b9156effd4617b2b3f76f65af9",
+      "bytes": 5543
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/stats-viewer-gpu.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/stats-viewer-gpu.js",
+      "sha256": "865796ab998fec3acd43a6fbc54267a7cb5566611fc0155768ebf95cd01deba9",
+      "bytes": 11562
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/nodes/stats-viewer.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/nodes/stats-viewer.js",
+      "sha256": "cef054a235391fda1b232b04b4032c913120c7e368070c9d2b3df87b9149fb31",
+      "bytes": 9272
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/scenes/scene-gpu.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/scenes/scene-gpu.js",
+      "sha256": "bb0e6a8d40443a0d310fceac3503151b442522d50d8d50ba7f76f90c827eaf27",
+      "bytes": 7453
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/render/scenes/scene.js",
+      "to": "vendor/webxr-samples/6d548461/js/render/scenes/scene.js",
+      "sha256": "c4301324f3e3048746f2601c8d9fb239945e0d5503cf1e3d2958ba5bd2457dc0",
+      "bytes": 11322
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/common.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/common.js",
+      "sha256": "b0f9bb0bc31f427496460755e3e31b3d4646e86a0db92f45b25cdef03bf385f0",
+      "bytes": 1166
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/mat2.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/mat2.js",
+      "sha256": "29bf449c52c4e26f7ed79034a078c2d609d945a8eb209c0d7630754e58e91aac",
+      "bytes": 9746
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/mat2d.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/mat2d.js",
+      "sha256": "41a55e96c03ca2dc3e48f00b7365992289a77cb42838e7725c8955404cee848a",
+      "bytes": 10859
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/mat3.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/mat3.js",
+      "sha256": "c710530d89bc3b4575ae390f191612ef1134e3196541f857997d7196b4a9da0c",
+      "bytes": 18477
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/mat4.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/mat4.js",
+      "sha256": "07366167394e53cd7e445c951d1dedc8b0cfed1aae1ef487c6c5455d6bddb7fa",
+      "bytes": 47268
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/quat.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/quat.js",
+      "sha256": "2233a07eb77a1badf378e9c1a828084a63c5d0003bbaba74be6a27841303bd01",
+      "bytes": 16022
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/quat2.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/quat2.js",
+      "sha256": "43a7eee9928b0a10ceba9cddce47259ab11617bc6007d342ab3941fd62c07ad7",
+      "bytes": 21654
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/vec2.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/vec2.js",
+      "sha256": "8338dd76a3cd05a62893b5aad5487c544c4e07d19deddafa300490b675227d34",
+      "bytes": 13681
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/vec3.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/vec3.js",
+      "sha256": "75f3bf3fb8086611bd8713b46edcf9e469de010a6f5a0816ee466ff9e5554388",
+      "bytes": 18370
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/gl-matrix/src/gl-matrix/vec4.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/gl-matrix/src/gl-matrix/vec4.js",
+      "sha256": "0755ef3edc3a924ded08714c4e8b540e6a5a684bf46c4edad0a2afc8a12293fe",
+      "bytes": 13948
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/third-party/webxr-polyfill/build/webxr-polyfill.module.js",
+      "to": "vendor/webxr-samples/6d548461/js/third-party/webxr-polyfill/build/webxr-polyfill.module.js",
+      "sha256": "2deaa09358236a7e89ded5af4c1352c97cd4b6ad364c2be63c4745bac235ccc1",
+      "bytes": 250457
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/util/inline-viewer-helper.js",
+      "to": "vendor/webxr-samples/6d548461/js/util/inline-viewer-helper.js",
+      "sha256": "98030c6cd73274982b28719068984bdceb1aa0b6e7361e9575c0c779e7125292",
+      "bytes": 4670
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/util/query-args.js",
+      "to": "vendor/webxr-samples/6d548461/js/util/query-args.js",
+      "sha256": "94f505620a29d223dc4fa7aaab7cac6e3f01dae54ad409ee4f659edb9ebfc5cb",
+      "bytes": 2923
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/js/util/webxr-button.js",
+      "to": "vendor/webxr-samples/6d548461/js/util/webxr-button.js",
+      "sha256": "dde97b7c00937a5b006e39d33d657aadc9ab8d4e1188d6275e3ba33a99d9bffa",
+      "bytes": 16612
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/layers-samples/proj-multiview.html",
+      "to": "vendor/webxr-samples/6d548461/layers-samples/proj-multiview.html",
+      "sha256": "fb82a9197e158da652c0186d1e59ec4ccecf7a54b15bfd16e171a135432c9981",
+      "bytes": 8454
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/gltf/camp/camp.bin",
+      "to": "vendor/webxr-samples/6d548461/media/gltf/camp/camp.bin",
+      "sha256": "5ac5283f9839c76e853953af94748e75340232cc31c9ceb31a583cd1776624c2",
+      "bytes": 416392
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/gltf/camp/camp.gltf",
+      "to": "vendor/webxr-samples/6d548461/media/gltf/camp/camp.gltf",
+      "sha256": "83d10b53c7bafcebc9720007fd278c0f4bf77b84ff01b5ab9c5ad97489a03249",
+      "bytes": 28244
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/gltf/cube-room/CubeRoom_BakedDiffuse_2048.png",
+      "to": "vendor/webxr-samples/6d548461/media/gltf/cube-room/CubeRoom_BakedDiffuse_2048.png",
+      "sha256": "ae85005e58d6091896d805feb760914eb1f0c66cb6207f4a06c20d1efbe54809",
+      "bytes": 2433253
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/gltf/cube-room/cube-room.bin",
+      "to": "vendor/webxr-samples/6d548461/media/gltf/cube-room/cube-room.bin",
+      "sha256": "31a562457f71694da83498edc4a4d83ffe1f4965378e97fed1987ebe60cc759d",
+      "bytes": 193560
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/gltf/cube-room/cube-room.gltf",
+      "to": "vendor/webxr-samples/6d548461/media/gltf/cube-room/cube-room.gltf",
+      "sha256": "c8a0f0423b8c5dfc9dfa7c8d45d1a297dcc5fdad6926437fcef5b05feb91dfc3",
+      "bytes": 5108
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/gltf/space/space.bin",
+      "to": "vendor/webxr-samples/6d548461/media/gltf/space/space.bin",
+      "sha256": "d32be128ba366d7fc289ae049cbb13d64951ecf852bf70b48a7d885e1a439b2f",
+      "bytes": 1134140
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/gltf/space/space.gltf",
+      "to": "vendor/webxr-samples/6d548461/media/gltf/space/space.gltf",
+      "sha256": "a7833f22e37c3c41a84787d660e06548bb06f299b6d0035fe16f6b6d26275011",
+      "bytes": 34886
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/logo/webxr-logo.svg",
+      "to": "vendor/webxr-samples/6d548461/media/logo/webxr-logo.svg",
+      "sha256": "2c5224f60400e9afac52183e067b877fd8fc9e187d38b2d3383d66dcda7eca32",
+      "bytes": 11608
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/textures/check-button.png",
+      "to": "vendor/webxr-samples/6d548461/media/textures/check-button.png",
+      "sha256": "d4cba354596255bdfea747128eda1bc22df3c70c75268ae8c1af3cf17faf37ec",
+      "bytes": 17149
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/textures/cube-sea.png",
+      "to": "vendor/webxr-samples/6d548461/media/textures/cube-sea.png",
+      "sha256": "b2806c62a4fe683d122ddb9b475eca2a3ad382920cf39e5e38c3cee143a7c90f",
+      "bytes": 29646
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/textures/eilenriede-park-2k.png",
+      "to": "vendor/webxr-samples/6d548461/media/textures/eilenriede-park-2k.png",
+      "sha256": "b8c025cb9036cbe7e4769631809f1c3a6bdcb2f212c5f617d28a0a25706c90d6",
+      "bytes": 3328855
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/textures/info-button.png",
+      "to": "vendor/webxr-samples/6d548461/media/textures/info-button.png",
+      "sha256": "9824c92167a1f2f9a97a371b00c8a204d19dd8e851e8dd7cea4670ae8d8b9a51",
+      "bytes": 2473
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/textures/milky-way-4k.png",
+      "to": "vendor/webxr-samples/6d548461/media/textures/milky-way-4k.png",
+      "sha256": "d8ac3c9696975f819747afa18dc4a268736c2c7941637bf760bcd4eb9a4c06a5",
+      "bytes": 3653516
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/media/textures/x-button.png",
+      "to": "vendor/webxr-samples/6d548461/media/textures/x-button.png",
+      "sha256": "349347652f220f61dbe81a958af00b44586e743ab018351cc7c093f104ba7f02",
+      "bytes": 18939
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/room-scale.html",
+      "to": "vendor/webxr-samples/6d548461/room-scale.html",
+      "sha256": "de51d1f694405fc72c55b7424f48b392fe58d9864924bd35e6b82e541bd8be32",
+      "bytes": 8723
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/teleportation.html",
+      "to": "vendor/webxr-samples/6d548461/teleportation.html",
+      "sha256": "b87136d229415bd1e451ebdf5cacdaa5bb37a9b3fd56b74cc3029a6e2216f11c",
+      "bytes": 17642
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/webgpu/immersive-hands.html",
+      "to": "vendor/webxr-samples/6d548461/webgpu/immersive-hands.html",
+      "sha256": "ebdadebdf933e6b761553703f66e070a258e1503d0d1263a8f3381e16e1fdbd2",
+      "bytes": 17825
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/webgpu/immersive-vr-session.html",
+      "to": "vendor/webxr-samples/6d548461/webgpu/immersive-vr-session.html",
+      "sha256": "6f7183902e035d0a36fc9bc0f1003877637840aa62213259529b1ed59c7c7732",
+      "bytes": 5620
+    },
+    {
+      "url": "https://raw.githubusercontent.com/immersive-web/webxr-samples/6d548461574f733e2d0578deb32b6f0387735dab/webgpu/input-selection.html",
+      "to": "vendor/webxr-samples/6d548461/webgpu/input-selection.html",
+      "sha256": "fdce2ef77e1d5f695f0a0d094f5ee2b37a57a739f061e2b27fedd68355fddd15",
+      "bytes": 21556
+    }
+  ]
+}

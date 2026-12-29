@@ -1,9 +1,22 @@
 # WebXR training and benchmark workloads
 
-**Not run on a headset.** The pages pass the desktop checks below, in
-headless Chromium with an emulated XR runtime and a software GPU. Frame
-rates, memory use and Chromium's own WebGPU binding on the Adreno 530 are
-unmeasured.
+**Headset results are in the lab's gate reports, not in this repository.**
+No file in this repository records a headset run of these pages: a search
+of `docs/`, `browser/pacific/GATES.md` and the other `README.md` files for
+the page and workload names finds only instructions (measured:
+`grep -rn -i "babylon\|playcanvas\|three-radiance" docs browser/pacific/GATES.md`,
+no match). The one device figure in this file, 590 ms for the Flocking
+graph, has no command or run recorded beside it.
+
+What this repository does establish is the desktop check: every page, and
+the matrix plan below, ran in headless Chromium 158 with an emulated XR
+runtime (IWER 2.10.0) and a software GPU. That checks page logic and the
+trainer. It does not run the browser's OpenXR code, Chromium's own
+`XRGPUBinding` or `XRWebGLBinding`, or the Adreno 530. Frame rates and
+memory use on the headset are not tested here.
+
+Statements below are labelled where it matters: **measured** (with the
+command), **read** (with the file and line) or **not tested**.
 
 These pages give the Pacific browser current engine content to train a
 [profile-guided build](../chromium-build/README.md#optimised-builds) and
@@ -16,7 +29,7 @@ off its own origin.
 | --- | --- | --- | --- |
 | `pages/babylon-interactivity.html` | Babylon.js 9.40.0, glTF `KHR_interactivity` graphs with anisotropy, iridescence, sheen and clearcoat models | WebGPU, WebGL2 | UMD scripts, Draco and KTX2 WASM through worker script glue |
 | `pages/playcanvas-vat.html` | PlayCanvas 2.25.0, vertex-animation-texture crowd | WebGPU, WebGL2 | native ES modules, Jolt WASM from an ES module |
-| `pages/three-radiance.html` | three.js r188 with the radiance-cascades module from an open upstream pull request | WebGPU only | ES modules, CommonJS (Rapier) with embedded WASM |
+| `pages/three-radiance.html` | three.js r188 with the radiance-cascades module from an open upstream pull request | WebGPU with the cascades; WebGL2 with the same scene and physics and flat ambient light | ES modules, CommonJS (Rapier) with embedded WASM |
 | `pages/audio-worklet.html` | no engine: raw WebGL2 scene, Web Audio graph from GoogleChromeLabs/web-audio-samples | WebGL2 only | ES-module worklets, a classic Worker with a SharedArrayBuffer ring, Emscripten WASM compiled inside the audio worklet scope |
 
 Page switches used when measuring:
@@ -31,6 +44,13 @@ Page switches used when measuring:
   flat ambient light. `every=N` (1 to 16) overrides how often the probes are
   updated.
 
+- three.js `api=webgl2` is `WebGPURenderer` with `forceWebGL`: three's
+  WebGL2 backend of its current renderer, not the classic `WebGLRenderer`.
+  The cascades need compute shaders and storage buffers, so this mode has
+  none; it is the three.js WebGL2 workload and the only three.js path with
+  multiview at r188. It loads the same files as the WebGPU mode and adds
+  no geometry or textures, so it stays inside the `low` budget.
+
 `workloads.json` also lists what this directory does not serve: the lab's
 own WebGPU scene, external apps, and Chromium's benchmark set.
 
@@ -38,19 +58,92 @@ Common query parameters: `api=webgpu|webgl2` and `load=low|mid|high`.
 `low` is the only level sized for the headset. Each page exposes
 `__pacificWorkload` with `ready`, `status`, `enterXR()` and `exitXR()`.
 
-## Scripted controller
+### Multiview, hands and reference space
+
+| Switch | Pages | What it does |
+| --- | --- | --- |
+| `mv=1` | Babylon, three.js, PlayCanvas | Asks the engine for multiview. The page looks at the engine and the browser at run time, uses multiview when both have it, and reports which it was |
+| `hands=1` | Babylon, three.js, PlayCanvas | Adds `hand-tracking` as an optional session feature and draws tracked hands with the engine's own helper: Babylon's hand-tracking feature (joint meshes, no hand models from its CDN), three's `XRHandPrimitiveModel`, PlayCanvas `XrHand` joints |
+| `ref=local-floor\|local` | all four | Reference space to ask for. `local-floor` is the default and falls back to `local` with a raised rig |
+
+What each engine does with `mv=1` at its pin:
+
+- three.js r188, WebGL2: multiview is used when the context offers
+  `OVR_multiview2` and the browser has `XRWebGLBinding.createProjectionLayer`
+  (read: `build/site/vendor/three/0.188.0/build/three.webgpu.js:21714` and
+  `:20802`). WebGPU: three turns it off with a warning (read: the same
+  file, line 21235). The page passes the request on both back ends.
+- Babylon.js 9.40.0, WebGL2: multiview is the WebXR layers feature with
+  `preferMultiviewOnInit`, which needs `OVR_multiview2` and a session that
+  was given `layers`. WebGPU: the layers feature sets
+  `_isMultiviewEnabled=!1` (read: the minified `babylon.js`, that string).
+  The page passes `preferMultiviewOnInit` on both.
+- PlayCanvas 2.25.0 has no single-pass multiview: `OVR_multiview` does not
+  occur in its build (measured: `grep -c OVR_multiview
+  build/site/vendor/playcanvas/2.25.0/build/playcanvas.min.mjs` gives 0).
+  The word `multiview` does occur, 15 times, around its
+  `FramePassMultiView` class, which repeats a pass for each view of a
+  WebGPU session (read: the same minified file). `mv=1` changes nothing in
+  the engine; the page reports that.
+
+WebGPU multiview needs two things that do not exist together today: an
+engine branch that creates render pipelines for two views, and a browser
+whose WebGPU XR binding accepts them (the lab's view-instancing work,
+`../view-instancing`). Nothing here is hard-coded to "off": the pages ask,
+the observer below looks for the adapter feature and for pipelines with a
+view count, and a cell is counted as multiview when both the page and the
+calls say so.
+
+Every page reports what was active in `__pacificWorkload.status.xr`:
+
+```
+{api, multiview: {requested, active, engine, sameAsOff}, hands: {requested, enabled, tracked},
+ referenceSpace: {requested, active}, seen: {...}}
+```
+
+`engine` is one sentence on why multiview was or was not active. `seen`
+is the status object of `pages/xr-status.js`, a classic script every page
+loads first. It watches calls the page makes anyway and records what the
+browser gave: the session request and `enabledFeatures`, reference spaces
+given and refused, XR frames, views, controllers, hands, hand joint poses
+read per frame, the session output (base layer or projection layer,
+texture type), multiview extensions and `framebufferTextureMultiviewOVR`
+calls, WebGPU adapter features that carry multiview, and render pipelines
+with `viewCount` of 2 or more. `__pacificXR.window()` returns the same
+counts since the previous call. The observer adds one wrapped call per
+frame and a look at `session.inputSources` on every fourth frame to the
+`bench` pages as well; its cost on the headset is not tested.
+
+## Scripted input
 
 `xr-input.js` is injected before page scripts. Inside a real immersive
 session it presents one input source with the `oculus-go` profile, an
 `xr-standard` gamepad (trigger, touchpad), a sweeping target ray and
-timed `select` events. It leaves the session, views and layers alone.
+timed `select` events. It leaves the session and layers alone.
 By default it hides the real controller so a run does not depend on
 where the hardware happens to point. Set `__pacificInputConfig =
 {mode: 'add'}` to keep real sources. Presses are latched per cycle, so a
 frame longer than the press still produces one `select`.
 
+Three settings can be changed while a session runs, and the matrix plan
+does so:
+
+- `controllers`: 0, 1 or 2. The second is the left hand's, mirrored.
+- `hands`: two input sources with an `XRHand` of 25 joints each, answered
+  through `getJointPose`, `fillPoses` and `fillJointRadii`. Their profiles
+  are the ones Chromium gives a hand at the pin (read:
+  `device/vr/openxr/openxr_interaction_profiles.cc:128-146`). With no
+  controller, presses are the right hand's. Hands appear only in a session
+  that was granted `hand-tracking`, as the browser's own do;
+  `handsNeedFeature: false` lifts that.
+- `head`: `'6dof'` moves the viewer along a closed path, 0.25 m to each
+  side, by asking the browser for the viewer pose in an offset reference
+  space. The views are still the browser's own. `'3dof'` leaves viewer
+  poses alone.
+
 It synthesises script-visible input only. It does not exercise the
-OpenXR action path, the HID driver or pose prediction.
+OpenXR action path, hand tracking in the runtime, the HID driver, pose
+prediction, or the browser objects those would produce.
 
 ## Audio worklets and workers
 
@@ -105,11 +198,49 @@ node --test
 PACIFIC_IWER=/path/to/iwer/build/iwer.min.js node smoke.mjs 'pages/playcanvas-vat.html?api=webgpu' 10
 ```
 
-`stage.mjs` builds `build/site`, about 74 MiB including the heavier
-`load=mid` and `load=high` assets. The `low` pages download 9 to 20 MB each.
+`stage.mjs` builds `build/site`, 86 MiB in 218 pinned files including the
+heavier `load=mid` and `load=high` assets (measured: `node stage.mjs`).
+The `low` pages download 9 to 20 MB each.
 `smoke.mjs` enters an emulated session with the scripted controller and
 fails unless XR frames were drawn, the scene acted on `select`, and
-nothing was requested off-site.
+nothing was requested off-site. `PACIFIC_INPUT='{"hands":true,"controllers":2,"head":"6dof"}'`
+sets the scripted input for a smoke run; the output's `seen` is what the
+observer counted.
+
+### Immersive Web samples
+
+Ten pages of the Immersive Web samples are staged under
+`build/site/vendor/webxr-samples/6d548461/` with the 61 files they load:
+71 pinned files and 11.6 MiB, out of the archive's 322 files and 170 MiB.
+With the 26 pinned dependency files the staged tree is 28 MB on disk
+(measured: `du -sm build/site/vendor/webxr-samples`).
+`locks/samples.json` pins each file by SHA-256 at the revision the lab
+already uses (`../chromium-build/series.json`, `pins.sample`; the hashes
+were taken from the archive `../samples/sources.lock` pins, after checking
+its SHA-256). `stage.mjs` then does what the samples harness does:
+
+- it applies the corrections in `../samples/fixes.json` that touch a staged
+  file, checking the bytes before and after (one today: `proj-multiview`
+  accepts `OVR_multiview2` as well as `OCULUS_multiview`);
+- it points the two CDN imports at `deps/` and fetches those files from
+  the pins in `../samples/sources.lock`.
+
+Nothing of it is committed: `build/` is ignored. The pages are loaded with
+`?usePolyfill=0`, entered through their own button, and judged only by
+what the observer saw, since they report nothing themselves.
+
+| Sample | API | Covers | States run |
+| --- | --- | --- | --- |
+| `immersive-vr-session` | WebGL2 | a session with no input, `local` | `3dof`, `6dof` |
+| `input-selection` | WebGL2 | target rays and select, `local-floor` required | `3dof+controllers`, `6dof+controllers` |
+| `immersive-hands` | WebGL2 | hand joints through `fillPoses` | `3dof+hands`, `6dof+hands` |
+| `controller-state` | WebGL2 | gamepad buttons and axes | `3dof+controllers`, `6dof+controllers` |
+| `webgpu/immersive-vr-session` | WebGPU | `XRGPUBinding` projection layer | `3dof`, `6dof` |
+| `webgpu/input-selection` | WebGPU | input on WebGPU | `3dof+controllers`, `6dof+controllers` |
+| `webgpu/immersive-hands` | WebGPU | hands on WebGPU | `3dof+hands`, `6dof+hands` |
+| `room-scale` | WebGL2 | `bounded-floor`, then `local-floor` | `6dof`, `6dof+controllers` |
+| `teleportation` | WebGL2 | offset reference spaces | `3dof+controllers`, `6dof+controllers` |
+| `layers-samples/proj-multiview` | WebGL2 | texture-array projection layer with multiview | `3dof`, `6dof` |
 
 ## Train on the headset
 
@@ -137,6 +268,197 @@ for the given time, asks the browser to write child-process profiles
 (`NativeProfiling.dumpProfilingDataOfAllProcesses`) and pulls
 `cache/pgo_profiles` as a tar file. It prints one JSON line per run. A
 run counts only if XR frames were drawn and the scene acted on `select`.
+
+## The matrix plan
+
+The `pgo` plan above gives each page one fixed input: one controller, a
+still head. The matrix plan trains the whole grid the build is meant for:
+Babylon.js, three.js, PlayCanvas and the Immersive Web samples, each with
+WebGL2 and WebGPU, with and without multiview, and inside each session
+3DoF and 6DoF, with and without hands, with and without controllers.
+
+```sh
+node stage.mjs
+node train.mjs --plan matrix --dump --pull out/profraw
+```
+
+It loads a page once, enters one immersive session and steps the input
+state inside it. A state lasts for a number of XR frames drawn, 600 by
+default (`--frames`), not for a time, so a slow instrumented build trains
+the same frame mix as a fast one.
+
+**Cells.** A cell is engine, graphics API and multiview. Each of the six
+engine pages is loaded with `hands=1&ref=local-floor&mv=1`. The page then
+reports whether multiview was active:
+
+- active: the session is the multiview cell, and the page is loaded once
+  more without `mv=1` for the plain cell;
+- not active, and the page drew as it does without the switch
+  (`sameAsOff`): the session is the plain cell. No second load. The record
+  carries `fellBack` and the page's reason;
+- not active and drawn differently, or failed: the session counts for
+  nothing and the plain cell gets its own load.
+
+So the plan needs 16 page loads today and 22 when every engine page runs
+with multiview (measured: `node train.mjs --plan matrix --budget`,
+`pageLoads`). A sample page is one cell with the states it names in
+`workloads.json`. Multiview counts only when the page says so and the
+observer saw the calls: a `texture-array` projection layer with
+`framebufferTextureMultiviewOVR` calls on WebGL, a pipeline with a view
+count on WebGPU. A session whose API differs from the one asked for is an
+error.
+
+**States.** The eight states are run in an order that changes one thing
+at a time: `3dof`, `3dof+controllers`, `3dof+hands+controllers`,
+`3dof+hands`, `6dof+hands`, `6dof+hands+controllers`, `6dof+controllers`,
+`6dof`. A 3DoF state has one controller, as the Oculus Go has; a 6DoF
+state has two. `--states a,b` narrows the list. After each switch the
+trainer waits up to 5 s for the page to show the state, then counts
+frames. A state counts only if the observer's window for it shows what was
+asked: controllers present or absent, hand sources present with at least
+25 joint poses read by the page in a frame, or no hands, and a head that
+moved at least 0.05 m (6DoF) or less than that (3DoF). A state the device
+cannot enter costs the 5 s, not the frames, and is recorded with the
+reason. `--state-timeout` (120 s) bounds a state that draws too slowly.
+
+**Device control.** What switches the state is a back end chosen with
+`--device`:
+
+- `page-script` (default) sets `xr-input.js` inside the page. Every record
+  of a run says in `device.trains` what that is worth: the engines' input
+  code and the browser code they call are trained; **no browser C++ input
+  code is trained**, because the sources, joints and head movement never
+  pass through it.
+- `command` runs a host command for each state and switches the page
+  script off (no scripted sources, real ones passed through). Placeholders:
+  `{state}`, `{dof}` (3 or 6), `{hands}` (0 or 1), `{controllers}` (0, 1 or
+  2), `{serial}`, `{package}`. `--device-settle-ms` waits after it.
+
+```sh
+node train.mjs --plan matrix --device command --device-settle-ms 500 \
+  --device-command 'adb -s {serial} shell setprop debug.xr.sim {dof},{hands},{controllers}'
+```
+
+The property name is an example; no runtime-side simulator exists in
+this tree to try it against (not tested beyond the host command being
+built and run: `node --test`, "device control"). A third back end is one
+entry in `deviceControls` in `train.mjs`. No back end vouches for itself:
+the check is always what the page saw.
+
+**Records.** One JSON line per page load: `requested` and `active` (API,
+multiview, reference space, views, session output), `reported` (the page's
+own `status.xr`), `seen` (the observer's totals), `cell` (the cell the
+session trained), `states` (for each: `wanted`, `frames` drawn, `seconds`,
+`counted`, the observer's window as `seen`, and `reason` when not
+counted), `processes`, and `fellBack`, `notValid` or `error`. A last line
+lists per cell what counted. `--strict` makes any state that did not
+count fail the run; without it only errors do.
+
+**Profile integrity.** A process writes its profile only when the dump is
+requested, and a renderer that is replaced first exits without writing
+(read: Chromium at the pin, `content/child/child_thread_impl.cc:206`,
+`_exit(0)` under `CLANG_PROFILING` on Android). The matrix plan therefore:
+
+- uses one tab and one origin for every page, and leaves the last page
+  loaded until the dump is done;
+- logs renderer and GPU process ids at the start and end of every load
+  (`SystemInfo.getProcessInfo`; `adb shell ps` if that fails), and names
+  the page's renderer as the one whose CPU time grew most;
+- requests the dump once, after the last cell;
+- checks before every load, after it and before the dump that every
+  process a counted cell ran in is still there. If one is gone it prints
+  `PROFILE INCOMPLETE` with the process and the cells it held, runs no
+  further cells, and exits with code 4.
+
+Start the recording build with two more disabled features, so that a
+same-site navigation keeps its process:
+
+```
+--disable-features=SpareRendererForSitePerProcess,ProactivelySwapBrowsingInstance,BackForwardCache
+```
+
+Measured on desktop Chromium 158 with these flags: the 16 loads of the
+plan ran in one renderer process and one GPU process. Killing the renderer
+after the first of three cells gave `PROFILE INCOMPLETE`, no further cells
+and exit code 4. On the headset this is not tested; whether Android keeps
+the renderer for 16 loads is exactly what the log is there to show.
+
+The `pgo` and `bench` plans are unchanged. They still navigate to
+`about:blank` before the dump and log no process ids, so they cannot show
+whether a renderer was replaced. Use the matrix plan for a recording run.
+
+One profile file holds everything its process ran, so the engines of one
+matrix run cannot be weighted against each other afterwards
+(`../chromium-build/README.md`, the weights file). To weigh them, give
+each engine its own browser launch and pull directory:
+`--plan matrix --only babylon-webgl2,babylon-webgpu --pull out/profraw/babylon-1`.
+
+### How long the matrix takes
+
+Counted frames: 6 engine pages x 8 states + 20 sample states = 68 states,
+x 600 frames = 40,800 frames (measured: `--budget`, `countedFrames`).
+
+| Frame rate held | In-session time |
+| --- | --- |
+| 72 Hz | 567 s (9.5 min) |
+| 60 Hz | 680 s (11.3 min) |
+| 30 Hz | 1,360 s (22.7 min) |
+| 10 Hz | 4,080 s (68 min) |
+
+Add 16 page loads, and up to 5 s for each state that cannot be entered.
+The frame rate of the instrumented build on the headset is not tested, so
+which row applies is not known. `budget.worstCaseSeconds` is 21,625 s
+(6 h): every load, settle and state running to its limit. Size a watchdog
+from it, or lower `--state-timeout`.
+
+### Which cells are valid today
+
+"Emulation" is the desktop run of 29 December 2026 (measured): headless
+Chromium 158 started with `--remote-debugging-port`, SwiftShader Vulkan and
+the three disabled features above, IWER 2.10.0, then
+`PACIFIC_DEVTOOLS=http://127.0.0.1:9333 PACIFIC_IWER=.../iwer.min.js node train.mjs --plan matrix --frames 60`.
+It took 490 s for 16 loads, counted 11 of them, and exited with code 1
+because of the five samples that could not start. Nothing in the table is
+a headset result.
+
+| Cell | Emulation | What the cell needs |
+| --- | --- | --- |
+| Babylon.js / WebGL2 / no multiview | counted, 8 of 8 states | |
+| Babylon.js / WebGPU / no multiview | counted, 8 of 8 states | on the headset: Chromium's `XRGPUBinding` |
+| three.js / WebGL2 / no multiview | counted, 8 of 8 states | |
+| three.js / WebGPU / no multiview | counted, 8 of 8 states | on the headset: Chromium's `XRGPUBinding` |
+| PlayCanvas / WebGL2 / no multiview | counted, 8 of 8 states | |
+| PlayCanvas / WebGPU / no multiview | counted, 8 of 8 states | on the headset: Chromium's `XRGPUBinding` |
+| Babylon.js / WebGL2 / multiview | fell back: the emulator has no `XRWebGLBinding.createProjectionLayer` | a browser that offers `OVR_multiview2` on the XR context and gives the session `layers`. The lab saw the extension only on the ANGLE-Vulkan route (read: `../samples/MULTIVIEW.md`, runs 241 and 266). The engine path exists. Not tested |
+| three.js / WebGL2 / multiview | fell back, same reason | the same. The engine path exists (read: `three.webgpu.js:21714`). Not tested |
+| PlayCanvas / WebGL2 / multiview | fell back: the engine draws one view per pass | an engine build that uses `OVR_multiview2`, and the browser as above |
+| Babylon.js / WebGPU / multiview | fell back: Babylon 9.40.0 turns it off on WebGPU | an engine branch with two-view pipelines, and a browser whose WebGPU XR binding takes them (`../view-instancing`) |
+| three.js / WebGPU / multiview | fell back: r188 turns it off on WebGPU | the same |
+| PlayCanvas / WebGPU / multiview | fell back: one view per pass | the same |
+| Samples / WebGL2 / no multiview | `immersive-vr-session`, `immersive-hands` counted. `input-selection`, `controller-state`, `room-scale`, `teleportation` did not start | the four hold an inline session while asking for the immersive one, which the emulator refuses ("An active XRSession already exists"). A browser with a real runtime allows it. Not tested |
+| Samples / WebGPU / no multiview | all three pages counted | on the headset: Chromium's `XRGPUBinding` |
+| Samples / WebGL2 / multiview | `proj-multiview` did not start, for the inline-session reason | as the engine WebGL2 multiview cells. Without the extension the page keeps its button disabled and the cell is recorded as `notValid`, not as an error |
+| Samples / WebGPU / multiview | no page in the plan | a sample that draws two views in one WebGPU pass. The lab's view-instancing sample patch (`../chromium-build/series.json`, `view-instancing-sample`) is the candidate; it is served by the samples harness, not staged here |
+
+Input states under `page-script`:
+
+- Controller states and head states need nothing from the device.
+- Hands states need a session that was granted `hand-tracking`. The
+  emulator grants it. Whether Chromium grants it on the Oculus Go, whose
+  runtime has no hand tracking, is not tested; if it does not, the four
+  hands states are recorded as not entered, with that reason. Two ways to
+  fill them: a runtime that offers hand tracking, driven through
+  `--device command`; or `--input '{"handsNeedFeature":false}'`, which
+  gives the page scripted hands without the grant. three.js, PlayCanvas
+  and the samples read hands from the input sources. Babylon attaches a
+  feature only when the session lists it (read for `layers` in the
+  minified `babylon.js`; not tested for `hand-tracking`).
+
+In the emulation run, the pointer click on a sample's button started the
+session on five pages. On the five that hold an inline session the click
+produced no request (the element under the button's centre was the inline
+canvas), and the trainer clicked the element instead; each record says
+which it was, as `entry`.
 
 ### How long it runs, and stopping it
 
@@ -259,10 +581,22 @@ offsets for an empty group.
 
 Known gaps:
 
-* The dump command covers the GPU and renderer processes. Whether the
-  browser process, which hosts the OpenXR backend on Android, writes a
-  profile is unverified. Check the pulled file names and the `openxr`
-  row of the build kit's `profile/summary.txt`.
+* Multiview has not been active in any run of these pages: not under
+  emulation, which lacks WebXR layers for WebGL, and not on a headset in
+  any record here. The code that reports it active is tested only against
+  stand-in objects (`node --test`, `xr-status.test.mjs`).
+* The 6DoF states move the viewer through an offset reference space. That
+  exercises the browser's offset-space arithmetic, not positional tracking.
+* The matrix plan leaves out `audio-worklet-webgl2` and
+  `babylon-tick-webgpu`. They stay in the `pgo` plan.
+
+* The dump command covers the GPU and renderer processes. Upstream never
+  writes the browser process's counters on Android, and that process hosts
+  the OpenXR backend. The build kit's `pgo-browser-profile` patch adds
+  `browser.profraw` (never compiled; see
+  [the build kit](../chromium-build/README.md)). Check that the pulled
+  files include it, and the `openxr` row of the build kit's
+  `profile/summary.txt`.
 * An instrumented browser is several times slower. Training measures
   coverage, never performance.
 * The pull needs a shell that can read the browser's data directory.

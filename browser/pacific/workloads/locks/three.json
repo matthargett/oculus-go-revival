@@ -25,6 +25,12 @@
       "bytes": 1500994
     },
     {
+      "url": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/webxr/XRHandPrimitiveModel.js",
+      "to": "vendor/three/0.188.0/examples/jsm/webxr/XRHandPrimitiveModel.js",
+      "sha256": "401ec6836ba4ca82f709e07329d6df4f687c91062b532a1e30415fb689ffdb97",
+      "bytes": 3494
+    },
+    {
       "url": "https://raw.githubusercontent.com/zalo/three.js/0d54b26bf59f3b76a3d23c1ca3952e418deeafc0/examples/jsm/lighting/RealtimeRadianceCascades.js",
       "to": "vendor/three/pr35349-0d54b26bf59f/RealtimeRadianceCascades.js",
       "sha256": "3cbe4d29eccf5c72a61762bf202b450ff45abba2e781b58da4c542368fe40152",

@@ -37,7 +37,13 @@ const load = query.get('load') in LOADS ? query.get('load') : 'low';
 // Lend the worklet scope a fine clock from a worker: sample = 25 ms of every 500 ms, spin = always (one core).
 const CLOCKS = {sample: {onMs: 25, offMs: 475}, spin: {onMs: Infinity, offMs: 0}};
 const clockMode = query.get('clock') in CLOCKS ? query.get('clock') : null;
-const status = {api: query.get('api') ?? 'webgl2', backend: 'none', load, frames: 0, xrFrames: 0, selects: 0, errors: [], pad: 0, audio: null};
+// ref=local-floor|local picks the reference space. The page has one raw WebGL2 path: no multiview, no hand
+// rendering. status.xr says so, in the same shape as the engine pages.
+const wantRef = query.get('ref') === 'local' ? 'local' : 'local-floor';
+const status = {api: query.get('api') ?? 'webgl2', backend: 'none', load, frames: 0, xrFrames: 0, selects: 0, errors: [], pad: 0, audio: null,
+  xr: {api: 'webgl2', multiview: {requested: query.get('mv') === '1', active: false, engine: 'this page draws each eye in its own pass'},
+    hands: {requested: query.get('hands') === '1', enabled: false, tracked: 0}, referenceSpace: {requested: wantRef, active: ''},
+    seen: globalThis.__pacificXR?.status ?? null}};
 const fail = e => {
   const text = String(e?.message ?? e).slice(0, 200);
   if (status.errors.length < 8 && !status.errors.includes(text)) status.errors.push(text);
@@ -452,10 +458,11 @@ async function enterXR() {
   started.catch(fail);
   let s;
   try {
-    s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor']});
+    s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: wantRef === 'local-floor' ? ['local-floor'] : []});
     await gl.makeXRCompatible();
     s.updateRenderState({baseLayer: new XRWebGLLayer(s, gl, {antialias: false, alpha: false, stencil: false})});
-    refSpace = await s.requestReferenceSpace('local-floor').catch(() => s.requestReferenceSpace('local'));
+    const type = t => s.requestReferenceSpace(t).then((space) => { status.xr.referenceSpace.active = t; return space; });
+    refSpace = await (wantRef === 'local' ? type('local') : type('local-floor').catch(() => type('local')));
   } catch (e) {
     stopAudio();
     s?.end().catch(() => {});

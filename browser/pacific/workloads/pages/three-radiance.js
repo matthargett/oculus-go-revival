@@ -2,6 +2,10 @@
 // three.js r188 WebGPURenderer + radiance-cascades GI (RealtimeRadianceCascades of mrdoob/three.js#35349)
 // in WebXR, with Rapier (CommonJS + embedded WebAssembly) moving the light sources.
 //
+// api=webgl2 is the same scene and physics on three's WebGL2 backend (WebGPURenderer with forceWebGL), lit by
+// the ball lights and a flat ambient term: the cascades need compute shaders and storage buffers, which
+// WebGL2 does not have. It is the page's WebGL2 workload, and the only three.js path with multiview at r188.
+//
 // The GI module is mono and screen driven: it renders a G-buffer, allocates probes under its pixels and
 // composites over that G-buffer. For stereo it is restructured here: once per frame (or every `every`
 // frames) a small G-buffer from a wide head camera feeds the probes, and both eyes are drawn forward
@@ -10,6 +14,8 @@ import * as THREE from 'three/webgpu';
 import {Fn, materialColor, materialEmissive, normalWorldGeometry, output, positionWorld, sRGBTransferOETF, vec4} from 'three/tsl';
 
 const VENDOR = '../vendor/three/';
+// three's own joint renderer (examples/jsm/webxr): one instanced sphere per tracked joint. Loaded with hands=1.
+const HAND_URL = `${VENDOR}0.188.0/examples/jsm/webxr/XRHandPrimitiveModel.js`;
 const GI_URL = `${VENDOR}pr35349-0d54b26bf59f/RealtimeRadianceCascades.js`;
 const RAPIER_URL = `${VENDOR}rapier3d-compat-0.21.0/rapier.cjs`;
 
@@ -25,13 +31,18 @@ const LOADS = {
 const query = new URLSearchParams(location.search);
 const api = query.get('api') === 'webgl2' ? 'webgl2' : 'webgpu';
 const load = query.get('load') in LOADS ? query.get('load') : 'low';
-const testInput = api === 'webgl2' && query.get('test') === 'input';
 const useGI = api === 'webgpu' && query.get('gi') !== '0';   // gi=0: same scene with flat ambient, as a baseline
+// mv=1 asks three for multiview, hands=1 for hand tracking (optional), ref picks the reference space.
+const wantMultiview = query.get('mv') === '1', wantHands = query.get('hands') === '1';
+const refSpace = query.get('ref') === 'local' ? 'local' : 'local-floor';
 const cfg = {...LOADS[load]};
 // every=N overrides the preset's GI update interval (1..16 frames), to separate probe updates from shading.
 if (/^(?:[1-9]|1[0-6])$/.test(query.get('every') || '')) cfg.every = Number(query.get('every'));
 
-const status = {api, backend: 'none', load, frames: 0, xrFrames: 0, selects: 0, errors: [], pad: 0, gi: null, physics: null};
+const status = {api, backend: 'none', load, frames: 0, xrFrames: 0, selects: 0, errors: [], pad: 0, gi: null, physics: null,
+  xr: {api: '', multiview: {requested: wantMultiview, active: false, engine: wantMultiview ? 'not started' : 'not requested'},
+    hands: {requested: wantHands, enabled: false, tracked: 0}, referenceSpace: {requested: refSpace, active: ''},
+    seen: globalThis.__pacificXR?.status ?? null}};
 const fail = e => {
   const text = String(e?.message ?? e).slice(0, 200);
   if (status.errors.length < 8 && !status.errors.includes(text)) status.errors.push(text);
@@ -46,7 +57,8 @@ const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 5
 const probe = new THREE.PerspectiveCamera(110, 1, 0.05, 50);   // covers both eyes; sees layer 0 only
 const origin = new THREE.Vector3(), direction = new THREE.Vector3(), scale = new THREE.Vector3();
 const lit = [], pickables = [], panels = [], balls = [];
-let renderer, cascades = null, world, controller, ray, source = null, last = 0, acc = 0, lastLaunch = 0, launches = 0, drops = 0;
+const slots = [];   // one per input source three can hold: target ray, and a hand model with hands=1
+let renderer, cascades = null, world, last = 0, acc = 0, lastLaunch = 0, launches = 0, drops = 0;
 
 // Tone map and sRGB-encode in the material: with a linear, untonemapped renderer output three.js skips
 // its intermediate half-float target and the extra full-screen quad per eye.
@@ -120,17 +132,39 @@ function buildScene(RAPIER) {
     balls.push({light, body});
   });
 
-  // Controller target ray; select ray-casts it into the room.
-  controller = renderer.xr.getController(0);
-  ray = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -3)]),
-    finish(new THREE.LineBasicNodeMaterial({color: 0xffffff})));
-  ray.layers.set(3);
-  controller.add(ray);
-  controller.addEventListener('connected', e => { source = e.data; });
-  controller.addEventListener('disconnected', () => { source = null; });
-  controller.addEventListener('selectstart', () => ray.material.color.set(0xffcc00));
-  controller.addEventListener('select', onSelect);
-  rig.add(controller);
+  // Target rays; select ray-casts the ray into the room. three hands each input source the first free
+  // controller index, so two controllers and two hands need four of them.
+  const line = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -3)]);
+  for (let i = 0; i < 4; i++) {
+    const controller = renderer.xr.getController(i), slot = {controller, source: null, hand: null, model: null};
+    const ray = slot.ray = new THREE.Line(line, finish(new THREE.LineBasicNodeMaterial({color: 0xffffff})));
+    ray.layers.set(3);
+    controller.add(ray);
+    controller.addEventListener('connected', e => { slot.source = e.data; });
+    controller.addEventListener('disconnected', () => { slot.source = null; });
+    controller.addEventListener('selectstart', () => ray.material.color.set(0xffcc00));
+    controller.addEventListener('select', () => onSelect(slot));
+    rig.add(controller);
+    slots.push(slot);
+  }
+}
+
+// hands=1: the joints of each tracked hand, drawn by three's XRHandPrimitiveModel the way its
+// XRHandModelFactory wires it up (profile 'spheres'), without the factory's glTF loader.
+async function buildHands() {
+  const {XRHandPrimitiveModel} = await import(HAND_URL);
+  for (const slot of slots) {
+    const hand = slot.hand = renderer.xr.getHand(slots.indexOf(slot)), holder = new THREE.Object3D();
+    hand.add(holder);
+    hand.addEventListener('connected', (e) => {
+      if (e.data.hand && !slot.model) {
+        slot.model = new XRHandPrimitiveModel(holder, hand, null, e.data.handedness, {primitive: 'sphere'});
+        finish(slot.model.handMesh.material = new THREE.MeshLambertNodeMaterial({color: 0xd9a383}));
+        slot.model.handMesh.layers.set(3);
+      }
+    });
+    rig.add(hand);
+  }
 }
 
 async function buildGI() {
@@ -159,7 +193,7 @@ function launch(position, velocity, time) {
 }
 
 // Trigger: pick with the target ray. A hit emitter is toggled, and a light ball is thrown at the hit point.
-function onSelect() {
+function onSelect({controller, ray}) {
   ray.material.color.set(0xffffff);
   controller.updateWorldMatrix(true, false);
   origin.setFromMatrixPosition(controller.matrixWorld);
@@ -177,7 +211,7 @@ function onSelect() {
 function animate(time, dt) {
   const t = time / 1000;
   // Touchpad: the angle of the touch sets the hue of the ceiling light.
-  const axes = renderer.xr.isPresenting && source?.gamepad?.axes;
+  const axes = renderer.xr.isPresenting && slots.find(slot => slot.source?.gamepad?.axes.length >= 2)?.source.gamepad.axes;
   if (axes && (axes[0] || axes[1])) {
     panels[0].base.setHSL(Math.atan2(axes[1], axes[0]) / (2 * Math.PI) + 0.5, 0.7, 0.55);
     status.pad++;
@@ -209,6 +243,23 @@ function frame(time) {
     cascades.update(renderer, scene, probe);
     if (++status.gi.updates % 64 === 0) cascades.readStats(renderer).then(p => { status.gi.probes = p; }, () => {});
   }
+  if (xr) {
+    // What three ended up doing, read from it on every frame: these are the facts a cell is counted on.
+    const multiview = status.xr.multiview;
+    multiview.active = renderer.xr.useMultiview() === true;
+    if (wantMultiview) multiview.engine = multiview.active ? 'OVR_multiview2, texture-array projection layer' :
+      status.backend === 'webgpu' ? 'three r188 has no multiview path on its WebGPU XR backend (XRManager turns it off)' :
+      !renderer.hasFeature('OVR_multiview2') ? 'OVR_multiview2 is not offered on this WebGL2 context' :
+      'three did not take its WebXR layers path (XRWebGLBinding.createProjectionLayer)';
+    let tracked = 0;
+    for (const slot of slots) {
+      // A joint is visible once the browser gave it a pose; the model reads every joint, so wait for all 25.
+      const live = slot.model && slot.source?.hand && slot.hand.visible && Object.keys(slot.hand.joints).length >= 25;
+      if (live) { slot.model.updateMesh(); tracked++; }
+      if (slot.model) slot.model.handMesh.visible = !!live;
+    }
+    status.xr.hands.tracked = tracked;
+  }
   renderer.render(scene, camera);
   status.frames++;
   if (xr) status.xrFrames++;
@@ -224,11 +275,13 @@ async function enterXR() {
     // three.js r188 presents a WebGPU backend only through XRGPUBinding. Its examples fall back to a WebGL
     // renderer; the GI cannot run there, so this page refuses instead.
     if (gpu && !('XRGPUBinding' in globalThis)) throw Error('enterXR: XRGPUBinding is missing, the WebGPU XR path cannot start');
-    const init = {optionalFeatures: ['local-floor']};
+    const init = {optionalFeatures: [...(refSpace === 'local-floor' ? ['local-floor'] : []), ...(wantHands ? ['hand-tracking'] : [])]};
     if (gpu) init.requiredFeatures = ['webgpu'];
     const session = await navigator.xr.requestSession('immersive-vr', init);
-    const floor = session.enabledFeatures?.includes('local-floor') === true;
+    const floor = refSpace === 'local-floor' && session.enabledFeatures?.includes('local-floor') === true;
     renderer.xr.setReferenceSpaceType(floor ? 'local-floor' : 'local');
+    status.xr.referenceSpace.active = floor ? 'local-floor' : 'local';
+    status.xr.hands.enabled = wantHands && session.enabledFeatures?.includes('hand-tracking') === true;
     rig.position.y = floor ? 0 : EYE;
     session.addEventListener('end', () => {
       rig.position.y = 0;
@@ -255,10 +308,6 @@ function resize() {
 }
 
 async function main() {
-  // No WebGL path for the GI. The scene still runs without it, so a harness gets `ready` and this error
-  // instead of a timeout; test=input asks for exactly that on purpose and drops the error.
-  if (api === 'webgl2' && !testInput)
-    fail('api=webgl2 is unsupported: radiance cascades need WebGPU compute shaders and storage buffers; running WITHOUT GI');
   const requiredLimits = {};
   if (api === 'webgpu') {
     const adapter = await navigator.gpu?.requestAdapter({powerPreference: 'high-performance'});
@@ -266,7 +315,11 @@ async function main() {
     // As the PR's example: its tracing passes can bind more storage buffers than the default 8 (here: 7).
     for (const name of ['maxStorageBuffersPerShaderStage', 'maxStorageBufferBindingSize', 'maxBufferSize']) requiredLimits[name] = adapter.limits[name];
   }
-  renderer = new THREE.WebGPURenderer({antialias: false, forceWebGL: api === 'webgl2', requiredLimits, powerPreference: 'high-performance'});
+  // multiview: three uses it on its WebGL2 backend when the context offers OVR_multiview2 and the browser has
+  // WebXR layers. On the WebGPU backend r188 warns and turns it off; the request is made all the same, so a
+  // three build with WebGPU multiview picks it up, and status.xr.multiview.active says which it was.
+  renderer = new THREE.WebGPURenderer({antialias: false, forceWebGL: api === 'webgl2', multiview: wantMultiview, requiredLimits,
+    powerPreference: 'high-performance'});
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // see finish()
   renderer.setPixelRatio(1);
   renderer.setSize(innerWidth, innerHeight);
@@ -279,7 +332,7 @@ async function main() {
     binding.createProjectionLayer = function (init) { return create.call(this, {scaleFactor: cfg.xrScale, ...init}); };
   }
   await renderer.init();
-  status.backend = renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
+  status.backend = status.xr.api = renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
   if (status.backend !== api) throw Error(`the renderer came up on ${status.backend}, not ${api}; refusing the fallback`);
   renderer.backend.device?.addEventListener('uncapturederror', e => fail(e.error?.message));
   const lost = renderer.onDeviceLost;
@@ -294,10 +347,11 @@ async function main() {
   status.physics = {commonjs: pacificRequire.loaded().map(url => url.split('/vendor/')[1]), wasmVersion: RAPIER.version(), steps: 0, ballY: null};
 
   buildScene(RAPIER);
+  if (wantHands) await buildHands();
   if (useGI) await buildGI();
   else {
-    // gi=0, or test=input so that the controller path can run on the WebGL backend: flat ambient, no GI.
-    status.gi = api === 'webgl2' ? `disabled (webgl2${testInput ? ', test=input' : ''})` : 'disabled (gi=0)';
+    // api=webgl2 or gi=0: flat ambient in place of the cascades.
+    status.gi = api === 'webgl2' ? 'disabled (webgl2: the cascades need WebGPU compute)' : 'disabled (gi=0)';
     // For the emulator: IWER's XRWebGLLayer has a null framebuffer, which r188's WebGL backend cannot use
     // as the WeakMap key of its draw-buffer cache.
     if (renderer.backend.state?.currentDrawbuffers) renderer.backend.state.currentDrawbuffers = new Map();

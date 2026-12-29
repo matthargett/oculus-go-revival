@@ -12,12 +12,22 @@
 //   node train.mjs --external ../private/app.workload.json --seconds 600 --budget
 //   node train.mjs --external ../private/app.workload.json --query noMultiview
 //
+// The matrix plan (README.md, "The matrix plan") loads each page once, keeps
+// one immersive session and steps the input state inside it, by frames drawn:
+//
+//   node train.mjs --plan matrix --dump --pull out/profraw
+//   node train.mjs --plan matrix --only three-radiance-webgl2 --frames 300 --states 3dof+controllers,6dof+hands
+//   node train.mjs --plan matrix --device command --device-command \
+//     'adb -s {serial} shell setprop debug.xr.sim {dof},{hands},{controllers}'
+//
 // The first line printed is the longest the whole command can take. Size any
 // watchdog from it, or from --budget, which prints it and exits. --seconds is
 // only the part after the immersive session starts; loading comes before it.
 // SIGTERM, SIGINT or SIGHUP end the run early: the record is still written,
 // the session ended and the ports and the permission undone, and the exit
-// code is 2. Further signals are ignored while that happens.
+// code is 2. Further signals are ignored while that happens. Exit code 4: the
+// matrix plan found that a renderer or GPU process it had trained was gone
+// before the profile dump, so the pulled profile lacks that process's counts.
 //
 // Environment: ANDROID_SERIAL (default PACIFICRAM), PACIFIC_PACKAGE
 // (default org.chromium.chrome), PACIFIC_SITE_PORT (default 37920).
@@ -33,16 +43,29 @@ import {serve} from './serve.mjs';
 const here = path.dirname(new URL(import.meta.url).pathname);
 export function parse(argv) {
   const o = {plan: 'pgo', seconds: 45, only: null, dump: false, budget: false, pull: null, external: null, inject: null, report: null, query: null,
-    'inject-config': null, manifest: path.join(here, 'workloads.json')};
+    'inject-config': null, manifest: path.join(here, 'workloads.json'),
+    // Matrix plan only. frames and states default to the manifest's.
+    frames: null, states: null, device: 'page-script', 'device-command': null, 'device-settle-ms': 0, 'state-timeout': 120, strict: false, input: null};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dump') o.dump = true;
     else if (a === '--budget') o.budget = true;
-    else if (['--plan', '--seconds', '--only', '--pull', '--manifest', '--external', '--inject', '--inject-config', '--report', '--query'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
+    else if (a === '--strict') o.strict = true;
+    else if (['--plan', '--seconds', '--only', '--pull', '--manifest', '--external', '--inject', '--inject-config', '--report', '--query',
+      '--frames', '--states', '--device', '--device-command', '--device-settle-ms', '--state-timeout', '--input'].includes(a) && i + 1 < argv.length) o[a.slice(2)] = argv[++i];
     else throw Error(`unknown argument ${a}`);
   }
   o.seconds = Number(o.seconds);
   if (!(o.seconds >= 5 && o.seconds <= 900)) throw Error('--seconds must be 5..900');
+  if (o.frames !== null && !((o.frames = Number(o.frames)) >= 30 && o.frames <= 36000 && Number.isInteger(o.frames))) throw Error('--frames must be a whole number, 30..36000');
+  if (o.states) o.states = o.states.split(',').map(stateOf).map(s => s.name);
+  // Settings for xr-input.js on top of the device control's own, for example {"handsNeedFeature": false}.
+  if (o.input && (o.input = JSON.parse(o.input), typeof o.input !== 'object' || Array.isArray(o.input))) throw Error('--input is a JSON object');
+  if (!deviceControls[o.device]) throw Error(`--device must be one of ${Object.keys(deviceControls).join(', ')}`);
+  if ((o.device === 'command') !== !!o['device-command']) throw Error('--device command and --device-command go together');
+  if (o['device-command']) commandLine(o['device-command'], stateOf('3dof'), {});
+  for (const key of ['device-settle-ms', 'state-timeout']) if (!((o[key] = Number(o[key])) >= 0 && o[key] <= 600000)) throw Error(`--${key} must be a number`);
+  if (o['state-timeout'] < 5) throw Error('--state-timeout is in seconds, 5 or more');
   if (o.only) o.only = o.only.split(',');
   if (o['inject-config']) JSON.parse(o['inject-config']);
   if (o['inject-config'] && !o.inject) throw Error('--inject-config needs --inject');
@@ -83,6 +106,140 @@ export function route(routes, url) {
   return null;
 }
 
+// ----- the matrix plan: input states, device control, what counts -----
+
+// An input state by name: '3dof' or '6dof', then '+hands' and '+controllers' in any order.
+// 3DoF states have one controller, as the Oculus Go has; 6DoF states have two.
+export function stateOf(name) {
+  const [head, ...rest] = String(name).split('+');
+  if (!['3dof', '6dof'].includes(head) || rest.some(r => !['hands', 'controllers'].includes(r)) || new Set(rest).size !== rest.length)
+    throw Error(`no input state ${name}: write 3dof or 6dof, then +hands and +controllers as wanted`);
+  const hands = rest.includes('hands'), controllers = rest.includes('controllers') ? (head === '6dof' ? 2 : 1) : 0;
+  return {name: head + (hands ? '+hands' : '') + (controllers ? '+controllers' : ''), head, hands, controllers};
+}
+
+// The host command for one state. Placeholders: {state} {dof} (3 or 6) {hands} (0 or 1) {controllers} (0, 1 or 2)
+// {serial} {package}. Every value comes from a fixed set or is checked here, so the line is safe to hand to sh.
+export function commandLine(template, state, env) {
+  const values = {state: state.name, dof: state.head === '6dof' ? 6 : 3, hands: state.hands ? 1 : 0, controllers: state.controllers,
+    serial: env.serial ?? '', package: env.package ?? ''};
+  for (const key of ['serial', 'package']) if (!/^[\w.:-]*$/.test(values[key])) throw Error(`${key} has characters a command line cannot carry`);
+  return template.replace(/\{(\w+)\}/g, (all, key) => {
+    if (!(key in values)) throw Error(`--device-command: no placeholder {${key}}; there are ${Object.keys(values).map(k => `{${k}}`).join(' ')}`);
+    return values[key];
+  });
+}
+
+// Device control: what switches the input state. A back end has a name, a plain statement of what its
+// states train, the scripted-input configuration the page starts with, and apply(state, io), which
+// returns once the switch was asked for. io has evaluate (in the page), run (a host command line) and
+// pause (ms). The trainer then checks what the page saw; a back end never vouches for its own effect.
+export const deviceControls = {
+  'page-script': () => ({
+    name: 'page-script',
+    trains: 'Page script only. xr-input.js makes the input sources, hand joints and head movement inside the page, so these states ' +
+      'train the engines\' handling of them and the browser code the engines then call (script bindings, WebGL, WebGPU). They train ' +
+      'no browser C++ input code: not the OpenXR input and hand-tracking paths in device/vr, not the XRInputSource, XRHand and ' +
+      'Gamepad objects of the browser, not its reference-space arithmetic for a moving head.',
+    input: {mode: 'replace', controllers: 0, hands: false, head: '3dof'},
+    apply: (state, io) => io.evaluate(`void Object.assign(__pacificInput.config, ${JSON.stringify({controllers: state.controllers, hands: state.hands, head: state.head})})`),
+  }),
+  command: (o, env) => ({
+    name: 'command',
+    template: o['device-command'],
+    trains: 'Whatever the command changes on the device. The page-script input is switched off (no scripted sources, real ones passed ' +
+      'through), so a state counts only when the browser itself reports the sources, joints and head movement the state asks for.',
+    input: {mode: 'add', controllers: 0, hands: false, head: '3dof', triggerEveryMs: 0, padEveryMs: 0},
+    async apply(state, io) {
+      const said = io.run(commandLine(o['device-command'], state, env));
+      await io.pause(o['device-settle-ms']);
+      return said;
+    },
+  }),
+};
+
+// Why a window of frames does not show the state that was asked for; empty when it does.
+// seen is __pacificXR.window(); moved is the head movement, in metres, that tells 6DoF from 3DoF.
+export function mismatch(state, seen, moved) {
+  const why = [];
+  if (!(seen?.frames > 0)) return ['no XR frames'];
+  if (state.controllers ? seen.controllers < 1 : seen.controllers > 0) why.push(`${state.controllers ? 'no' : seen.controllers} controller${state.controllers ? '' : 's'} seen`);
+  if (state.hands ? seen.hands < 1 : seen.hands > 0) why.push(state.hands ? 'no hand input source seen' : `${seen.hands} hands seen`);
+  else if (state.hands && seen.joints < 25) why.push(`the page read ${seen.joints} joint poses in a frame, not 25 or more`);
+  if (state.head === '6dof' ? seen.headMoved < moved : seen.headMoved >= moved) why.push(`head moved ${seen.headMoved} m, ${state.head} is ${state.head === '6dof' ? 'at least' : 'under'} ${moved} m`);
+  return why;
+}
+
+// What was active in a session, from the page's own account (our pages) and from what the browser was
+// asked to do (pages/xr-status.js). Multiview counts only when both say so.
+export function active(page, seen) {
+  const binding = seen?.output?.binding, api = page?.api || (binding === 'webgpu' ? 'webgpu' : binding === 'webgl' ? 'webgl2' : '');
+  const drawn = binding === 'webgpu' ? seen.multiviewPipelines > 0 :
+    binding === 'webgl' && seen.output.textureType === 'texture-array' && seen.multiviewCalls > 0;
+  const claimed = page ? page.multiview?.active === true : drawn;
+  const a = {api, multiview: claimed && drawn, referenceSpace: page?.referenceSpace?.active || (seen?.referenceSpaces ?? []).filter(t => t !== 'viewer').at(-1) || '',
+    views: seen?.views ?? 0, output: seen?.output ?? null, handTracking: seen?.granted ? seen.granted.includes('hand-tracking') : null};
+  if (page && binding && (binding === 'webgpu') !== (api === 'webgpu')) a.apiDisagrees = `page says ${api}, the session output is ${binding}`;
+  if (claimed !== drawn) a.multiviewDisagrees = `page says ${claimed}, calls seen say ${drawn}`;
+  if (page?.multiview?.engine) a.multiviewNote = page.multiview.engine;
+  // A page asked for multiview that runs without it may count as the plain cell only if it then draws as the plain page does.
+  a.plain = !a.multiview && (page ? page.multiview?.sameAsOff !== false : true);
+  return a;
+}
+
+// Process ids by kind, from SystemInfo.getProcessInfo.
+export function processes(info) {
+  const of = type => info.filter(p => String(p.type).toLowerCase() === type).map(p => p.id).sort((a, b) => a - b);
+  return {source: 'SystemInfo.getProcessInfo', renderers: of('renderer'), gpu: of('gpu'), browser: of('browser'),
+    cpu: Object.fromEntries(info.map(p => [p.id, p.cpuTime]))};
+}
+
+// The renderer that did a cell's work: the one whose CPU time grew most between two snapshots. A browser
+// keeps other renderers around (a spare, the first blank tab); they come and go and hold nothing of ours.
+// Null when the snapshots carry no CPU times: every renderer then has to be watched.
+export function busiest(start, end) {
+  let best = null;
+  for (const pid of end.cpu ? end.renderers : []) {
+    const cpuSeconds = +((end.cpu[pid] ?? 0) - (start?.cpu?.[pid] ?? 0)).toFixed(2);
+    if (cpuSeconds > (best?.cpuSeconds ?? 0)) best = {pid, cpuSeconds};
+  }
+  return best;
+}
+
+// The same from `ps -A -o PID,NAME` on the headset, where Android names child processes by sandbox and
+// not by role: a sandboxed process is a renderer or a utility process, a privileged one is the GPU process.
+export function psProcesses(text, pkg) {
+  const rows = text.split('\n').map(l => l.trim().split(/\s+/)).filter(r => /^\d+$/.test(r[0]) && r[1]?.startsWith(pkg));
+  const of = test => rows.filter(r => test(r[1].slice(pkg.length))).map(r => Number(r[0])).sort((a, b) => a - b);
+  return {source: 'adb ps (a sandboxed process is a renderer or a utility process)', renderers: of(n => /^:sandboxed_process/.test(n)),
+    gpu: of(n => /^:privileged_process/.test(n)), browser: of(n => n === '')};
+}
+
+// Processes that were trained and are no longer there. trained maps a pid to {kind, cells}.
+export function lost(trained, now) {
+  const alive = new Set([...now.renderers, ...now.gpu]);
+  return [...trained].filter(([pid]) => !alive.has(pid)).map(([pid, t]) => ({pid, ...t}));
+}
+
+// The matrix settings of a manifest with the command line applied, or null when the run is not a matrix run.
+export function matrixOf(manifest, o) {
+  const m = manifest.matrix;
+  if (!m || o.external || o.plan !== m.plan) return null;
+  return {...m, frames: o.frames ?? m.frames, states: (o.states ?? m.states).map(stateOf)};
+}
+
+// The page loads of a matrix run, in order. An engine page marked multiview "try" is loaded with the
+// multiview switch; the trainer adds the plain load afterwards only if that one really ran with multiview.
+export function cells(runs, m) {
+  return runs.map(w => {
+    const states = (w.states ? w.states.map(stateOf).filter(s => m.states.some(x => x.name === s.name)) : m.states);
+    const own = !w.enter, query = [own ? m.query : '', w.multiview === 'try' ? m.multiviewQuery : ''].filter(Boolean).join('&');
+    return {id: w.id, workload: w, own, states, multiview: w.multiview === 'try' || w.multiview === 'page',
+      page: w.page + (query ? (w.page.includes('?') ? '&' : '?') + query : '')};
+  });
+}
+export const cellName = (w, multiview) => `${w.engine} / ${w.api} / ${multiview ? 'multiview' : 'no multiview'}`;
+
 // Runs for a plan: every manifest entry in it that the trainer can serve itself.
 export function select(manifest, o) {
   if (o.external) return [external(o.external)];
@@ -92,8 +249,25 @@ export function select(manifest, o) {
     const w = manifest.workloads.find(w => w.id === id);
     if (!w) throw Error(`no workload ${id}`);
     if (!w.page) throw Error(`${id} is not served by this trainer: ${w.note || 'see workloads.json'}`);
+    if (w.enter && !matrixOf(manifest, o)) throw Error(`${id} is driven only by the matrix plan: add --plan ${manifest.matrix?.plan}`);
     return w;
   });
+}
+
+// The same for a matrix run. Each state may take its settle time and its frame timeout; a page marked
+// multiview "try" may be loaded twice. expectedSeconds is the part spent drawing counted frames, at two
+// frame rates, without the loads: the number to plan a session by.
+export function matrixBudget(list, m, o) {
+  const settle = m.settleSeconds + o['device-settle-ms'] / 1000 + 5;
+  const perRun = list.map(c => {
+    const loads = c.workload.multiview === 'try' ? 2 : 1, states = c.states.length;
+    return {id: c.id, loads, load: c.workload.ready?.timeoutSeconds ?? (c.own ? 180 : 60), enter: 60, states, perState: settle + o['state-timeout'], collect: 110};
+  });
+  const worst = 15 + perRun.reduce((n, r) => n + r.loads * (r.load + r.enter + r.states * r.perState + r.collect), 0) + (o.dump ? 300 : 0) + (o.pull ? 120 : 0) + 30;
+  const frames = list.reduce((n, c) => n + c.states.length * m.frames, 0);
+  return {worstCaseSeconds: Math.ceil(worst), perRun, afterSignalSeconds: 45, pageLoads: {least: list.length, most: perRun.reduce((n, r) => n + r.loads, 0)},
+    framesPerState: m.frames, countedFrames: frames, expectedSeconds: {at72Hz: Math.round(frames / 72), at30Hz: Math.round(frames / 30)},
+    note: 'worst case: every load, settle and state runs to its limit. expectedSeconds: counted frames only, one load per page, loads not included'};
 }
 
 // The longest the command can take, in seconds, from the limits it applies to itself.
@@ -108,8 +282,9 @@ export function budget(runs, o) {
 
 async function main() {
   const o = parse(process.argv.slice(2));
-  const runs = select(JSON.parse(fs.readFileSync(o.manifest, 'utf8')), o);
-  console.log(JSON.stringify({t: Date.now(), budget: budget(runs, o)}));
+  const manifest = JSON.parse(fs.readFileSync(o.manifest, 'utf8'));
+  const runs = select(manifest, o), matrix = matrixOf(manifest, o), queue = matrix ? cells(runs, matrix) : [];
+  console.log(JSON.stringify({t: Date.now(), budget: matrix ? matrixBudget(queue, matrix, o) : budget(runs, o)}));
   if (o.budget) return;
   const serial = process.env.ANDROID_SERIAL || 'PACIFICRAM', pkg = process.env.PACIFIC_PACKAGE || 'org.chromium.chrome';
   const sitePort = Number(process.env.PACIFIC_SITE_PORT || 37920), origin = `http://127.0.0.1:${sitePort}`;
@@ -125,7 +300,7 @@ async function main() {
   const devtools = desktop ? new URL(desktop).port : adb('forward', 'tcp:0', 'localabstract:chrome_devtools_remote');
   const iwer = desktop && process.env.PACIFIC_IWER ? fs.readFileSync(process.env.PACIFIC_IWER, 'utf8') +
     ';globalThis.__iwer = new IWER.XRDevice(IWER.metaQuest3, {stereoEnabled: true}); __iwer.installRuntime({forceInstall: true});' : '';
-  let ws, failed = false, stopping = null, interrupt = () => {};
+  let ws, failed = false, incomplete = false, stopping = null, interrupt = () => {};
   // A signal ends the current wait and the current DevTools call; the run then
   // writes its record and cleans up once, however many more signals arrive.
   const stop = new AbortController();
@@ -178,7 +353,180 @@ async function main() {
         await page('Input.dispatchMouseEvent', {type, x: box.x, y: box.y, button: 'left', clickCount: 1});
     };
 
-    for (const w of runs) {
+    // ----- matrix plan: one load and one session per cell, input states stepped by frames drawn -----
+    const trained = new Map(), summary = [];
+    const snapshot = async () => {
+      try { return processes((await call('SystemInfo.getProcessInfo')).processInfo); }
+      catch (e) {
+        if (desktop) return {source: `none: ${e.message}`, renderers: [], gpu: [], browser: []};
+        return psProcesses(adb('shell', 'ps', '-A', '-o', 'PID,NAME'), pkg);
+      }
+    };
+    // Trained processes that are gone took their counters with them: say so at once, and again at the end.
+    const integrity = async (when) => {
+      const now = await snapshot(), gone = lost(trained, now);
+      if (gone.length) {
+        incomplete = true;
+        for (const g of gone) trained.delete(g.pid);
+        console.error(`PROFILE INCOMPLETE (${when}): ${gone.map(g => `${g.kind} process ${g.pid}, trained by ${g.cells.join(', ')}`).join('; ')} ` +
+          'is gone, and its profile counters with it. A process writes its profile only when the dump is requested.');
+        out({profileIntegrity: {ok: false, when, lost: gone, now}});
+      }
+      return now;
+    };
+    if (matrix) {
+      const control = deviceControls[o.device](o, {serial, package: pkg});
+      const io = {evaluate: (...a) => evaluate(...a), pause, run: line => execFileSync('sh', ['-c', line], {encoding: 'utf8', timeout: 30000}).trim().slice(0, 300)};
+      const observer = fs.readFileSync(path.join(here, 'pages/xr-status.js'), 'utf8');
+      out({matrix: {frames: matrix.frames, states: matrix.states.map(s => s.name), device: {name: control.name, template: control.template, trains: control.trains},
+        input: {...control.input, ...matrix.input, ...o.input},
+        // Only readable when the browser was started with --enable-automation; the flags are in README.md.
+        commandLine: await call('Browser.getBrowserCommandLine').then(r => r.arguments, e => `not readable: ${e.message}`)}});
+      const reading = `(() => { const x = globalThis.__pacificWorkload?.status, s = globalThis.__pacificXR?.status, i = globalThis.__pacificInput;
+        return {page: x?.xr ? {...x.xr, seen: undefined} : null, seen: s ? {...s} : null, input: i ? {...i.stats} : null, handsRefused: !!i?.handsRefused,
+          status: x ? {...x, xr: undefined} : null}; })()`;
+      while (queue.length && !stopping) {
+        const c = queue.shift(), w = c.workload, base = `http://${w.host || '127.0.0.1'}:${sitePort}`;
+        const record = {id: c.id, page: c.page, frames: matrix.frames, device: control.name, requested: {api: w.api, multiview: c.multiview}, states: []};
+        const marks = record.marks = {}, mark = name => { marks[name] = Date.now(); out({id: c.id, mark: name}); };
+        let script, entered = false;
+        const leave = limit => evaluate(c.own ? '__pacificWorkload.exitXR()' : '__pacificInput.end()', false, limit).catch(e => { record.exit = e.message; });
+        try {
+          await call('Browser.grantPermissions', {permissions: ['vr'], origin: base});
+          const config = `globalThis.__pacificInputConfig = ${JSON.stringify({...control.input, ...matrix.input, ...w.input, ...o.input})};`;
+          // The observer goes in last, so it sees what the page sees: the scripted sources and the moved head included.
+          script = (await page('Page.addScriptToEvaluateOnNewDocument', {source: `${iwer}\n${config}\n${shim}\n${observer}\n${injected}`})).identifier;
+          await page('Page.bringToFront');
+          mark('navigate');
+          const url = record.url = `${base}/${c.page}` + (o.query ? (c.page.includes('?') ? '&' : '?') + o.query : '');
+          await page('Page.navigate', {url});
+          const button = c.own ? null : `document.querySelector(${JSON.stringify(w.enter.click)})`;
+          const ready = c.own ? 'globalThis.__pacificWorkload?.ready === true' : `(b => !!b && !b.hasAttribute('disabled'))(${button})`;
+          const until = Date.now() + (w.ready?.timeoutSeconds ?? (c.own ? 180 : 60)) * 1000;
+          let refused = false;
+          while (!await evaluate(ready).catch(() => false)) {
+            if (Date.now() > until) {
+              // A sample that keeps its button disabled has looked at the browser and declined: a fact about the cell, not a broken run.
+              if (w.needs && await evaluate(`!!${button}`).catch(() => false)) { refused = true; break; }
+              throw Error('page never became ready');
+            }
+            await pause(500);
+          }
+          record.processes = {start: await integrity(`before ${c.id}`)};
+          if (refused) {
+            Object.assign(record, {ok: true, counted: false, notValid: `the page did not offer its session: it needs ${w.needs}`,
+              seen: await evaluate('globalThis.__pacificXR ? {...__pacificXR.status} : null').catch(() => null)});
+            mark('refused');
+          } else {
+            mark('ready');
+            if (c.own) await evaluate('__pacificWorkload.enterXR()', true, 60000);
+            else {
+              // A pointer click first, as a person gives it. When no session request follows it, the click is
+              // made on the element itself, with user activation, and the record says what the pointer would have hit.
+              await click(w.enter.click);
+              await pause(1500);
+              record.entry = 'pointer click';
+              if (!await evaluate('!!__pacificXR.status.request')) {
+                record.entry = `element click: no session request followed the pointer click; the element at the button's centre is ${await evaluate(`(() => { const r = ${button}.getBoundingClientRect(),
+                  e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e ? e.tagName.toLowerCase() + (e.className ? '.' + e.className : '') : 'nothing'; })()`)}`;
+                await evaluate(`${button}.click()`, true);
+              }
+            }
+            entered = true;
+            const started = Date.now() + 60000;
+            while (!((await evaluate('__pacificXR.status.session ? __pacificXR.status.frames : 0')) > 0)) {
+              if (Date.now() > started) throw Error('no immersive session drew a frame' +
+                await evaluate(`(e => e ? ' (the session request failed: ' + e + ')' : '')(__pacificXR.status.request?.error)`).catch(() => ''));
+              await pause(250);
+            }
+            mark('session');
+            for (const state of c.states) {
+              if (stopping) break;
+              const step = {state: state.name, wanted: {head: state.head, hands: state.hands, controllers: state.controllers}, frames: 0, counted: false};
+              record.states.push(step);
+              const said = await control.apply(state, io);
+              if (said) step.command = said;
+              // The switch has to show before frames are counted for it. A state the device cannot enter costs the settle time, not the frames.
+              const settleEnd = Date.now() + matrix.settleSeconds * 1000;
+              let why = ['not looked at'];
+              await evaluate('void __pacificXR.window()');
+              while (why.length && Date.now() < settleEnd) {
+                await pause(700);
+                // Over 0.7 s the scripted head path moves at least 0.05 m; a fifth of the threshold tells moving from still.
+                why = mismatch(state, await evaluate('__pacificXR.window()'), matrix.headMovedMetres / 5);
+              }
+              if (why.length) {
+                step.reason = `not entered within ${matrix.settleSeconds} s: ${why.join('; ')}` +
+                  (state.hands && await evaluate('!!__pacificInput.handsRefused') ? ' (the session was not granted hand-tracking)' : '');
+                continue;
+              }
+              const t0 = Date.now(), limit = t0 + o['state-timeout'] * 1000, selects = await evaluate('__pacificInput.stats.select');
+              await evaluate('void __pacificXR.window()');
+              while (await evaluate('__pacificXR.window(false).frames') < matrix.frames && Date.now() < limit) await pause(400);
+              step.seen = await evaluate('__pacificXR.window()');
+              Object.assign(step, {frames: step.seen.frames, seconds: +((Date.now() - t0) / 1000).toFixed(1), selects: await evaluate('__pacificInput.stats.select') - selects});
+              why = step.frames < matrix.frames ? [`drew ${step.frames} of ${matrix.frames} frames in ${o['state-timeout']} s`] : mismatch(state, step.seen, matrix.headMovedMetres);
+              if (why.length) step.reason = why.join('; '); else step.counted = true;
+              mark(state.name);
+            }
+            const report = await evaluate(reading);
+            Object.assign(record, {active: active(c.own ? report.page : null, report.seen), reported: report.page, seen: report.seen, input: report.input, status: report.status});
+            await leave(20000);
+            entered = false;
+            const a = record.active, errors = [...(report.status?.errors ?? []), ...(report.seen?.errors ?? []), ...(report.input?.errors ?? [])];
+            // The cell this session trained is the one that was active, whatever the address asked for.
+            record.cell = cellName(w, a.multiview);
+            if (errors.length) record.error = `page errors: ${errors.join(' | ').slice(0, 400)}`;
+            else if (a.api !== w.api || a.apiDisagrees) record.error = `asked for ${w.api}, ran ${a.api || 'nothing'}${a.apiDisagrees ? ` (${a.apiDisagrees})` : ''}`;
+            else if (c.multiview && !a.multiview && (w.multiview === 'page' || !a.plain))
+              record.notValid = `multiview was not active${a.multiviewNote ? `: ${a.multiviewNote}` : ''}${a.multiviewDisagrees ? ` (${a.multiviewDisagrees})` : ''}`;
+            record.ok = !record.error;
+            record.counted = record.ok && !record.notValid && record.states.some(s => s.counted);
+            if (w.multiview === 'try' && record.counted && !a.multiview)
+              record.fellBack = `asked for multiview, ran without it, as the page does without the switch: counted as ${record.cell}`;
+          }
+        } catch (e) {
+          record.ok = false; record.counted = false; record.error = stopping ? `interrupted by ${stopping}` : e.message;
+          if (stopping) { record.interrupted = stopping; mark('interrupted'); }
+          if (record.seen === undefined) record.seen = await evaluate('globalThis.__pacificXR ? {...__pacificXR.status} : null', false, 5000).catch(() => undefined);
+          if (entered) await leave(10000);
+        }
+        // Multiview ran, or the load with the switch failed or drew differently from the plain page: the plain
+        // cell then needs its own load. Otherwise the session above was the plain cell, and one load did for both.
+        if (w.multiview === 'try' && !stopping && (!record.ok || record.notValid || record.active?.multiview))
+          queue.unshift({...c, multiview: false, workload: {...w, multiview: undefined}, page: c.page.replace(new RegExp(`[?&]${matrix.multiviewQuery}$`), '')});
+        // The processes this cell ran in. They must still be there when the profile is dumped.
+        if (!stopping) {
+          const end = await integrity(`after ${c.id}`).catch(e => ({source: `none: ${e.message}`, renderers: [], gpu: []}));
+          (record.processes ??= {}).end = end;
+          const renderer = record.processes.renderer = busiest(record.processes.start, end);
+          if (record.counted) for (const [kind, pids] of [['renderer', renderer ? [renderer.pid] : end.renderers], ['GPU', end.gpu]]) for (const pid of pids) {
+            const t = trained.get(pid) ?? {kind, cells: []};
+            t.cells.push(c.id); trained.set(pid, t);
+          }
+        }
+        if (o.report) record.report = await evaluate(o.report, false, 10000).catch(e => `report failed: ${e.message}`);
+        if (script) await page('Page.removeScriptToEvaluateOnNewDocument', {identifier: script}).catch(() => {});
+        const missed = record.states.filter(s => !s.counted);
+        failed ||= !record.ok || (o.strict && (!record.counted || missed.length > 0));
+        summary.push({id: c.id, cell: record.cell ?? cellName(w, c.multiview), counted: record.states.filter(s => s.counted).map(s => `${s.state}:${s.frames}`),
+          notCounted: missed.map(s => `${s.state}: ${s.reason}`), ...(record.notValid ? {notValid: record.notValid} : {}), ...(record.error ? {error: record.error} : {}),
+          ...(record.fellBack ? {fellBack: record.fellBack} : {})});
+        out(record);
+        if (incomplete && queue.length) {
+          // Cells run after this would go into another process's profile, or into a tab that is gone.
+          out({stopped: 'a trained process was lost: the cells left are not run. Restart the browser and run the plan again.', notRun: queue.map(c => c.id)});
+          failed = true;
+          break;
+        }
+      }
+      // The page stays loaded: leaving it could hand the tab to a new renderer and drop the old one before the dump.
+      const now = await integrity('before the profile dump').catch(e => ({source: `none: ${e.message}`}));
+      out({summary, profileIntegrity: {ok: !incomplete, trained: [...trained].map(([pid, t]) => ({pid, ...t})), now,
+        note: 'one renderer and one GPU process for every counted cell means one profile holds them all'}});
+    }
+
+    for (const w of matrix ? [] : runs) {
       if (stopping) break;
       const record = {id: w.id, page: w.page, seconds: o.seconds}, unrouted = new Set(), answered = {}, late = {}, missing = [];
       let afterSteps = false, entered = false;
@@ -303,11 +651,11 @@ async function main() {
       failed ||= !record.ok;
       out(record);
     }
-    await page('Page.navigate', {url: 'about:blank'}).catch(() => {});
+    if (!matrix) await page('Page.navigate', {url: 'about:blank'}).catch(() => {});
 
     if (o.dump && !stopping) {
-      // Child processes write on request. Whether the browser process also
-      // writes here is unverified on Android: check the pulled file names.
+      // Child processes write on request. The browser process writes only with the
+      // build kit's pgo-browser-profile patch: check the pulled file names.
       await call('NativeProfiling.dumpProfilingDataOfAllProcesses', {}, undefined, 300000);
       out({dumped: true});
     }
@@ -326,8 +674,8 @@ async function main() {
       try { adb(...args); } catch (e) { console.error(`cleanup failed: adb ${args.join(' ')}`); failed = true; }
     server.close();
   }
-  out({done: true, failed, interrupted: stopping});
-  process.exit(stopping ? 2 : failed ? 1 : 0);
+  out({done: true, failed, interrupted: stopping, ...(incomplete ? {profileIncomplete: true} : {})});
+  process.exit(stopping ? 2 : incomplete ? 4 : failed ? 1 : 0);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) await main();

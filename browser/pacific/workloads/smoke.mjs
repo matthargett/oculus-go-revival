@@ -2,9 +2,14 @@
 // Desktop check of one workload page. Headless Chromium has no XR device, so
 // an emulated runtime (IWER, from PACIFIC_IWER) stands in for the headset and
 // xr-input.js runs on top of it exactly as it does on the device. This proves
-// page logic and controller handling, not performance and not XRGPUBinding.
+// page logic and controller handling, not performance and not the browser's
+// own XR code.
 //
-//   PACIFIC_IWER=/path/to/iwer.min.js node smoke.mjs 'pages/three-xr.html?api=webgl2' [seconds]
+//   PACIFIC_IWER=/path/to/iwer.min.js node smoke.mjs 'pages/three-radiance.html?api=webgl2' [seconds]
+//
+// PACIFIC_INPUT='{"hands":true,"controllers":2,"head":"6dof"}' sets the scripted
+// input (xr-input.js). The output's `seen` is what the page was given during
+// the session (pages/xr-status.js); xr.xr is the page's own account of it.
 import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
@@ -35,20 +40,22 @@ try {
       globalThis.__iwer = device;
     });
   }
+  if (process.env.PACIFIC_INPUT) await page.addInitScript(`globalThis.__pacificInputConfig = ${JSON.stringify(JSON.parse(process.env.PACIFIC_INPUT))};`);
   await page.addInitScript(fs.readFileSync(path.join(here, 'xr-input.js'), 'utf8'));
   await page.goto(`http://127.0.0.1:${port}/${target}`);
   await page.waitForFunction(() => globalThis.__pacificWorkload?.ready === true, null, {timeout: 120000});
   const inline = await page.evaluate(() => ({...globalThis.__pacificWorkload.status}));
-  let xr = null, input = null;
+  let xr = null, input = null, seen = null;
   if (process.env.PACIFIC_IWER) {
     await page.evaluate(() => globalThis.__pacificWorkload.enterXR());
     await page.waitForTimeout(Number(seconds) * 1000);
     xr = await page.evaluate(() => ({...globalThis.__pacificWorkload.status}));
     input = await page.evaluate(() => ({...globalThis.__pacificInput.stats}));
+    seen = await page.evaluate(() => globalThis.__pacificXR?.window(false) ?? null);
     failed = !(xr.xrFrames > 0 && input.select > 0 && input.poses > 0 && xr.selects > 0);
   }
   failed ||= log.some(l => /^(pageerror|offsite|requestfailed)/.test(l)) || (xr ?? inline).errors?.length > 0;
-  console.log(JSON.stringify({target, inline, xr, input, log}, null, 1));
+  console.log(JSON.stringify({target, inline, xr, input, seen, log}, null, 1));
 } finally {
   await browser.close();
   server.close();

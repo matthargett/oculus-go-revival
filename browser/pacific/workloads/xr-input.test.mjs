@@ -6,39 +6,44 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-function world(config) {
+// more: {features} gives the session an enabledFeatures list; {viewer: true} gives frames a viewer pose
+// (the viewer stands at x = 5) and spaces getOffsetReferenceSpace.
+function world(config, more = {}) {
   class XRRigidTransform { constructor(p = {}, q = {}) {
     this.position = {x: p.x ?? 0, y: p.y ?? 0, z: p.z ?? 0, w: 1};
     this.orientation = {x: q.x ?? 0, y: q.y ?? 0, z: q.z ?? 0, w: q.w ?? 1}; } }
   class XRSpace { constructor(offset) { this.offset = offset; } }
+  if (more.viewer) XRSpace.prototype.getOffsetReferenceSpace = function (t) { return new XRSpace(this.offset + t.position.x); };
   class XRPose {} class XRInputSource {} class Gamepad {} class GamepadButton {}
   class XRFrame { getPose(space, base) {
     // Real spaces here differ only by a translation along x.
     return {transform: new XRRigidTransform({x: space.offset - base.offset})}; } }
   class XRSession extends EventTarget {
-    constructor() { super(); this.queue = []; this.real = [{handedness: 'none', profiles: ['real']}]; }
+    constructor() { super(); this.queue = []; this.real = [{handedness: 'none', profiles: ['real']}];
+      if (more.features) this.enabledFeatures = more.features; }
     get inputSources() { return this.real; }
     requestAnimationFrame(cb) { this.queue.push(cb); return this.queue.length; }
     requestReferenceSpace(type) { this.asked = [...(this.asked || []), type];
       return type === 'local' ? Promise.resolve(new XRSpace(0)) : Promise.reject(Error('no')); }
     end() { this.ended = true; this.dispatchEvent(new Event('end')); return Promise.resolve(); }
-    step(t) { const q = this.queue; this.queue = []; for (const cb of q) cb.call(this, t, new XRFrame()); }
+    step(t) { const q = this.queue; this.queue = []; for (const cb of q) cb.call(this, t, Object.assign(new XRFrame(), {session: this})); }
   }
+  if (more.viewer) XRFrame.prototype.getViewerPose = function (space) { return {transform: new XRRigidTransform({x: 5 - space.offset}), views: [{}, {}]}; };
   class XRSystem { requestSession() { return Promise.resolve(new XRSession()); } }
   const g = {XRRigidTransform, XRSpace, XRPose, XRInputSource, Gamepad, GamepadButton, XRFrame, XRSession, XRSystem,
-    Event, EventTarget, Object, Math, Promise, WeakSet, WeakMap, String, __pacificInputConfig: config};
+    Event, EventTarget, Object, Math, Promise, WeakSet, WeakMap, String, Map, Array, Symbol, Number, __pacificInputConfig: config};
   g.globalThis = g;
   vm.runInNewContext(fs.readFileSync(new URL('xr-input.js', import.meta.url), 'utf8'), g);
   return g;
 }
 
-async function run(config, ms, onFrame, step = 14) {
-  const g = world(config), session = await new g.XRSystem().requestSession('immersive-vr');
+async function run(config, ms, onFrame, step = 14, more) {
+  const g = world(config, more), session = await new g.XRSystem().requestSession('immersive-vr');
   const events = [];
   for (const type of ['inputsourceschange', 'selectstart', 'select', 'selectend'])
     session.addEventListener(type, e => events.push({type, e}));
   const base = await session.requestReferenceSpace('local');
-  const loop = (t, frame) => { onFrame?.(t, frame, session, base); session.requestAnimationFrame(loop); };
+  const loop = (t, frame) => { onFrame?.(t, frame, session, base, g); session.requestAnimationFrame(loop); };
   session.requestAnimationFrame(loop);
   await null; await null;
   for (let t = 1000; t <= 1000 + ms; t += step) { session.step(t); await null; }
@@ -155,4 +160,98 @@ test('manual mode: no timed presses, press() gives exactly one select, end() end
   await g.__pacificInput.end();
   assert.equal(session.ended, true);
   assert.equal(g.__pacificInput.stats.padClicks, 0);
+});
+
+test('two controllers and two hands: four sources, 25 joints a hand, read one by one or filled', async () => {
+  let single = null, filled = null, radii = null;
+  const {session, g} = await run({controllers: 2, hands: true}, 400, (t, frame, s, base) => {
+    const hand = s.inputSources.find(x => x.hand)?.hand;
+    if (!hand || single) return;
+    single = frame.getJointPose(hand.get('index-finger-tip'), base);
+    const out = new Float32Array(16 * hand.size), r = new Float32Array(hand.size);
+    filled = frame.fillPoses(hand.values(), base, out) && out;
+    radii = frame.fillJointRadii(hand.values(), r) && r;
+  });
+  const kinds = session.inputSources.map(x => `${x.hand ? 'hand' : 'controller'}:${x.handedness}`);
+  assert.equal(kinds.join(' '), 'controller:right controller:left hand:left hand:right');
+  const hand = session.inputSources[2].hand;
+  assert.equal(hand.size, 25);
+  assert.deepEqual([...hand.keys()].slice(0, 2), ['wrist', 'thumb-metacarpal']);
+  assert.ok(hand.get('pinky-finger-tip') && [...hand].length === 25);
+  assert.equal(session.inputSources[2].profiles[0], 'generic-hand-select-grasp');
+  assert.ok(single.radius > 0.003 && single.radius < 0.03);
+  const q = single.transform.orientation;
+  assert.ok(Math.abs(Math.hypot(q.x, q.y, q.z, q.w) - 1) < 1e-9);
+  // Column-major matrices: the last column is a position, within arm's reach of the origin.
+  assert.equal(filled[15], 1);
+  assert.ok(Math.hypot(filled[12], filled[13], filled[14]) < 1.5 && filled.some((v, i) => i % 16 === 12 && v !== filled[12]));
+  assert.ok([...radii].every(v => v > 0));
+  // The two controllers are mirror images: opposite sides of the head.
+  let a, b;
+  const frame = Object.assign(new g.XRFrame(), {session}), base = await session.requestReferenceSpace('local');
+  session.step(2000);
+  a = frame.getPose(session.inputSources[0].gripSpace, base).transform.position.x;
+  b = frame.getPose(session.inputSources[1].gripSpace, base).transform.position.x;
+  assert.ok(a > 0 && Math.abs(a + b) < 1e-9);
+  assert.ok(g.__pacificInput.stats.jointPoses >= 26);
+  assert.equal(g.__pacificInput.stats.errors.length, 0);
+});
+
+test('no controllers and no hands: no sources and no presses', async () => {
+  const {session, events, g} = await run({controllers: 0}, 4000);
+  assert.equal(session.inputSources.length, 0);
+  assert.deepEqual(events.filter(x => x.type !== 'inputsourceschange'), []);
+  assert.equal(events[0].e.removed.length, 1);
+  assert.equal(g.__pacificInput.stats.errors.length, 0);
+});
+
+test('hands only come with the hand-tracking feature, unless told otherwise', async () => {
+  const refused = await run({controllers: 0, hands: true}, 300, null, 14, {features: ['local', 'viewer']});
+  assert.equal(refused.session.inputSources.length, 0);
+  assert.equal(refused.g.__pacificInput.handsRefused, true);
+  const granted = await run({controllers: 0, hands: true}, 300, null, 14, {features: ['local', 'hand-tracking']});
+  assert.equal(granted.session.inputSources.length, 2);
+  assert.equal(granted.g.__pacificInput.handsRefused, false);
+  const forced = await run({controllers: 0, hands: true, handsNeedFeature: false}, 300, null, 14, {features: ['local']});
+  assert.equal(forced.session.inputSources.length, 2);
+});
+
+test('a state change during a session swaps the sources and ends a press with its source and frame', async () => {
+  let switched = false;
+  const {session, events, g} = await run({triggerEveryMs: 1500, triggerHoldMs: 600}, 4000, (t, frame, s, base, world) => {
+    // 500 ms start delay, so the first press runs from about 1500 to 2100; switch in the middle of it.
+    if (!switched && t >= 1000 + 700) { switched = true; Object.assign(world.__pacificInput.config, {controllers: 0, hands: true}); }
+  });
+  const at = events.findIndex((x, i) => i > 0 && x.type === 'inputsourceschange');
+  assert.ok(at > 0);
+  const before = events.slice(0, at).map(x => x.type), change = events[at].e;
+  assert.deepEqual(before.slice(-2), ['selectstart', 'selectend']);
+  assert.ok(events[at - 1].e.frame && !events[at - 1].e.inputSource.hand);
+  assert.deepEqual([change.removed.length, change.added.length, change.added.every(x => x.hand)], [1, 2, true]);
+  // Later presses are the right hand's pinch.
+  const later = events.slice(at + 1).filter(x => x.type === 'select');
+  assert.ok(later.length >= 1 && later.every(x => x.e.inputSource.hand && x.e.inputSource.handedness === 'right'));
+  assert.equal(session.inputSources.map(x => x.handedness).join(' '), 'left right');
+  assert.equal(g.__pacificInput.stats.sourceChanges, 1);
+  assert.equal(g.__pacificInput.stats.errors.length, 0);
+});
+
+test('6dof moves the viewer along a closed path; 3dof leaves viewer poses alone', async () => {
+  const xs = [];
+  const moving = await run({head: '6dof'}, 9600, (t, frame, s, base) => xs.push(frame.getViewerPose(base).transform.position.x), 14, {viewer: true});
+  const still = [];
+  await run({head: '3dof'}, 2000, (t, frame, s, base) => still.push(frame.getViewerPose(base).transform.position.x), 14, {viewer: true});
+  assert.ok(still.every(x => x === 5));
+  const lo = Math.min(...xs), hi = Math.max(...xs);
+  assert.ok(Math.abs(hi - 5.25) < 0.01 && Math.abs(lo - 4.75) < 0.01, `${lo}..${hi}`);
+  assert.ok(moving.g.__pacificInput.stats.headPoses > 600);
+  const o = moving.g.__pacificInput.headOffset(9000, moving.g.__pacificInput.config);
+  assert.ok(Math.hypot(o.x, o.y, o.z) < 1e-9);
+  // Never still for long: at least 5 cm in any 0.7 s, which the trainer's settle check relies on.
+  const c = moving.g.__pacificInput.config, d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  for (let ms = 0; ms < 9000; ms += 50) {
+    let far = 0;
+    for (let k = 50; k <= 700; k += 50) far = Math.max(far, d(moving.g.__pacificInput.headOffset(ms + k, c), moving.g.__pacificInput.headOffset(ms, c)));
+    assert.ok(far >= 0.05, `${ms}: ${far}`);
+  }
 });
