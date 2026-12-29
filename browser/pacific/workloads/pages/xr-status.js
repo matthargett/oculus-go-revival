@@ -51,6 +51,9 @@
   g.__pacificXR = {status, window(restart = true) {
     const {origin, ...seen} = win;
     seen.headMoved = +seen.headMoved.toFixed(4);
+    // Height of the first viewer pose of the window in the page's reference space. A 3DoF head should be
+    // near 0 in 'local' and near eye height in 'local-floor'.
+    seen.headY = origin ? +origin[1].toFixed(3) : null;
     if (restart) win = fresh();
     return seen;
   }};

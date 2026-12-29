@@ -510,7 +510,12 @@ multiview, reference space, views, session output), `reported` (the page's
 own `status.xr`), `seen` (the observer's totals), `cell` (the cell the
 session trained), `states` (for each: `wanted`, `frames` drawn, `seconds`,
 `counted`, the observer's window as `seen`, and `reason` when not
-counted), `processes`, and `fellBack`, `notValid` or `error`. A last line
+counted), `processes`, and `fellBack`, `notValid` or `error`. A window's
+`headY` is the height of its first viewer pose in the page's reference
+space, in metres. A 3DoF head should be near 0 in `local` and near eye
+height in `local-floor`. On a Linux host the ordinary head driver gave
+-1.6 in `LOCAL` and 0 in `LOCAL_FLOOR` (`../../../platform/pacific/monado/service/SIM.md`);
+the headset has not been checked. A last line
 lists per cell what counted. `--strict` makes any state that did not
 count fail the run; without it only errors do.
 

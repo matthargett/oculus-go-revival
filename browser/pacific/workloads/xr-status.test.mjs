@@ -70,13 +70,13 @@ test('a window holds the frames, sources, joints and head movement since the las
   const draw = (n, each) => { for (let i = 0; i < n; i++) { const f = session.frame(); f.getViewerPose(); f.getViewerPose(); each?.(f, i); } };
   session.inputSources = [controller];
   draw(8);
-  assert.equal(JSON.stringify(api.window()), '{"frames":8,"views":2,"controllers":1,"hands":0,"joints":0,"headMoved":0}');
+  assert.equal(JSON.stringify(api.window()), '{"frames":8,"views":2,"controllers":1,"hands":0,"joints":0,"headMoved":0,"headY":1.6}');
   // Hands appear, the page reads both of them, and the head moves 0.3 m.
   session.inputSources = [hand('left'), hand('right')];
   const joint = new g.XRJointSpace();
   draw(12, (f, i) => { for (let j = 0; j < 50; j++) f.getJointPose(joint); session.head.x = 0.025 * (i + 1); });
   const seen = api.window(false);
-  assert.equal(JSON.stringify(seen), '{"frames":12,"views":2,"controllers":0,"hands":2,"joints":50,"headMoved":0.275}');
+  assert.equal(JSON.stringify(seen), '{"frames":12,"views":2,"controllers":0,"hands":2,"joints":50,"headMoved":0.275,"headY":1.6}');
   assert.equal(api.window().frames, 12);
   // Filled joints count as read ones; a lost joint and a list that is not hand joints do not.
   draw(4, f => { f.fillPoses([joint, joint, joint], null, []); f.getJointPose({lost: true}); f.fillPoses([{}, {}], null, []); });
