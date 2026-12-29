@@ -23,7 +23,12 @@
 // controllers and hands reach the page through the browser's own OpenXR input code:
 //
 //   node train.mjs --plan matrix --device command --device-settle-ms 500 --device-command \
-//     'adb -s {serial} shell toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))'
+//     'adb -s {serial} shell /system/bin/toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))'
+//
+// or, on a guest where that property cannot be set, through the runtime's mode file (README.md says how to tell):
+//
+//   node train.mjs --plan matrix --device command --device-settle-ms 500 --device-command \
+//     'adb -s {serial} shell "echo $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) )) > /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode"'
 //
 // The first line printed is the longest the whole command can take. Size any
 // watchdog from it, or from --budget, which prints it and exits. --seconds is
@@ -128,7 +133,8 @@ export function stateOf(name) {
 
 // The host command for one state. Placeholders: {state} {dof} (3 or 6) {hands} (0 or 1) {controllers} (0, 1 or 2)
 // {serial} {package}. Every value comes from a fixed set or is checked here, so the line is safe to hand to sh.
-// sh runs it on the host, so $(( )) arithmetic over the placeholders is worked out before adb sees it.
+// sh runs it on the host, so $(( )) arithmetic over the placeholders is worked out before adb sees it, also inside
+// double quotes, which is how a command with a redirection for the device's shell carries a host sum.
 export function commandLine(template, state, env) {
   const values = {state: state.name, dof: state.head === '6dof' ? 6 : 3, hands: state.hands ? 1 : 0, controllers: state.controllers,
     serial: env.serial ?? '', package: env.package ?? ''};

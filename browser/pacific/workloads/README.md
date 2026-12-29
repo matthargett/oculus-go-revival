@@ -369,37 +369,111 @@ reason. `--state-timeout` (120 s) bounds a state that draws too slowly.
   arithmetic over the placeholders is worked out there.
   `--device-settle-ms` waits after it.
 
-The command that goes with this tree is the one for the runtime's scripted
-devices, [`PACIFIC_SIM`](../../../platform/pacific/monado/service/SIM.md):
+The commands that go with this tree are the two for the runtime's
+scripted devices, [`PACIFIC_SIM`](../../../platform/pacific/monado/service/SIM.md):
 a Monado service build that presents a moving head position, Touch
-controllers and hands, switched by the property `debug.pacific.sim`. Its
-value is a sum: 1 for 6DoF, 2 for controllers, 4 for hands, 8 for the
-right controller alone.
+controllers and hands, switched by a mode. The mode is a sum: 1 for 6DoF,
+2 for controllers, 4 for hands, 8 for the right controller alone. The
+runtime takes it from the property `debug.pacific.sim` or from the mode
+file `/data/local/tmp/apptest/sim-mode`, and there is one command for
+each. The arithmetic is the same in both.
+
+**Which command.** The operator picks by one check:
 
 ```sh
-adb -s PACIFICRAM shell toolbox setprop debug.pacific.sim 0
-adb -s PACIFICRAM shell am force-stop org.freedesktop.monado.openxr_runtime
+adb -s PACIFICRAM shell /system/bin/toolbox setprop debug.pacific.sim 0
+adb -s PACIFICRAM shell /system/bin/getprop debug.pacific.sim
+```
+
+If the second line prints `0`, use the property command. If it prints
+anything else, an empty line or an error, use the file command. The lab's
+notes say the guest has no `setprop` program; whether
+`/system/bin/toolbox setprop` works there is not known, and this check is
+how to find out.
+
+With the property:
+
+```sh
+adb -s PACIFICRAM shell /system/bin/toybox rm -f /data/local/tmp/apptest/sim-mode /data/local/tmp/apptest/sim-mode.new
+adb -s PACIFICRAM shell /system/bin/toolbox setprop debug.pacific.sim 0
+adb -s PACIFICRAM shell /system/bin/cmd activity force-stop --user 0 org.freedesktop.monado.openxr_runtime
 # start the pgo-gen browser now, with the flags above, then:
 node stage.mjs
 node train.mjs --plan matrix --device command --device-settle-ms 500 --dump --pull out/profraw \
-  --device-command 'adb -s {serial} shell toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))'
-adb -s PACIFICRAM shell 'toolbox setprop debug.pacific.sim ""'
+  --device-command 'adb -s {serial} shell /system/bin/toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))'
+adb -s PACIFICRAM shell '/system/bin/toolbox setprop debug.pacific.sim ""'
+adb -s PACIFICRAM shell /system/bin/cmd activity force-stop --user 0 org.freedesktop.monado.openxr_runtime
 ```
 
-The first two lines come before the browser starts: the runtime takes the
-scripted devices on only if the property is there when its service
-starts, and the browser connects to the runtime when it looks for one.
-The last line, and a restart of the service, take them away again.
-`setprop` is a `toolbox` tool on Android 14, and the guest image has
-`toolbox` and no `setprop` link, so the lines name `toolbox` (read: AOSP
-`android-14.0.0_r1`, `system/core/toolbox/tools.h` and `toolbox.c:48-52`;
-`../../../platform/pacific/linux44/stage_framework.py:30`). Not run on the
-guest. `train.mjs` stops with the command's error if it fails.
+With the mode file:
 
-Whoever can set that property drives every session on a simulator build:
-the `adb` shell and system apps, and on the lab image, which boots with
-SELinux permissive, any process. Keep the build on the lab image and off
-any headset a person uses ([SIM.md](../../../platform/pacific/monado/service/SIM.md)).
+```sh
+adb -s PACIFICRAM shell "/system/bin/toybox mkdir -p /data/local/tmp/apptest && /system/bin/toybox chmod 755 /data/local/tmp/apptest"
+adb -s PACIFICRAM shell "echo 0 > /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode"
+adb -s PACIFICRAM shell /system/bin/cmd activity force-stop --user 0 org.freedesktop.monado.openxr_runtime
+# start the pgo-gen browser now, with the flags above, then:
+node stage.mjs
+node train.mjs --plan matrix --device command --device-settle-ms 500 --dump --pull out/profraw \
+  --device-command 'adb -s {serial} shell "echo $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) )) > /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode"'
+adb -s PACIFICRAM shell /system/bin/toybox rm -f /data/local/tmp/apptest/sim-mode /data/local/tmp/apptest/sim-mode.new
+adb -s PACIFICRAM shell '/system/bin/toolbox setprop debug.pacific.sim ""'
+adb -s PACIFICRAM shell /system/bin/cmd activity force-stop --user 0 org.freedesktop.monado.openxr_runtime
+```
+
+In both, the lines before the browser starts come first for a reason: the
+runtime takes the scripted devices on only if the property or the mode
+file is valid when its service starts, and the browser connects to the
+runtime when it looks for one. The source that gave the mode then is the
+only one the runtime reads until its service restarts, and the mode file
+wins when both are valid. So a run uses one command from start to end.
+
+- The property block removes a mode file left from an earlier run first.
+  With that file in place the runtime would follow the file, and every
+  `setprop` of the run would succeed and change nothing.
+- The lines after `train.mjs` take the devices away again: they clear the
+  source and restart the service. In the mode file block the `setprop`
+  line clears a property that the check above may have set. On a guest
+  where no property can be set that line fails, and there it is not
+  needed.
+- The restart is `/system/bin/cmd activity force-stop --user 0`, as in
+  the lab's scripts. It needs the guest's own tree. Where the lab's `adb`
+  shell is the recovery's, the restart lines belong in the lab's `run`
+  script
+  ([SIM.md](../../../platform/pacific/monado/service/SIM.md#where-the-commands-run)).
+- `train.mjs` stops with the command's error if it fails. A command that
+  succeeds and changes nothing is no error to it: the states are then
+  recorded as not entered. The runtime's start warning names the source
+  it follows (`mode source file` or `mode source property`).
+
+How the lines are put together:
+
+- `sh` on the lab host runs the command template for each state. It works
+  out `$(( ))` there, also inside double quotes. In the file command the
+  double quotes make everything after `shell` one argument, so the
+  redirection and the `&&` are left for the device's shell and the number
+  is already in the text it gets. For `6dof+hands+controllers` that text
+  is `echo 7 > /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode`
+  (measured: `node --test`, with an `adb` that prints its arguments).
+- The value goes to `sim-mode.new` and is renamed over `sim-mode`, so the
+  runtime reads the old value or the new one and never an empty file.
+- Each device tool is named through the binary that holds it, by its full
+  path, because the guest image has `toolbox` and `toybox` and no
+  `setprop`, `chmod`, `mv`, `rm` or `mkdir` name. `setprop` and `getprop`
+  are `toolbox` tools on Android 14; `chmod`, `mv`, `rm` and `mkdir` are
+  `toybox` tools (read: AOSP `android-14.0.0_r50`,
+  `system/core/toolbox/Android.bp:42, 44` and
+  `external/toybox/Android.bp:91, 94, 111, 118`;
+  `../../../platform/pacific/linux44/stage_framework.py:25-31`).
+- None of these lines has been run on the guest.
+  [SIM.md](../../../platform/pacific/monado/service/SIM.md#operator-commands)
+  has the ownership and modes the file needs, where each line can run,
+  and what the runtime logs.
+
+Whoever can write that file or set that property drives every session on
+a simulator build: the `adb` shell, and for the property also system apps
+and, on the lab image, which boots with SELinux permissive, any process.
+Keep the build on the lab image and off any headset a person uses
+([SIM.md](../../../platform/pacific/monado/service/SIM.md)).
 
 | State | `{dof}` | `{controllers}` | `{hands}` | Value set |
 | --- | --- | --- | --- | --- |
@@ -412,9 +486,14 @@ any headset a person uses ([SIM.md](../../../platform/pacific/monado/service/SIM
 | `6dof+controllers` | 6 | 2 | 0 | 3 |
 | `6dof` | 6 | 0 | 0 | 1 |
 
-(measured: `node --test`, "the documented command sets the runtime
-simulator's property for every state", which runs the line through `sh`
-with `adb` replaced by `echo`.)
+(measured: `node --test`, "the property command sets the runtime
+simulator's property for every state" and "the file command hands the
+device one command with the host's sum in it, and that command leaves the
+mode file". Both run the line through `sh` as the trainer does, with an
+`adb` that prints its arguments. The second also runs the device's half
+on the host, with the host's `chmod` and `mv` in place of toybox's and a
+scratch directory in place of the guest's, and finds the value, a
+newline, mode 644 and no `.new` file left.)
 
 **One controller or two.** The trainer says a 3DoF state has one
 controller. The simulator's first version always presented two. The
@@ -444,7 +523,8 @@ a state for it needs.
 The `3dof` state under the simulator is not the ordinary build's 3DoF in
 one respect: the viewer is 1.6 m higher in every reference space, `local`
 included (measured on the host: viewer in `LOCAL` at y = 0.00 m with the
-value 0, y = -1.60 m without the property).
+value 0, y = -1.60 m when neither the mode file nor the property is valid
+at the service's start).
 
 **What the browser gives, as far as it is read.** Chromium at the pin
 makes one input source per hand. A hand that holds a controller while its

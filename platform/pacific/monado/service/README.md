@@ -82,14 +82,16 @@ because the runtime library lives outside the APK install directory.
 ## Scripted input for profile training
 
 `PACIFIC_SIM=1` builds a variant whose driver can present a moving head
-position, Touch controllers and hands from a script, switched with one
-system property. It is off unless that flag is given, and inert in a
-service process that started without the property. Its two output files
-carry `-sim` in their names. Whoever can set that property drives
-sessions on it: the `adb` shell and system apps, and any process on an
-image with permissive SELinux, as the lab image is. Never stage it for a
-user. See [SIM.md](SIM.md) for the property, the host check and what is
-untested.
+position, Touch controllers and hands from a script, switched with a mode
+file under `/data/local/tmp/apptest/` or with one system property. The
+file is for a guest where no property can be set. It is off unless that
+flag is given, and inert in a service process that started without a
+valid mode file and without the property. Its two output files carry
+`-sim` in their names. Whoever can write that file or set that property
+drives sessions on it: the `adb` shell, and for the property also system
+apps and any process on an image with permissive SELinux, as the lab
+image is. Never stage it for a user. See [SIM.md](SIM.md) for the two
+sources, the operator's commands, the host check and what is untested.
 
 ## Device test
 

@@ -108,14 +108,15 @@ cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose
 python3 -B "$repo/openxr/prism14/lens.py" "$PACIFIC_MESH" "$driver/lens.h"
 cp "$here/prediction.hpp" "$driver/"
 # Scripted head position, controllers and hands for profile training (SIM.md).
-# Whoever can set a debug. property drives sessions on this build: the adb
-# shell and system apps, and any process on an image with permissive SELinux.
+# Whoever can write /data/local/tmp/apptest/sim-mode or set a debug. property
+# drives sessions on this build: the adb shell, and for the property also
+# system apps and any process on an image with permissive SELinux.
 # It gets its own output names and version name, so the staging tool cannot
 # take it for a normal build.
 sim=
 if [[ ${PACIFIC_SIM:-0} == 1 ]]; then
     (cd "$src" && git apply --unidiff-zero "$here/sim.patch")
-    cp "$here/pacific_sim.cpp" "$driver/"
+    cp "$here/pacific_sim.cpp" "$here/pacific_sim_mode.h" "$driver/"
     sim=-sim
 fi
 
@@ -155,5 +156,5 @@ mv "$d/libpacificxr.so" "$out/libpacificxr$sim.so"
 mv "$d/monado-service.apk" "$out/monado-service$sim.apk"
 shasum -a 256 "$out/libpacificxr$sim.so" "$out/monado-service$sim.apk"
 if [[ -n $sim ]]; then
-    echo 'PACIFIC_SIM build: scripted input, driven by whoever can set debug.pacific.sim (adb shell, system apps; any process when SELinux is permissive). For profile training only. Never ship it.' >&2
+    echo 'PACIFIC_SIM build: scripted input, driven by whoever can write /data/local/tmp/apptest/sim-mode (adb shell) or set debug.pacific.sim (adb shell, system apps; any process when SELinux is permissive). For profile training only. Never ship it.' >&2
 fi

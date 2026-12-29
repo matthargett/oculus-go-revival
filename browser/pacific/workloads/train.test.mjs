@@ -133,22 +133,124 @@ test('device control: the page script says what it does not train; the command b
   assert.equal(said[0], 'void Object.assign(__pacificInput.config, {"controllers":0,"hands":true,"head":"3dof"})');
 });
 
-test('device control: the documented command sets the runtime simulator\'s property for every state', () => {
-  // The line README.md, train.mjs and platform/pacific/monado/service/SIM.md give: add 1 for 6DoF, 2 for
-  // controllers, 4 for hands, 8 for the right controller alone. sh on the host works the sum out.
-  // setprop is a toolbox tool on Android 14, not a toybox one, and the guest has no setprop link.
-  const line = 'adb -s {serial} shell toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))';
+// The two lines README.md, train.mjs and platform/pacific/monado/service/SIM.md give for the runtime's scripted
+// devices, one per source of the mode: add 1 for 6DoF, 2 for controllers, 4 for hands, 8 for the right controller
+// alone. setprop is a toolbox tool on Android 14, not a toybox one, and the guest has no setprop link, no chmod
+// and no mv, so each tool is named through the binary that holds it, by its full path.
+const simProperty = 'adb -s {serial} shell /system/bin/toolbox setprop debug.pacific.sim $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) ))';
+const simFile = 'adb -s {serial} shell "echo $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) )) > /data/local/tmp/apptest/sim-mode.new && ' +
+  '/system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode"';
+const simValues = {'3dof': 0, '3dof+controllers': 10, '3dof+hands+controllers': 14, '3dof+hands': 4,
+  '6dof+hands': 5, '6dof+hands+controllers': 7, '6dof+controllers': 3, '6dof': 1};
+
+// Runs a command line as the trainer does, through sh -c on the host, with an adb that prints its arguments one
+// per line. What comes back is what adb would be given: the arithmetic already worked out by the host's sh.
+function adbArguments(line) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'pacific-adb-'));
+  try {
+    fs.writeFileSync(path.join(bin, 'adb'), '#!/bin/sh\nfor a in "$@"; do printf \'%s\\n\' "$a"; done\n', {mode: 0o755});
+    return execFileSync('sh', ['-c', line], {encoding: 'utf8', env: {...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`}}).trimEnd().split('\n');
+  } finally {
+    fs.rmSync(bin, {recursive: true});
+  }
+}
+
+test('device control: the documented commands are in every document, with each device tool by its full path', () => {
   for (const file of ['README.md', 'train.mjs', '../../../platform/pacific/monado/service/SIM.md']) {
     const text = fs.readFileSync(new URL(file, import.meta.url), 'utf8');
-    assert.ok(text.includes(line), file);
+    assert.ok(text.includes(simProperty), `${file} lacks the property command`);
+    assert.ok(text.includes(simFile), `${file} lacks the file command`);
     assert.ok(!/toybox setprop/.test(text), `${file} names toybox for setprop`);
+    for (const [number, line] of text.split('\n').entries()) {
+      // A command that sets or reads the property names /system/bin/toolbox setprop or /system/bin/getprop.
+      if (/setprop debug\.pacific\.sim/.test(line)) assert.match(line, /\/system\/bin\/toolbox setprop debug\.pacific\.sim/, `${file}:${number + 1}`);
+      if (/getprop debug\.pacific\.sim/.test(line)) assert.match(line, /\/system\/bin\/getprop debug\.pacific\.sim/, `${file}:${number + 1}`);
+      // A toybox tool for the mode file is named through /system/bin/toybox: the guest has no chmod, mv, rm or mkdir.
+      assert.ok(!/\b(chmod|mv|rm|mkdir) (-\w+ |\d+ )*\/data\/local\/tmp\/apptest/.test(line.replaceAll('/system/bin/toybox ', '/system/bin/toybox_')), `${file}:${number + 1} names a tool the guest lacks`);
+    }
   }
-  parse(['--plan', 'matrix', '--device', 'command', '--device-command', line]);
-  const value = name => execFileSync('sh', ['-c', commandLine(line, stateOf(name), {serial: 'PACIFICRAM'}).replace(/^adb/, 'echo')], {encoding: 'utf8'}).trim();
-  assert.equal(value('6dof+hands+controllers'), '-s PACIFICRAM shell toolbox setprop debug.pacific.sim 7');
-  const values = Object.fromEntries(manifest.matrix.states.map(name => [name, Number(value(name).split(' ').at(-1))]));
-  assert.deepEqual(values, {'3dof': 0, '3dof+controllers': 10, '3dof+hands+controllers': 14, '3dof+hands': 4,
-    '6dof+hands': 5, '6dof+hands+controllers': 7, '6dof+controllers': 3, '6dof': 1});
+  // The operator's choice between the two is one check, in the README.
+  const readme = fs.readFileSync(new URL('README.md', import.meta.url), 'utf8');
+  assert.ok(readme.includes('adb -s PACIFICRAM shell /system/bin/toolbox setprop debug.pacific.sim 0\nadb -s PACIFICRAM shell /system/bin/getprop debug.pacific.sim\n'));
+});
+
+// The lines around a run. A valid mode file wins at the runtime's start and is then the only source it reads, so a
+// property run must remove the file first. The check that picks the source may leave the property at 0, so every
+// stop clears it. am is a script that finds cmd through PATH; the lab's own scripts call cmd.
+test('device control: the operator blocks start on one source, restart through cmd, and end with both sources cleared', () => {
+  const restart = '/system/bin/cmd activity force-stop --user 0 org.freedesktop.monado.openxr_runtime';
+  const remove = '/system/bin/toybox rm -f /data/local/tmp/apptest/sim-mode /data/local/tmp/apptest/sim-mode.new';
+  const set = '/system/bin/toolbox setprop debug.pacific.sim 0';
+  const clear = '/system/bin/toolbox setprop debug.pacific.sim ""';
+  const read = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
+  const blocks = file => [...read(file).matchAll(/```sh\n([\s\S]*?)```/g)].map(m => m[1].trimEnd().split('\n'));
+  const sim = '../../../platform/pacific/monado/service/SIM.md';
+  for (const file of ['README.md', sim]) {
+    assert.ok(!/\bam force-stop/.test(read(file)), `${file} restarts through am`);
+    for (const line of blocks(file).flat()) {
+      if (/force-stop/.test(line)) assert.ok(line === restart || line === `adb -s PACIFICRAM shell ${restart}`, `${file} restarts another way: ${line}`);
+    }
+  }
+  // SIM.md: lines typed in a shell on the device.
+  const typed = blocks(sim);
+  assert.deepEqual(typed.filter(b => b.includes(set)), [[remove, set, restart]], 'the property start block');
+  const stops = typed.filter(b => b.includes(clear));
+  assert.equal(stops.length, 2, 'a stop block for each source');
+  for (const b of stops) assert.deepEqual([...b].sort(), [remove, clear, restart].sort());
+  for (const b of stops) assert.equal(b.at(-1), restart);
+  assert.equal(typed.filter(b => b.at(-1) === restart).length, 4, 'two start blocks and two stop blocks');
+  // README.md: the same from the lab host, around the trainer's line.
+  const host = line => `adb -s PACIFICRAM shell ${line}`;
+  const runs = blocks('README.md').filter(b => b.some(l => l.includes('force-stop')));
+  assert.equal(runs.length, 2, 'a run block for each source');
+  for (const b of runs) {
+    const at = b.findIndex(l => l.startsWith('node train.mjs --plan matrix --device command'));
+    assert.ok(at > 0 && b[at + 1].includes('--device-command'));
+    const before = b.slice(0, at), after = b.slice(at + 2), property = b[at + 1].includes('setprop');
+    assert.equal(before.filter(l => l === host(restart)).length, 1, 'one restart before the browser starts');
+    assert.ok(before.indexOf(host(restart)) < before.indexOf('node stage.mjs'));
+    if (property) assert.deepEqual(before.slice(0, 3), [host(remove), host(set), host(restart)]);
+    else assert.ok(!before.some(l => l.includes('setprop')), 'a file run sets no property');
+    assert.deepEqual(after, property ? [host(`'${clear}'`), host(restart)] : [host(remove), host(`'${clear}'`), host(restart)]);
+  }
+});
+
+test('device control: the property command sets the runtime simulator\'s property for every state', () => {
+  parse(['--plan', 'matrix', '--device', 'command', '--device-command', simProperty]);
+  const sent = name => adbArguments(commandLine(simProperty, stateOf(name), {serial: 'PACIFICRAM'}));
+  assert.deepEqual(sent('6dof+hands+controllers'), ['-s', 'PACIFICRAM', 'shell', '/system/bin/toolbox', 'setprop', 'debug.pacific.sim', '7']);
+  assert.deepEqual(Object.fromEntries(manifest.matrix.states.map(name => [name, Number(sent(name).at(-1))])), simValues);
+});
+
+test('device control: the file command hands the device one command with the host\'s sum in it, and that command leaves the mode file', () => {
+  parse(['--plan', 'matrix', '--device', 'command', '--device-command', simFile]);
+  const sent = name => adbArguments(commandLine(simFile, stateOf(name), {serial: 'PACIFICRAM'}));
+  // One argument after "shell": the redirection and the && are the device shell's, the number is the host's.
+  assert.deepEqual(sent('6dof+hands+controllers'), ['-s', 'PACIFICRAM', 'shell',
+    'echo 7 > /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new && ' +
+    '/system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode']);
+  const values = {};
+  const guest = fs.mkdtempSync(path.join(os.tmpdir(), 'pacific-guest-'));
+  try {
+    for (const name of manifest.matrix.states) {
+      const args = sent(name);
+      assert.equal(args.length, 4, name);
+      assert.ok(!/[$"'`\\]/.test(args[3]), `${name}: something is left for the device shell to expand`);
+      values[name] = Number(/^echo (\d+) > /.exec(args[3])[1]);
+      // The device's half, run here with the host's chmod and mv standing in for toybox's and a scratch
+      // directory for the guest's. It must leave the value and a newline, mode 644, and no .new file,
+      // also when the mode file is already there.
+      const here = args[3].replaceAll('/system/bin/toybox ', '').replaceAll('/data/local/tmp/apptest', guest);
+      assert.ok(!here.includes('/system/bin') && !here.includes('/data/'), here);
+      execFileSync('sh', ['-c', here]);
+      assert.deepEqual(fs.readdirSync(guest), ['sim-mode'], name);
+      assert.equal(fs.readFileSync(path.join(guest, 'sim-mode'), 'utf8'), `${values[name]}\n`, name);
+      assert.equal(fs.statSync(path.join(guest, 'sim-mode')).mode & 0o777, 0o644, name);
+    }
+  } finally {
+    fs.rmSync(guest, {recursive: true});
+  }
+  assert.deepEqual(values, simValues);
 });
 
 test('permissions: hand tracking is granted with vr when a load has hands, and dropped when the browser does not know it', async () => {

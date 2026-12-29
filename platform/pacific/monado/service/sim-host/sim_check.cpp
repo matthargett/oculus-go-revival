@@ -12,6 +12,14 @@
 // extensions, and EXT hand interaction. Chromium's trackpad and shoulder
 // actions, which none of the five binds, are not made. Loads the runtime
 // library directly.
+//
+//   sim_check LIBRARY off                  the driver must be as in an ordinary build
+//   sim_check LIBRARY on STEER             every mode and change, written to STEER
+//   sim_check LIBRARY edges FILE PROPERTY  a start on the file: the property is never read after it
+//   sim_check LIBRARY late FILE PROPERTY   a start on the property: a file written later is never read
+//
+// STEER, FILE and PROPERTY are the paths the runtime was given for its mode
+// file (PACIFIC_SIM_FILE) and its property stand-in (PACIFIC_SIM_PROPERTY).
 #define XR_USE_TIMESPEC 1
 #include <time.h>
 #include <openxr/openxr.h>
@@ -23,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -240,15 +249,30 @@ static Seen observe() {
     return s;
 }
 
-// The switch under test. On the device this is adb shell setprop debug.pacific.sim N.
-// Renamed into place, so a reader never finds the file empty, as a property never is.
-static void store(int mode) {
-    const std::string name = getenv("PACIFIC_SIM_FILE"), next = name + ".next";
+// The switch under test. On the device this is the operator's write of sim-mode.new, chmod and mv over
+// sim-mode, or toolbox setprop debug.pacific.sim N. Renamed into place, so a reader never finds the
+// value half written, as a property never is.
+static std::string steer;
+static void store(const std::string &name, int mode) {
+    const std::string next = name + ".new";
     FILE *f = fopen(next.c_str(), "w");
     if (!f) exit(2);
     fprintf(f, "%d\n", mode);
     fclose(f);
     if (rename(next.c_str(), name.c_str())) exit(2);
+}
+// The two halves of a rewrite in place, as echo N > sim-mode does it: the file is empty in between.
+static void cut(const std::string &name) {
+    const int fd = open(name.c_str(), O_WRONLY | O_TRUNC);
+    if (fd < 0 || close(fd)) exit(2);
+}
+static void fill(const std::string &name, int mode) {
+    const std::string text = std::to_string(mode) + "\n";
+    const int fd = open(name.c_str(), O_WRONLY);
+    if (fd < 0 || write(fd, text.data(), text.size()) != ssize_t(text.size()) || close(fd)) exit(2);
+}
+static void drop(const std::string &name) {
+    if (unlink(name.c_str())) exit(2);
 }
 
 static const char *touch = "/interaction_profiles/oculus/touch_controller";
@@ -260,9 +284,8 @@ static int kindOf(int mode, int hand) {
     return mode & 4;
 }
 
-static void step(int mode, int previous) {
-    store(mode);
-    usleep(70000);  // One 50 ms property poll.
+// The whole of what a session must see in one mode, once the runtime has polled it.
+static void expect(int mode, int previous) {
     const int before = profileEvents;
     for (int i = 0; i < 3; ++i) {
         XrResult r = syncActions();
@@ -325,9 +348,42 @@ static void step(int mode, int previous) {
     }
 }
 
+static void step(int mode, int previous) {
+    store(steer, mode);
+    usleep(70000);  // One 50 ms poll.
+    expect(mode, previous);
+}
+
+// Looks again and again for some time, more than one poll, and wants every look to show the mode: the
+// sources, the joints and the head's tracked bit. One look elsewhere is a flicker.
+static void holds(int mode, int ms, const char *why) {
+    timespec start, t;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    int looks = 0, other = 0;
+    do {
+        syncActions();
+        const Seen s = observe();
+        bool as = !!(s.viewInFloor.locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT) == !!(mode & 1);
+        for (int h = 0; h < 2; ++h) {
+            const int kind = kindOf(mode, h);
+            as &= s.selectActive[h] == (kind != 0) && s.squeeze[h] == (kind == 2) && s.grasp[h] == (kind == 4) &&
+                  s.jointsActive[h] == !!(mode & 4);
+        }
+        ++looks;
+        other += !as;
+        usleep(10000);
+        clock_gettime(CLOCK_MONOTONIC, &t);
+    } while ((t.tv_sec - start.tv_sec) * 1000 + (t.tv_nsec - start.tv_nsec) / 1000000 < ms);
+    printf("mode %2d held over %d looks in %d ms, %d elsewhere: %s\n", mode, looks, ms, other, why);
+    CHECK(other == 0 && looks > 3, "%s: %d of %d looks did not show mode %d", why, other, looks, mode);
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
-    const bool on = !strcmp(argv[2], "on");
+    const bool edges = !strcmp(argv[2], "edges"), late = !strcmp(argv[2], "late");
+    const bool on = edges || late || !strcmp(argv[2], "on");
+    if (argc < (edges || late ? 5 : on ? 4 : 3)) return 2;
+    if (on) steer = argv[3];
     void *lib = dlopen(argv[1], RTLD_NOW);
     if (!lib) {
         printf("FATAL %s\n", dlerror());
@@ -447,7 +503,7 @@ int main(int argc, char **argv) {
     CHECK(state == XR_SESSION_STATE_FOCUSED, "session state %d", state);
 
     if (!on) {
-        // Without the property the driver is as before: no sources, head at the tracking origin. That
+        // Without a mode file and a property the driver is as before: no sources, head at the tracking origin. That
         // origin is the floor, and Monado puts LOCAL 1.6 m above it, so the viewer is 1.6 m under LOCAL.
         usleep(70000);
         syncActions();
@@ -461,6 +517,47 @@ int main(int argc, char **argv) {
         CHECK(std::fabs(s.viewInLocal.pose.position.y + 1.6f) < 1e-3f, "unpatched viewer in LOCAL %f",
               s.viewInLocal.pose.position.y);
         CHECK(!(s.viewInFloor.locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT), "position not tracked");
+    } else if (edges) {
+        // The runtime started with the file at 2 and the property at 4: both valid, and different. The
+        // file gives the mode, and the property is not read again, whatever either of them does.
+        const std::string file = argv[3], property = argv[4];
+        // A controller turns with the yaw of the newest head call, which is 0 before the first one. In a
+        // walk the first mode has no source. Here it has two, so the head is asked for once beforehand.
+        syncActions();
+        observe();
+        expect(2, -1);  // The file wins.
+        store(property, 5);
+        holds(2, 200, "the property changes while the file gives the mode");
+        store(file, 7);
+        usleep(70000);
+        expect(7, 2);
+        store(property, 0);  // As the which-source check of SIM.md leaves the property.
+        cut(file);
+        holds(7, 250, "the file is empty in the middle of a rewrite in place, the property valid at 0");
+        fill(file, 5);
+        usleep(70000);
+        expect(5, 7);
+        drop(file);
+        holds(5, 250, "the file is removed, the property valid at 0");
+        store(property, 6);
+        holds(5, 150, "the property changes after the file is removed");
+        store(file, 3);  // The file steers again as soon as it is valid.
+        usleep(70000);
+        expect(3, 5);
+    } else if (late) {
+        // The runtime started with the property at 4 and no file. The property gives the mode, and a
+        // file written later is not read, whatever either of them does.
+        const std::string file = argv[3], property = argv[4];
+        syncActions();
+        observe();
+        expect(4, -1);
+        store(file, 3);
+        holds(4, 200, "a file is written after a start on the property");
+        drop(property);
+        holds(4, 250, "the property is cleared, a file valid at 3");
+        store(property, 5);
+        usleep(70000);
+        expect(5, 4);
     } else {
         // Every state, then every transition between kinds of source, in one session. 8 and 9 are
         // 0 and 1: the single-controller bit means nothing without the controller bit.
@@ -473,9 +570,10 @@ int main(int argc, char **argv) {
         }
         // Select must pulse to full scale for each kind of source, and the 6DoF head must move.
         for (int mode : {3, 5}) {
-            store(mode);
+            store(steer, mode);
             usleep(70000);
-            float low = 1, high = 0, xmin = 9, xmax = -9;
+            float low = 1, high = 0, moved = 0;
+            XrVector3f first{};
             int pressed = 0, released = 0;
             for (int i = 0; i < 110; ++i) {
                 syncActions();
@@ -483,16 +581,20 @@ int main(int argc, char **argv) {
                 low = std::fmin(low, s.select[0]);
                 high = std::fmax(high, s.select[0]);
                 ++(s.selectPressed[0] ? pressed : released);
-                xmin = std::fmin(xmin, s.viewInFloor.pose.position.x);
-                xmax = std::fmax(xmax, s.viewInFloor.pose.position.x);
+                const XrVector3f &p = s.viewInFloor.pose.position;
+                if (!i) first = p;
+                moved = std::fmax(moved, std::hypot(p.x - first.x, p.z - first.z));
                 usleep(40000);
             }
-            printf("mode %d: select range %.2f..%.2f pressed %d of %d looks, head x range %.3f..%.3f\n", mode, low,
-                   high, pressed, pressed + released, xmin, xmax);
+            printf("mode %d: select range %.2f..%.2f pressed %d of %d looks, head up to %.3f m from its first place\n",
+                   mode, low, high, pressed, pressed + released, moved);
             CHECK(low < .05f && high > .95f, "select pulses");
             // The boolean press on a float path is what gives Chromium selectstart and selectend.
             CHECK(pressed > 0 && released > 0, "press action follows the pulse");
-            CHECK(xmax - xmin > .05f, "head moves");
+            // The distance on the floor, whatever the heading the reference space was made at. The range of
+            // one axis of that space can stay near .05 m for seconds: it mixes the script's x and z, which
+            // have near frequencies. The z path alone spans .18 m in these 4.4 s, so some look is .09 m away.
+            CHECK(moved > .05f, "head moves");
         }
     }
 

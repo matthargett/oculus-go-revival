@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Scripted head position, Touch controllers and articulated hands for
-// profile training. Built only with PACIFIC_SIM=1. Present only when
+// profile training. Built only with PACIFIC_SIM=1. Present only when the
+// mode file /data/local/tmp/apptest/sim-mode or the property
 // debug.pacific.sim holds 0-15 at service start. Add 1 for 6DoF, 2 for
 // controllers, 4 for hands, 8 for the right controller alone. See SIM.md.
+#include "pacific_sim_mode.h"
 #include "xrt/xrt_device.h"
 #include "xrt/xrt_system.h"
 #include "util/u_device.h"
@@ -12,13 +14,12 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
-#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <time.h>
 #ifdef __ANDROID__
 #include <android/log.h>
-#include <sys/system_properties.h>
 #define NOTE(...) __android_log_print(ANDROID_LOG_INFO, "PacificSim", __VA_ARGS__)
 #define WARN(...) __android_log_print(ANDROID_LOG_WARN, "PacificSim", __VA_ARGS__)
 #else
@@ -27,6 +28,7 @@
 #endif
 
 namespace {
+using namespace pacific_sim_mode;
 enum { SIX = 1, CONTROLLERS = 2, HANDS = 4, ONE = 8 };
 constexpr double TAU = 6.283185307179586;
 
@@ -45,6 +47,8 @@ struct Sim {
     decltype(xrt_system_devices::get_roles) originalRoles;
     std::atomic<int64_t> polled{0};
     std::atomic<int> current{0};
+    const char *file = deviceFile;
+    int source = FROM_FILE;  // The source that gave the mode at start. The only one read after that.
     std::atomic<float> yaw{0};
     std::mutex mutex;
     int assigned = -1;
@@ -56,36 +60,16 @@ int64_t monotonic() {
     return clock_gettime(CLOCK_MONOTONIC, &ts) ? 0 : int64_t(ts.tv_sec) * 1000000000 + ts.tv_nsec;
 }
 
-// One or two decimal digits, 0 to 15. Unset and malformed values are -1.
-int stored() {
-    char v[92] = {0};
-#ifdef __ANDROID__
-    __system_property_get("debug.pacific.sim", v);
-#else
-    // Host checks name a file, which a separate service process can follow.
-    const char *name = getenv("PACIFIC_SIM_FILE");
-    if (FILE *f = name ? fopen(name, "re") : nullptr) {
-        const size_t n = fread(v, 1, 3, f);
-        if (n && v[n - 1] == '\n') v[n - 1] = 0;
-        fclose(f);
-    }
-#endif
-    int value = 0, digits = 0;
-    for (const char *c = v; *c; ++c, ++digits) {
-        if (*c < '0' || *c > '9' || digits == 2) return -1;
-        value = 10 * value + *c - '0';
-    }
-    return digits && value <= 15 ? value : -1;
-}
-
-// One property read per 50 ms on whichever caller arrives first, the
-// compositor's head-pose call included. No thread, and no lock on that path.
+// One read per 50 ms on whichever caller arrives first, the compositor's
+// head-pose call included, and only of the source that gave the mode at
+// start. No thread, and no lock on that path. When that source is not valid
+// the last value stays. The other source is not read after the start.
 int mode() {
     const int64_t now = monotonic();
     int64_t last = sim.polled.load();
     if (now - last > 50000000 && sim.polled.compare_exchange_strong(last, now)) {
-        const int next = std::max(0, stored());
-        if (sim.current.exchange(next) != next) NOTE("mode=%d", next);
+        const int next = pacific_sim_mode::next(sim.file, sim.source, sim.current.load());
+        if (sim.current.exchange(next) != next) NOTE("mode=%d source=%s", next, sourceName[sim.source]);
     }
     return sim.current.load();
 }
@@ -257,15 +241,32 @@ xrt_result_t roles(xrt_system_devices *xsysd, xrt_system_roles *out) {
 } // namespace
 
 extern "C" int pacific_sim_create(xrt_device *head, xrt_device **out) {
-    const int m = stored();
-    // Said once at every service start, whatever the property holds. Who can set a debug. property:
-    // the adb shell and system apps under enforcing policy, any process on a permissive image.
-    WARN("PACIFIC_SIM build, not for release: whoever can set debug.pacific.sim scripts the head and input "
-         "of every session (adb shell and system apps; any process when SELinux is permissive). "
-         "debug.pacific.sim %s at start, scripted devices %s",
-         m < 0 ? "is unset or not 0-15" : "is set", m < 0 ? "absent until the service restarts" : "present");
+#ifndef __ANDROID__
+    // For the host check only, which must not depend on a file under /data.
+    // The device build does not read the environment.
+    static char named[1024];
+    const char *name = getenv("PACIFIC_SIM_FILE");
+    if (name && strlen(name) < sizeof(named)) sim.file = strcpy(named, name);
+    else if (name) WARN("PACIFIC_SIM_FILE is too long and is not used");
+#endif
+    int why = 0;
+    bool property = false;
+    const int m = atStart(sim.file, &why, &property);
+    char fileSays[40] = "valid";
+    if (why > 0) snprintf(fileSays, sizeof(fileSays), "not usable (errno %d)", why);
+    if (why < 0) snprintf(fileSays, sizeof(fileSays), "not usable (not 0-15)");
+    // Said once at every service start, whatever the two sources hold. Who can write the file: its
+    // owner, root, and whoever may write its directory. Who can set a debug. property: the adb shell
+    // and system apps under enforcing policy, any process on a permissive image.
+    WARN("PACIFIC_SIM build, not for release: whoever can write %s or set debug.pacific.sim scripts the head "
+         "and input of every session (the file: its owner, root and whoever can write its directory; the "
+         "property: adb shell and system apps, any process when SELinux is permissive). At start: file %s, "
+         "property %s, mode source %s, scripted devices %s",
+         sim.file, fileSays, property ? "valid" : "unset or not 0-15", m < 0 ? "none" : sourceName[sourceOf(m)],
+         m < 0 ? "absent until the service restarts" : "present");
     if (m < 0) return 0;
-    sim.current = m;
+    sim.current = modeOf(m);
+    sim.source = sourceOf(m);
     sim.polled = monotonic();
     u_tracking_origin_init(&sim.origin, XRT_TRACKING_TYPE_OTHER, "Pacific script");
     sim.originalPose = head->get_tracked_pose;
@@ -284,7 +285,7 @@ extern "C" int pacific_sim_create(xrt_device *head, xrt_device **out) {
     // Static for the life of the service. The per-frame flag is what moves.
     head->supported.position_tracking = true;
     for (int i = 0; i < 4; ++i) out[i] = &(sim.part[i] = create(i & 1, i < 2))->base;
-    NOTE("mode=%d", m);
+    NOTE("mode=%d source=%s", modeOf(m), sourceName[sim.source]);
     return 4;
 }
 
