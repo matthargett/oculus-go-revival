@@ -99,18 +99,22 @@ machines and puts the files on a pre-release: round 1 is the plain and
 profile-recording builds with the conformance tools, round 2 the
 optimised builds (Chrome's levels, Os, O2, O3, and rung 0) from the
 `go-*.profraw` files attached to that release, merged by
-`tools/merge-profiles.sh` (it scales the two clients' counts up to the
-conformance runner's total, so that the frame loop is not ranked cold
-beside 40 minutes of shader compiling). Each job is
+`tools/merge-profiles.sh`. Which profiles count, and how much, is in
+`ci/profile-weights`: the two clients drawing frames count equally and
+the conformance runner's profile is left out, because the builds are
+meant to be trained on frames and not on the test suite. Each job is
 `tools/ci-build.sh`. Start a round from the Actions page, or by changing
 `ci/request` on the branch the workflow names. It reports on the
-branch's pull request. Written 28 December 2026 and not yet seen to
-complete a run.
+branch's pull request. Round 2 completed on 29 December 2026 in about
+70 minutes, from the two clients' headset profiles.
 
 `tools/profile-cts.sh` runs the instrumented runner on the headset over
 `adb`, one process per line of `tools/profile-queries.txt`, and pulls
 the profile back. Tested against the off-headset rig with a stand-in
-`adb`; not yet run on a headset.
+`adb`. Its one headset run (Gate 14) failed: the lab's `adb` bridge
+starts a shell without `timeout` and `grep`, and 26 of the 67 queries
+it started exited 127. Its output is not used for training (weight 0),
+so this has not been fixed.
 
 The script was first run end to end on 28 December 2026, on a 4-core
 x86-64 Linux machine with 15 GB of memory. The checkout is 11 GB and one

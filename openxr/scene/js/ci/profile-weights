@@ -1,0 +1,8 @@
+# Which recorded profiles train an "optimize" build, and how much each group counts.
+# One group per line: a file pattern inside the profile directory, then a weight.
+# Each group with a weight above 0 is merged and scaled so that its share of all counts is
+# weight / (sum of weights). Weight 0 leaves the group out.
+# The conformance runner is left out: the builds are trained on frames, not on the test suite.
+go-p3-*.profraw   1
+go-pjs-*.profraw  1
+go-cts-*.profraw  0
