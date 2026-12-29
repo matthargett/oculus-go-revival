@@ -21,22 +21,24 @@ constexpr const char *sourceName[2] = {"file", "property"};
 // warp-deadline-enabled (pacific_ipc.h, pacific_deadline.h).
 constexpr char deviceFile[] = "/data/local/tmp/apptest/sim-mode";
 
-// One or two decimal digits, 0 to 15. Anything else is -1.
+// One to four decimal digits, 0 to 1023: ten bits, of which pacific_sim.cpp
+// gives a meaning to six. Anything else is -1.
+constexpr int top = 1023;
 inline int parse(const char *v, long n) {
-    if (n < 1 || n > 2) return -1;
+    if (n < 1 || n > 4) return -1;
     int value = 0;
     for (long i = 0; i < n; ++i) {
         if (v[i] < '0' || v[i] > '9') return -1;
         value = 10 * value + v[i] - '0';
     }
-    return value <= 15 ? value : -1;
+    return value <= top ? value : -1;
 }
 
 // At most 15 bytes and one optional trailing newline. Three system calls, no
 // stdio and no allocation: the caller can be the compositor's head-pose call.
 // A missing, empty, longer, non-numeric, out-of-range or unreadable file, a
 // directory and a symbolic link are all -1. *why says which: 0 for a value,
-// the errno of open or read, -1 for content that is not 0 to 15.
+// the errno of open or read, -1 for content that is not 0 to 1023.
 inline int fromFile(const char *path, int *why = nullptr) {
     char v[16];
     int value = -1, reason = -1;
@@ -69,9 +71,10 @@ inline int fromProperty() {
 inline int from(int source, const char *file) { return source == FROM_FILE ? fromFile(file) : fromProperty(); }
 
 // What atStart found: a mode and the source that gave it, in one integer.
-inline int pack(int source, int mode) { return source << 4 | mode; }
-inline int modeOf(int packed) { return packed & 15; }
-inline int sourceOf(int packed) { return packed >> 4 & 1; }
+// The source sits above the ten bits of the mode.
+inline int pack(int source, int mode) { return source << 10 | mode; }
+inline int modeOf(int packed) { return packed & top; }
+inline int sourceOf(int packed) { return packed >> 10 & 1; }
 
 // At service start the file wins when both are valid. -1 when neither is,
 // and then the driver stays as in an ordinary build.

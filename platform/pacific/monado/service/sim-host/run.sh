@@ -4,7 +4,9 @@
 # Applies the patches build.sh applies, swaps the IMU socket for a synthetic
 # packet thread, and runs an OpenXR client shaped like Chromium's back end,
 # in process and across the IPC, steered through the mode file and through a
-# stand-in for the property.
+# stand-in for the property. The same client then runs once more each way
+# with what Chromium does not ask for: the PS VR2 Sense's own profile, the
+# gamepad's, and haptic outputs.
 # Nothing is written outside the output directory. See ../SIM.md.
 set -euo pipefail
 umask 077
@@ -87,12 +89,42 @@ notice() {  # Log, devices, what the start line says of the sources.
     grep -q "At start: $3, scripted devices" "$1" || bad "start notice does not say: $3"
 }
 modes() { grep '^PacificSim mode=' "$1" | cut -d' ' -f2- | tr '\n' ' ' | sed 's/ $//' || true; }
-# Every mode line of a walk names the source that steered it: the start and 38 changes.
-walked() {  # Log, source.
-    local n
+# Every mode line of a walk names the source that steered it: the start, and each write the client
+# counted as a change. The client says how many those were in its last line but one.
+walked() {  # Runtime log, source, client log.
+    local n want
     n=$(grep -c "^PacificSim mode=[0-9]* source=$2\$" "$1" || true)
+    want=$(sed -n 's/^wrote [0-9]* modes, \([0-9]*\) of them a change$/\1/p' "$3")
+    want=$((${want:--2} + 1))
     echo "$(basename "$1") has $n mode lines from the $2, $(grep -c '^PacificSim mode=' "$1" || true) in all"
-    [[ $n == 39 && $(grep -c '^PacificSim mode=' "$1") == 39 ]] || bad "expected 39 mode lines, all from the $2"
+    [[ $n == "$want" && $(grep -c '^PacificSim mode=' "$1") == "$want" ]] || bad "expected $want mode lines, all from the $2"
+}
+# A vibration reaches the device that holds the role, and the runtime says so, at most once a second
+# for each output. Chromium has no haptic action at the pin, so its walk leaves no such line.
+outputs() {  # Runtime log, yes or no.
+    local n=0 each
+    for each in 'left PS VR2 Sense" name=0xc000' 'right PS VR2 Sense" name=0xc000' 'Xbox gamepad" name=0x6000' \
+        'Xbox gamepad" name=0x6100' 'Xbox gamepad" name=0x6200' 'Xbox gamepad" name=0x6300'; do
+        ! grep -q "^PacificSim output device=\"Scripted $each type=0 amplitude=0.50 calls=1\$" "$1" || n=$((n + 1))
+    done
+    echo "$(basename "$1") has the first vibration of $n of 6 outputs, $(grep -c '^PacificSim output' "$1" || true) output lines in all"
+    if [[ $2 == yes ]]; then
+        [[ $n == 6 ]] || bad "expected a line for each Sense and for the gamepad's four outputs"
+        ! grep '^PacificSim output' "$1" | grep -q Touch || bad "a Touch has no output"
+    else
+        ! grep -q '^PacificSim output' "$1" || bad "an output line without a haptic action"
+    fi
+}
+# What a run shows beyond its failures and its last line. The first walk shows what was suggested, what
+# a Sense is bound to, and the measurements. The patched runs show theirs.
+shown() {
+    case $1 in
+    on-file) echo '^(suggest |not suggested|[0-9]+ of Chromium|runtime lists|mode +[0-9]+ held|mode [0-9]+[:,] [^p])';;
+    patched) echo '^(suggest .*(sense|xbox)|device [0-9]|mode +[0-9]+:|mode [0-9]+, |gamepad through)';;
+    ipc-file) echo '^(mode +[0-9]+ held|mode +[0-9]+:|mode [0-9]+, )';;
+    ipc-patched) echo '^(mode [0-9]+[:,] [^p]|gamepad through)';;
+    *) echo '^mode +[0-9]+ held';;
+    esac
 }
 # What sim_check's edges and late runs must leave in the log, and nothing else: no line for a source
 # that went away, and none from the source that did not give the mode at start, which is not read.
@@ -114,8 +146,7 @@ process() {  # Name, then the client's arguments after the library.
     shift
     "$client" "$d/OFF/$lib" "$@" >"$d/$name.log" 2>"$d/$name.err" || status=1
     grep '^FAIL ' "$d/$name.log" | cut -c1-170 || true
-    # The suggestions are the same in every run, so they are shown once.
-    grep -E "^(mode +[0-9]+ held$([[ $name == on-file ]] && echo '|suggest '))" "$d/$name.log" || true
+    grep -E "$(shown "$name")" "$d/$name.log" || true
     tail -1 "$d/$name.log"
     # The scripted position has to sit on a predicted orientation, as on the device (pacific.cpp, prediction.hpp).
     grep '^HostHead ' "$d/$name.err" || true
@@ -147,10 +178,11 @@ served() {  # Name, then the client's arguments after the library. The log is $d
     kill "$server" "$hold" 2>/dev/null || true
     wait "$server" 2>/dev/null || true
     # Every mode of a walk is shown once, for the file. The other runs show their failures and what held.
-    grep -E "^(FAIL |mode +[0-9]+ held$([[ $name == ipc-file ]] && echo '|mode +[0-9]+:'))" "$d/$name.log" | cut -c1-170 || true
+    grep '^FAIL ' "$d/$name.log" | cut -c1-170 || true
+    grep -E "$(shown "$name")" "$d/$name.log" || true
     tail -1 "$d/$name.log"
 }
-none='file not usable (errno 2), property unset or not 0-15, mode source none'
+none='file not usable (errno 2), property unset or not 0-1023, mode source none'
 
 echo "== in process, no file and no property"
 sources - -
@@ -158,25 +190,32 @@ inert off "$none"
 echo "== in process, no file, and the property not named at all"
 (unset PACIFIC_SIM_PROPERTY; inert unnamed "$none"; exit $status) || status=1
 echo "== in process, file malformed at start"
-sources '16\n' -
-inert bad-file 'file not usable (not 0-15), property unset or not 0-15, mode source none'
+sources '1024\n' -
+inert bad-file 'file not usable (not 0-1023), property unset or not 0-1023, mode source none'
 echo "== in process, file empty at start"
 sources '' -
-inert empty-file 'file not usable (not 0-15), property unset or not 0-15, mode source none'
+inert empty-file 'file not usable (not 0-1023), property unset or not 0-1023, mode source none'
 echo "== in process, property malformed at start"
-sources - '16\n'
+sources - '1024\n'
 inert bad-property "$none"
 
 echo "== in process, steered by the file"
 sources '0\n' -
 process on-file on "$PACIFIC_SIM_FILE"
-notice "$d/on-file.err" present 'file valid, property unset or not 0-15, mode source file'
-walked "$d/on-file.err" file
+notice "$d/on-file.err" present 'file valid, property unset or not 0-1023, mode source file'
+walked "$d/on-file.err" file "$d/on-file.log"
+outputs "$d/on-file.err" no
 echo "== in process, steered by the property"
 sources - '0\n'
 process on-property on "$PACIFIC_SIM_PROPERTY"
 notice "$d/on-property.err" present 'file not usable (errno 2), property valid, mode source property'
-walked "$d/on-property.err" property
+walked "$d/on-property.err" property "$d/on-property.log"
+echo "== in process, a client that also asks for the Sense's profile, the gamepad and haptics"
+sources '0\n' -
+process patched patched "$PACIFIC_SIM_FILE"
+notice "$d/patched.err" present 'file valid, property unset or not 0-1023, mode source file'
+walked "$d/patched.err" file "$d/patched.log"
+outputs "$d/patched.err" yes
 echo "== in process, both valid and different at start: the file gives the mode, the property is not read"
 sources '2\n' '4\n'
 process edges edges "$PACIFIC_SIM_FILE" "$PACIFIC_SIM_PROPERTY"
@@ -191,13 +230,20 @@ said "$d/late.err" "$late"
 echo "== service process and IPC client, steered by the file"
 sources '0\n' -
 served ipc-file on "$PACIFIC_SIM_FILE"
-notice "$d/ipc-file.service" present 'file valid, property unset or not 0-15, mode source file'
-walked "$d/ipc-file.service" file
+notice "$d/ipc-file.service" present 'file valid, property unset or not 0-1023, mode source file'
+walked "$d/ipc-file.service" file "$d/ipc-file.log"
+outputs "$d/ipc-file.service" no
 echo "== service process and IPC client, steered by the property"
 sources - '0\n'
 served ipc-property on "$PACIFIC_SIM_PROPERTY"
 notice "$d/ipc-property.service" present 'file not usable (errno 2), property valid, mode source property'
-walked "$d/ipc-property.service" property
+walked "$d/ipc-property.service" property "$d/ipc-property.log"
+echo "== service process and IPC client that also asks for the Sense's profile, the gamepad and haptics"
+sources '0\n' -
+served ipc-patched patched "$PACIFIC_SIM_FILE"
+notice "$d/ipc-patched.service" present 'file valid, property unset or not 0-1023, mode source file'
+walked "$d/ipc-patched.service" file "$d/ipc-patched.log"
+outputs "$d/ipc-patched.service" yes
 echo "== service process and IPC client, both valid and different at start: the file gives the mode"
 sources '2\n' '4\n'
 served ipc-edges edges "$PACIFIC_SIM_FILE" "$PACIFIC_SIM_PROPERTY"

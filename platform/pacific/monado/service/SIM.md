@@ -5,7 +5,8 @@ does not support yet. The browser's profile-guided build is to be trained
 on engine pages in 3DoF and 6DoF, with and without hands, with and without
 controllers. The browser's own OpenXR input code runs only when the runtime
 presents those devices. This variant makes the runtime present them from a
-script.
+script. It can also present a pair of PS VR2 Sense controllers in place of
+the Touch controllers, and an Xbox gamepad in the runtime's gamepad role.
 
 **Never ship or stage this build for a user. Whoever can write one file
 under `/data/local/tmp/apptest/` or set one `debug.` property drives the
@@ -77,19 +78,24 @@ ordinary one. With it:
   shows it after the copy has lost its file name. Not run: no build tools here.
 - The service writes one warning under the `PacificSim` tag at every
   start, whatever the two sources hold:
-  `PACIFIC_SIM build, not for release: whoever can write /data/local/tmp/apptest/sim-mode or set debug.pacific.sim scripts the head and input of every session (the file: its owner, root and whoever can write its directory; the property: adb shell and system apps, any process when SELinux is permissive). At start: file valid, property unset or not 0-15, mode source file, scripted devices present`
+  `PACIFIC_SIM build, not for release: whoever can write /data/local/tmp/apptest/sim-mode or set debug.pacific.sim scripts the head and input of every session (the file: its owner, root and whoever can write its directory; the property: adb shell and system apps, any process when SELinux is permissive). At start: file valid, property unset or not 0-1023, mode source file, scripted devices present`
   (measured on the host, where the path is the host check's: one such
   line per start, in process and in the service process). The end of the
   line says what each source held: `file valid`, `file not usable (errno 2)`
   for a missing file, `(errno 13)` for one the service may not read,
-  `(not 0-15)` for any other content; `property valid` or
-  `property unset or not 0-15`; `mode source file`, `property` or `none`;
+  `(not 0-1023)` for any other content; `property valid` or
+  `property unset or not 0-1023`; `mode source file`, `property` or `none`;
   `scripted devices present` or `absent until the service restarts`.
 
 ## The mode and its two sources
 
-The mode is a decimal value from 0 to 15, written with one or two digits.
-It has two sources with one meaning:
+The mode is a decimal value from 0 to 1023, written with one to four
+digits. Zeros in front count as digits: `007` is 7 and `00007` is not a
+value. Before the Sense and the gamepad were added the range was 0 to 15
+in one or two digits. The values 0 to 15 mean what they meant then. `16`,
+which was not a value then, is one now and presents what 0 does. The
+example of a value out of range is now `1024`. The mode has two sources
+with one meaning:
 
 - The mode file `/data/local/tmp/apptest/sim-mode`, which holds the value
   and at most one newline after it. This is the source for the lab guest,
@@ -110,11 +116,14 @@ The driver looks at both when the service starts.
 
 - Neither valid at start: the driver is as in an ordinary build for the
   life of that service process. No device is added and no call is wrapped
-  (measured on the host with no file, a file holding `16`, an empty file
-  and a property holding `16`: no input source, viewer at the tracking
-  origin, position untracked, hand tracker creation refused).
-- Either valid at start: two Touch controllers and two hands are added
-  beside the IMU head, and the mode may be changed while sessions run.
+  (measured on the host with no file, a file holding `1024`, an empty
+  file and a property holding `1024`: no input source, viewer at the
+  tracking origin, position untracked, hand tracker creation refused).
+- Either valid at start: seven devices are added beside the IMU head, two
+  Touch controllers, two hands, two PS VR2 Sense controllers and one Xbox
+  gamepad, and the mode may be changed while sessions run. The mode says
+  which of them hold a role. The others stay in the device list without
+  one, whatever the mode.
   When both are valid the file gives the mode (measured on the host: file
   2, property 4, the session sees 2).
 
@@ -152,8 +161,11 @@ What follows from that:
 - Whoever writes the file in place must write the value with one
   `write`, as `echo` does. The newline is optional, so the `1` of a `15`
   that arrives one byte at a time is read as mode 1 (a reviewer's
-  measurement with a scratch writer, not in the committed check). The
-  commands below are not affected.
+  measurement with a scratch writer, not in the committed check). With
+  values of three and four digits there are more such moments: the `1`
+  and the `14` of a `146` are modes too (inferred from the same rule; the
+  committed check rewrites `146` with one `write` and never sees them).
+  The commands below are not affected.
 - A FIFO of that name is read as a file is: without a writer it gives no
   value and does not hold the reader (measured on the host), and a value
   written into it is taken (a reviewer's measurement, not in the
@@ -165,6 +177,15 @@ What follows from that:
 | 2 | Controllers. `oculus/touch_controller` devices hold the hand roles. |
 | 4 | Hands. Both hand trackers are active. A hand whose role no controller holds is an input source too, as `ext/hand_interaction_ext`. |
 | 8 | With 2: only the right controller is there, as on a headset with one controller. The left role goes to the left hand when 4 is set, to nothing otherwise. Without 2 it changes nothing. |
+| 16 | With 2: the controllers are PS VR2 Sense devices (`XRT_DEVICE_PSSENSE`, profile `mndx/pssense_controller_mndx`) in place of the Touch ones. 8 then leaves the right Sense alone. Without 2 it changes nothing. |
+| 32, 64 | Kept for further kinds of controller. With either set, with or without 16, the controllers are the Touch ones. |
+| 128 | The Xbox gamepad (`XRT_DEVICE_XBOX_CONTROLLER`, profile `microsoft/xbox_controller`) holds the runtime's gamepad role. Without it nothing holds that role. It does not depend on the other bits. |
+| 256, 512 | No meaning. Taken and ignored. |
+
+Values with a Sense or the gamepad, as the host check walks them: 18 a
+Sense pair in 3DoF, 19 in 6DoF, 22 a Sense pair with tracked hands, 26
+the right Sense alone, 128 the gamepad and nothing else, 146 a Sense pair
+and the gamepad, 130 a Touch pair and the gamepad.
 
 The head is at (0, 1.6, 0) m in every value, 0 included. An ordinary build
 leaves it at the tracking origin, which Monado treats as the floor, with
@@ -187,7 +208,11 @@ means no pose.
 
 The trainer's states map as: 3DoF 0, 3DoF and its one controller 10, with
 hands as well 14, 3DoF hands 4, 6DoF hands 5, 6DoF hands and two
-controllers 7, 6DoF two controllers 3, 6DoF 1.
+controllers 7, 6DoF two controllers 3, 6DoF 1. A state whose controllers
+are Sense devices is the same sum plus 16: one Sense in 3DoF 26, with
+hands as well 30, a Sense pair in 6DoF 19, with hands as well 23. A state
+with the gamepad in its role is its sum plus 128. Taking a Sense pair
+away and putting it back is 19, 1, 19.
 
 ## Operator commands
 
@@ -296,6 +321,9 @@ echo 7 > /data/local/tmp/apptest/sim-mode.new
 /system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new
 /system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode
 ```
+
+Every value of the table goes the same way, with its number in the
+`echo`: 19 for a Sense pair in 6DoF, 147 for the gamepad as well.
 
 Stop. Removing the file alone changes nothing in a running service, so
 the service is stopped as well. The second line clears a property the
@@ -416,11 +444,11 @@ operator should be able to replace it.
   `__system_property_get`. A poll reads one source only, the one that
   gave the mode at start, also when that source is not valid.
   - Measured on the host by `sim-host/mode_check.cpp`, 200000 reads
-    each, x86-64 Linux, ext4: a valid file takes a median of 1337 ns per
-    poll (99th percentile 2339 ns), a missing file 653 ns (1028 ns). Each
-    figure includes two clock readings, 29 ns together. Over fifteen runs
-    of the check on that host that day, this one included, the medians
-    were 940 to 1397 ns and 628 to 895 ns.
+    each, x86-64 Linux, ext4: a valid file takes a median of 1018 ns per
+    poll (99th percentile 1482 ns), a missing file 699 ns (956 ns). Each
+    figure includes two clock readings, 21 ns together. Over fifteen runs
+    of the check on that host that day, before the range was widened, the
+    medians were 940 to 1397 ns and 628 to 895 ns.
   - Not measured on the device. Inferred: a few microseconds, at most 20
     times a second, on a thread with a deadline of milliseconds.
   - These calls can wait. `O_NONBLOCK` keeps a FIFO of that name from
@@ -430,15 +458,41 @@ operator should be able to replace it.
     Inferred, not measured: on a `/data` backed by flash an `open` whose
     directory entry is not cached can wait for storage, and under memory
     pressure so can any of the three.
-- Head and device positions are functions of the time asked for. A
+- Head and device positions are functions of the time asked for, and so
+  are a Sense's roll and the angular velocity that goes with it. Two
+  callers that ask for the same time get the same pose (measured on the
+  host, where the head keeps one heading: a second thread and the first
+  asked for both grips and the viewer's position at the same eight times,
+  30 ms apart and at once, in values 3, 5, 18, 19 and 22, and every
+  number came back the same). What that comparison can see depends on
+  how the client runs. In process the two threads call the driver
+  themselves, so it fails on a pose that depends on the caller and on
+  one that depends on the moment of the call. Over the IPC it fails on
+  the second only: every call of a client waits for its reply under the
+  connection's one mutex, and the service answers a client on one thread
+  (read: Monado at the pin, `src/xrt/ipc/shared/proto.py:71-73`,
+  `src/xrt/ipc/server/ipc_server_process.c:1106`), so both threads of
+  the client reach the driver on the same service thread. Both cases are
+  measured, [below](#host-check). Two callers on two service threads,
+  which is two client processes on one service, are not tested. A
   controller or hand also turns with the yaw of the newest head call by
-  any thread, so its pose depends a little on who asked for the head last.
-  Before the first head call that yaw is 0 (measured on the host: a
-  controller located before any head call sat 0.2 m to the side of its
-  place).
+  any thread, so on a head that turns its pose depends a little on who
+  asked for the head last. That part is not
+  a function of the time asked for, the host check does not exercise it,
+  and a Sense's angular velocity leaves it out. Before the first head
+  call that yaw is 0 (measured on the host: a controller located before
+  any head call sat 0.2 m to the side of its place).
+- Buttons, triggers and thumbsticks are functions of the time of the
+  `xrSyncActions` that reads them, not of a time asked for. Every script
+  is periodic in the monotonic clock. None starts when a mode is written
+  or a session begins, so a window sees each control from wherever its
+  period happens to be.
 - A change of roles steps the role generation, so a session rebinds at its
   next `xrSyncActions` and gets `XrEventDataInteractionProfileChanged`
-  when the kind of source in a hand changes.
+  when the interaction profile a hand reports changes. A Sense in place
+  of a Touch is a change of roles and, for a client with Chromium's
+  suggestions, no change of profile and no event
+  ([below](#a-sense-or-the-gamepad-in-chromium)).
 - When a source goes away its interaction profile stays reported and its
   actions go inactive. Chromium makes an input source only while the
   trigger action is active (read: Chromium at the browser's pin,
@@ -447,11 +501,182 @@ operator should be able to replace it.
   its yaw and position. Select and squeeze pulse every 4 and 6 seconds,
   the thumbstick circles, and the menu and system buttons are never
   pressed (Chromium ends the session on menu: `openxr_input_helper.cc:129-135`).
+  A Touch's script is the one it had before the Sense was added: its
+  thumbstick circles at 0.3 of full deflection, x and a are pressed once
+  in 10 s, y and b never, and its grip has no velocity (measured on the
+  host in value 3).
+- A device that holds no role is still in the device list. A client that
+  enumerates devices through `XR_MNDX_xdev_space` finds the head and all
+  seven scripted devices in every value (measured on the host).
 - A 3DoF controller reports an estimated position, a 6DoF one a tracked
   one, a hand always a tracked one.
 - `XrSystemProperties` report position tracking and hand tracking for the
   life of the service, in every value. Chromium does not read them.
 - Switching 1 on or off moves the head by up to about 0.2 m in one step.
+
+### The PS VR2 Sense script
+
+A Sense sits where a Touch would and moves along the same path. What
+differs:
+
+| Control | Period | What it does |
+| --- | --- | --- |
+| Thumbstick | 2 s | A full circle at full deflection. Touched all the time, never clicked. |
+| Trigger | 4 s | The Touch's pulse: 0 to 1 and back in 0.6 s. Touched while above 0. The proximity value rises over the 0.2 s before the pulse, stays at 1 during it and falls over the 0.2 s after; the proximity flag is set above 0.7, the real driver's threshold (read: `src/xrt/drivers/pssense/pssense_driver.c:1405, 1410` at the pin). |
+| Squeeze | 6 s | A click while the Touch's squeeze pulse is above 0.5, which is 0.6 s, and a touch while it is above 0, which is 0.9 s. Proximity as the trigger's, over 0.3 s before and after. A Sense has no squeeze value. |
+| Square and triangle on the left, cross and circle on the right | 10 s | Each touched for 3 s and pressed for the 1.5 s in the middle of that. The two buttons of a hand are half a period apart. |
+| Wrist roll | 5 s | ±0.5 rad about the controller's own z axis, with the angular velocity of that roll on the grip and aim poses and the angular-velocity flag set. No linear velocity. |
+| PS, share, options, thumbstick click | | Never pressed. |
+
+The two hands are half a period apart in every control. A window of 12 s
+holds a whole press of every control wherever it opens: the longest
+period is 10 s and its press 1.5 s. Measured on the host over one window
+of 12 s in value 19, in process and over the IPC, for each hand: trigger
+from 0 to 1 with a touch around each press, squeeze at 0 and 1 and
+nothing between, thumbstick in all four quarters at a deflection of 1,
+both face buttons pressed and released and touched without a press, the
+grip more than 0.02 m from where it was at the first look, and an
+angular velocity of up to 0.63 rad/s that stays within 0.001 rad/s of
+the turn of the pose over the next 2 ms. How far the grip moves depends
+on the moment the window opens. The check asks for more than 0.02 m,
+which is what the trainer's check for a Sense asks. In the 64 lines of
+the runs made that day, the review's included, it was 0.249 to 0.505 m.
+
+A Sense has the real driver's 25 inputs and its two outputs, vibration
+and trigger feedback (read: `src/xrt/drivers/pssense/pssense_driver.c:70-94,
+1817-1818` at the pin). The trigger feedback is declared because the
+real driver declares it. No client can reach it at this pin: the Sense's
+profile has one output path, `/output/haptic`, bound to the vibration
+(read: `src/xrt/auxiliary/bindings/bindings.json:4444-4453`), and the
+name of the trigger feedback is in no binding (measured: `grep -rn
+TRIGGER_FEEDBACK src/xrt/auxiliary/bindings` finds nothing, and every
+output line of a Sense in the `patched` runs says `name=0xc000`, the
+vibration). Reaching it takes an output path bound to that name in
+Monado's table. The Touch devices have no output, as before.
+
+### The gamepad
+
+Value 128 gives the runtime's gamepad role to a device named
+`XRT_DEVICE_XBOX_CONTROLLER`. A client reaches it at `/user/gamepad` with
+the profile `microsoft/xbox_controller`, the only one Monado binds to
+that device: no rebinding has it as a target (read:
+`src/xrt/auxiliary/bindings/rebindings/` at the pin).
+
+- Its script has a round of 8 s in four quarters. For the first second
+  of a quarter these are down: a, d-pad up, the left shoulder and the
+  left thumbstick's click in the first; b, d-pad right, the right
+  shoulder and the right thumbstick's click in the second; x and d-pad
+  down in the third; y and d-pad left in the fourth. Menu and view are
+  never pressed. The left thumbstick circles in 2 s and the right in
+  4 s, both at full deflection. The right trigger pulses every 4 s and
+  the left every 6 s.
+- It has four outputs: the two motors and the two trigger motors.
+- It has no pose in that profile. Through `XR_MNDX_xdev_space` it gives
+  an orientation that rolls ±0.5 rad in 5 s, with the angular velocity of
+  that roll, and no tracked position.
+- Nothing vibrates on any scripted device. An output call succeeds, and
+  the service writes at most one line per output and second under the
+  `PacificSim` tag:
+  `output device="Scripted Xbox gamepad" name=0x6000 type=0 amplitude=0.50 calls=1`.
+
+Measured on the host with a client that suggests the Xbox profile, in
+process and over the IPC: `/user/gamepad` reports
+`microsoft/xbox_controller` from the first value with 128 on, all 18
+actions are active with 128 and inactive without it, the profile stays
+reported after the gamepad has gone, 12 of 12 buttons were seen down and
+up in 8.5 s with no two of a group together, and a vibration on each of
+the four outputs reached the device.
+
+### A Sense or the gamepad in Chromium
+
+Chromium at the pin knows neither. What follows for a Sense is measured
+on the host up to the OpenXR calls and read in Chromium's source from
+there. **What a page sees is inferred until a browser has run on this
+build.**
+
+Measured on the host with the client of the host check, which suggests
+Chromium's bindings for the eleven of its twelve profiles this runtime
+takes (it does not list `XR_MSFT_hand_interaction`, the twelfth's
+extension):
+
+- A Sense reports the interaction profile
+  `/interaction_profiles/oculus/touch_controller`, in each hand. Monado
+  gives a device the bindings suggested for its own profile, or else
+  those of a profile it has a rebinding from (read:
+  `src/xrt/state_trackers/oxr/actions/oxr_resolver_for_profiles.c:122-169`).
+  Chromium does not suggest the Sense's profile. It suggests two that
+  Monado can rebind to a Sense, Touch and the simple controller (read:
+  `src/xrt/auxiliary/bindings/rebindings/50-touch_controller.json:178-213`,
+  `80-simple_controller.json`), and the Touch one is taken.
+- Of Chromium's buttons a Sense has the trigger, squeeze, thumbstick and
+  both face buttons, and the left one a menu action that is never
+  pressed. It has no thumb rest; a Touch has one. Square and triangle
+  come as x and y, cross and circle as a and b.
+- The squeeze value is 0 or 1 and nothing between, since it is bound to
+  the Sense's squeeze click.
+- The grip located in `LOCAL` with a velocity chained, as Chromium asks
+  (read: `device/vr/openxr/openxr_controller.cc:617-620`), has the
+  angular flag alone, and the angular velocity agrees with the turn of
+  the pose.
+- Putting a Sense in place of a Touch or a Touch in place of a Sense
+  sends no profile-changed event, and neither does taking a Sense away
+  and putting it back (values 2, 18, 2 and 19, 1, 19).
+- With 128 on, `/user/gamepad` reports no profile, and nothing else
+  changes.
+
+Read in Chromium at the pin, and from that predicted for a page in
+`6dof+sense`, value 19:
+
+- Two input sources, left and right, with `profiles`
+  `["oculus-touch", "generic-trigger-squeeze-thumbstick"]`: the Touch
+  strings for a system name Chromium's table does not name (read:
+  `device/vr/openxr/openxr_interaction_profiles.cc:76-77`,
+  `openxr_path_helper.cc:58-89`). Nothing tells the page that the
+  controller is a Sense. A page that draws controllers from the profile
+  draws a Touch.
+- A gamepad with the `xr-standard` mapping and six buttons: trigger,
+  squeeze, a placeholder for the touchpad, thumbstick, then square or
+  cross and triangle or circle (read: `openxr_controller.cc:472-548`,
+  `device/vr/util/xr_standard_gamepad_builder.cc:31-71`). The scripted
+  Touch gives seven, the last one its thumb rest. Four axes, of which
+  the last two are the thumbstick.
+- The grip pose's `angularVelocity` is set and its `linearVelocity` is
+  not (read: `device/vr/openxr/openxr_util.cc:151-171`).
+- No haptic actuator: an XR input source's gamepad has none in Chromium
+  (read: `third_party/blink/renderer/modules/xr/xr_input_source.h:82-88`).
+- Nothing of the trigger's proximity, the squeeze's touch and proximity,
+  or the PS, share and options buttons: Chromium's Touch bindings have
+  no action for them.
+- In `3dof+sense`, value 26, one source, the right one.
+
+Not established:
+
+- Any of the page's side. No browser has run on this build.
+- What a page sees when a Sense takes a Touch's place inside a session.
+  The runtime sends no event, the interaction profile does not change
+  and the button count does. Blink's handling of that was not read.
+- Whether Chromium's own order of calls gives the binding the host's
+  client measured. The client restates Chromium's bindings from its
+  tables; it is not Chromium.
+- A real Sense. The scripted device has the real driver's input names
+  and device name, and none of its tracking, timing or data.
+
+The gamepad gives an unpatched Chromium no input source. Chromium makes
+input sources for `/user/hand/left` and `/user/hand/right` only (read:
+`device/vr/openxr/openxr_controller.cc:38-40`) and suggests no binding
+on `/user/gamepad`. Inferred, not run: it is not in
+`navigator.getGamepads()` either, since it is a device of the runtime
+and not one of Android's input devices. A page sees it when the browser gains an action set for
+`/user/gamepad` with the `microsoft/xbox_controller` profile and a third
+input source made from it. A page sees a Sense as a Sense when the
+browser gains the `mndx/pssense_controller_mndx` profile behind
+`XR_MNDX_psvr2_interaction`, which this runtime lists. Neither change is
+in this tree. The host check's second client makes both sets of
+suggestions, to show what the runtime then gives: the Sense reports its
+own profile, a Touch for a Sense is a profile change with its event, and
+the gamepad's actions are active.
+
+### A switch in Chromium
 
 Two effects of a switch in Chromium, read at the pin and not run in a
 browser. Neither is a fault of the page, and a record that shows one
@@ -554,6 +779,20 @@ one argument for the device's shell, which does the redirection and the
 the device's shell is given
 `echo 7 > /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox chmod 644 /data/local/tmp/apptest/sim-mode.new && /system/bin/toybox mv -f /data/local/tmp/apptest/sim-mode.new /data/local/tmp/apptest/sim-mode`.
 
+Both lines give the values 0 to 15 only. For a Sense or the gamepad the
+sum in either line gains two terms:
+
+```
+$(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) + {held}*({controllers}>0) + {xrpad} ))
+```
+
+`{held}` is 16 when the state's controllers are Sense devices and 0
+otherwise, and `{xrpad}` is 128 when the gamepad holds its role and 0
+otherwise. The trainer this file was checked against has neither
+placeholder and refuses a line with one. They come with the trainer's
+own states for a Sense and for the gamepad, which are not part of this
+directory. Not run with a trainer.
+
 ## Host check
 
 ```sh
@@ -584,25 +823,35 @@ Pacific head and this file into the host's simulated driver.
   source only while its trigger button has an active action (read:
   `device/vr/openxr/openxr_controller.cc:195-252, 273-324, 413-460, 646-715`,
   `openxr_input_helper.cc:144, 195-207`). It makes Chromium's suggestions
-  for five of its twelve profiles: the simple controller, Touch, Touch
-  Plus and Touch Pro (the runtime lists both extensions) and EXT hand
-  interaction. It steers the runtime by writing the mode file or the
-  property's stand-in, and for the edge cases both.
+  for each of its twelve profiles whose extension the runtime lists, as
+  Chromium does (read: `openxr_platform_helper.cc:190-205`,
+  `openxr_controller.cc:279-285`), with the bindings of Chromium's table
+  restated in the file (read: `openxr_interaction_profiles.cc:165-222,
+  227-545`), its trackpad and shoulder actions included. On this runtime
+  that is eleven: all but Microsoft hand interaction. It suggests nothing
+  on `/user/gamepad`. It steers the runtime by writing the mode file or
+  the property's stand-in, and for the edge cases both.
+- The same client has a second way to run, `patched`, which is no
+  browser that exists. It adds the Sense's own profile behind
+  `XR_MNDX_psvr2_interaction`, an action set for `/user/gamepad` with the
+  Xbox profile, a vibration output per hand and four on the gamepad, and
+  the gamepad's orientation through `XR_MNDX_xdev_space`. Its bindings
+  are the check's own choice. It shows what the runtime gives a client
+  that asks.
 - `sim-host/mode_check.cpp` runs `pacific_sim_mode.h`, the reads and the
   choice between the two sources, without Monado. It checks what counts
   as a value, each kind of file that does not, which source wins at
   start, that a poll reads that source alone and holds the value when it
-  is not valid, and that a FIFO does not hold the reader. It has a second
-  process rewrite the file in place for 300 ms while the property's
-  stand-in holds 0, and wants every poll to give one of the two values
-  written. It times one poll of the file.
-- Not in the committed check: Chromium's seven other profiles (Windows
-  Mixed Reality, Odyssey, Index, Vive, HP, Cosmos, Microsoft hand
-  interaction), its unused trackpad and shoulder actions, and its hand
-  joint checks beyond "located and distinct". A reviewer's scratch client
-  with all of Chromium's table had the eleven suggestions this runtime's
-  extensions allow accepted, and the same results for the values it
-  walked (measured once on 29 December 2026, not kept in the tree).
+  is not valid, and that a FIFO does not hold the reader. It parses
+  every value from 0 to 1023 and packs each with either source and back.
+  It has a second process rewrite the file in place for 300 ms, with 7
+  and 146 in turn, while the property's stand-in holds 0, and wants every
+  poll to give one of the two values written. It times one poll of the
+  file.
+- Not in the committed check: Chromium's twelfth profile, Microsoft hand
+  interaction, which this runtime's extensions do not allow; its hand
+  joint checks beyond "located and distinct"; a head that turns; two
+  client processes on one service.
 
 The host has no `/data/local/tmp/apptest` and no property service, so the
 host check names both sources through the environment:
@@ -617,27 +866,53 @@ host check names both sources through the environment:
   can follow it as it would the property.
 
 The script runs `mode_check` first, then builds, and fails on a compiler
-warning in the changed files. Then it runs five sets. The first is in
-process only. The other four run in process and again with a separate
+warning in the changed files. Then it runs six sets. The first is in
+process only. The other five run in process and again with a separate
 service process over the IPC, as on the headset.
 
 1. No file and no property; the same with the property's stand-in not
-   named; a file holding `16`; an empty file; a property holding `16`.
-   In each the driver is unchanged and the viewer is where the ordinary
-   build has it.
-2. The file valid at start and no property: all 16 values and 21 further
-   changes between them in one session, each written to a new file and
-   renamed into place, as the operator's commands do. Every suggestion
-   accepted, profile per
-   hand, trigger present, squeeze and thumbstick on a controller and
-   grasp on a bare hand, menu never pressed, joints active and distinct,
-   grip pose and its tracked bit, eye height, viewer in `LOCAL`, head
-   tracked bit, the profile-changed event, select pulsing to full scale
-   with its boolean press following, and the 6DoF head moving. All 39
-   `mode=` lines must say `source=file`.
+   named; a file holding `1024`; an empty file; a property holding
+   `1024`. In each the driver is unchanged and the viewer is where the
+   ordinary build has it.
+2. The file valid at start and no property: a walk of 66 values in one
+   session, each written to a new file and renamed into place, as the
+   operator's commands do. First the 16 values from 0 to 15 and the 21
+   changes between them that the check had before the range was widened,
+   in the same order. Then 16, 18, 19, 22, 26, 128, 146 and 130; a Touch
+   for a Sense and back; a Sense pair taken away and put back (19, 1,
+   19); further changes between a Sense, a Touch and hands; 34 and 50,
+   whose kind of controller is kept for later; 274 and 1023, which have
+   bits without a meaning. For each value: every suggestion accepted,
+   profile per hand, trigger present, squeeze and thumbstick on a
+   controller and grasp on a bare hand, menu never pressed, joints active
+   and distinct, grip pose and its tracked bit, eye height, viewer in
+   `LOCAL`, head tracked bit, the profile-changed event exactly when the
+   kind of source a hand reports changes, the thumbstick at 0.3 for a
+   Touch and at 1 for a Sense, the grip's angular velocity flag for a
+   Sense alone, that velocity against the turn of the pose over 2 ms, and
+   no profile on `/user/gamepad`. Once for each kind of controller: the
+   profile it reports and which of Chromium's buttons it has. Then select
+   pulsing to full scale with its boolean press following, the 6DoF head
+   moving and the Touch script unchanged; a window of 12 s on a Sense
+   pair in value 19; and two callers at the same eight times in values
+   3, 5, 18, 19 and 22. Every `mode=` line must say `source=file`, and
+   there must be one for the start and one for each write the client
+   counts as a change, 74 in all. No output line may appear.
 3. The property valid at start and no file: the same walk through the
-   stand-in. All 39 `mode=` lines must say `source=property`.
-4. Both valid and different at start, file 2 and property 4. The session
+   stand-in. All 74 `mode=` lines must say `source=property`.
+4. The file valid at start, with the `patched` client: the gamepad on,
+   off and on, then with a Sense pair, a Touch for a Sense and back,
+   19, 1, 19, the right Sense alone, a Sense pair with hands, and the
+   gamepad with those. A Sense must report its own profile and a change
+   between Sense and Touch must send the event. The gamepad's 18 actions
+   must be active with 128 and inactive without, and its profile must
+   stay reported. A vibration goes to each hand and to the gamepad's
+   four outputs in 146, 130 and 22; each must succeed, and the service's
+   log must show the first one of each Sense and of each of the
+   gamepad's outputs, and none for a Touch. Then 8.5 s of the gamepad's
+   script, its orientation through `XR_MNDX_xdev_space` over 5.4 s, the
+   12 s window on a Sense pair, and two callers in value 147.
+5. Both valid and different at start, file 2 and property 4. The session
    must see 2, and the property must not be read again. Then, with a
    look about every 10 ms that must never show another mode: the property
    changed to 5 (still 2), a file with 7 renamed into place (7), the
@@ -647,7 +922,7 @@ service process over the IPC, as on the headset.
    file written as 3 (3). The `mode=` lines must be exactly
    `mode=2 source=file`, `mode=7 source=file`, `mode=5 source=file`,
    `mode=3 source=file`.
-5. The property valid at start, at 4, and no file. Then the file written
+6. The property valid at start, at 4, and no file. Then the file written
    as 3 (still 4: the file is not read), the property removed for 250 ms
    (still 4), the property set to 5 (5). The `mode=` lines must be
    exactly `mode=4 source=property`, `mode=5 source=property`.
@@ -656,44 +931,136 @@ Each start must write the warning once, with what the sources held, and
 the head must give predicted poses.
 
 Measured on 29 December 2026 (x86-64 Linux, GCC 13.3), from this
-directory, with an output directory whose path is 76 bytes long: exit 0,
-with
+directory, with an output directory whose path is 48 bytes long, twice
+from an empty output directory: exit 0 both times, the second time with
 
-- `rewrite in place against 127940 polls in 300 ms, property valid at 0: the file read empty 125506 times, the mode changed 1131 times, 0 polls outside 7 and 15`,
-- `poll cost over 200000 reads each, file system type 0xef53: clock alone median 29 ns; valid file median 1337 ns, 99th percentile 2339 ns; missing file median 653 ns, 99th percentile 1028 ns`
+- `rewrite in place against 136773 polls in 300 ms, property valid at 0: the file read empty 134575 times, the mode changed 1145 times, 0 polls outside 7 and 146`,
+- `poll cost over 200000 reads each, file system type 0xef53: clock alone median 21 ns; valid file median 1018 ns, 99th percentile 1482 ns; missing file median 699 ns, 99th percentile 956 ns`
   and `PASSED mode_check failures=0`,
 - `off: profile=none select=0 view y=0.00 local y=-1.60 flags=7` and
   `PASSED mode=off failures=0` in each of the five runs of the first set,
-- `suggest /interaction_profiles/oculus/touch_controller: 31 bindings, result 0`
-  (and result 0 for the other four) and
-  `HostHead calls=1006 predicted=1006 check=1`,
-- `on-file.err has 39 mode lines from the file, 39 in all` and
-  `on-property.err has 39 mode lines from the property, 39 in all`, and
-  the same for `ipc-file.service` and `ipc-property.service`,
-- `mode  7 held over 25 looks in 250 ms, 0 elsewhere: the file is empty in the middle of a rewrite in place, the property valid at 0`,
-  `mode  5 held over 25 looks in 250 ms, 0 elsewhere: the file is removed, the property valid at 0`,
+- `not suggested: /interaction_profiles/microsoft/hand_interaction, since the runtime does not list XR_MSFT_hand_interaction`,
+  `11 of Chromium's 12 profiles are suggested`, result 0 for each of the
+  eleven, as in
+  `suggest /interaction_profiles/oculus/touch_controller: 31 bindings, result 0`,
+  and `HostHead calls=2824 predicted=2749 check=1`,
+- `mode 2: a Touch pair has the buttons: left trigger squeeze thumbstick thumbrest upper_button lower_button menu; right trigger squeeze thumbstick thumbrest upper_button lower_button`,
+- `mode 18: a PS VR2 Sense pair reports /interaction_profiles/oculus/touch_controller and /interaction_profiles/oculus/touch_controller under Chromium's suggestions`
+  and
+  `mode 18: a PS VR2 Sense pair has the buttons: left trigger squeeze thumbstick upper_button lower_button menu; right trigger squeeze thumbstick upper_button lower_button`,
+- `mode 3: Touch thumbsticks at 0.30..0.30, y or b down or touched in 0 looks, a velocity in 0`,
+- `mode 19, left Sense over 398 looks in 12000 ms: trigger 0.00..1.00 pressed 31 touched 59, squeeze 0.00..1.00 pressed 41 and between 0 and 1 in 0, thumbstick at 1.00..1.00 in 4 quarters, upper button pressed 50 touched alone 49, lower button pressed 84 touched alone 74, grip moved 0.332 m, angular velocity up to 0.63 rad/s and at most 0.0008 rad/s from the turn of the pose`,
+  and the like for the right one,
+- `mode 19: two callers, 8 times each, 32 grip poses compared: largest difference 0, 0 with other flags; the right grip moves 0.0056 m over those times`,
+  and a largest difference of 0 in values 3, 5, 18 and 22 as well,
+- `on-file.err has 74 mode lines from the file, 74 in all`,
+  `on-file.err has the first vibration of 0 of 6 outputs, 0 output lines in all`
+  and `on-property.err has 74 mode lines from the property, 74 in all`,
+  and the same for `ipc-file.service` and `ipc-property.service`,
+- from the `patched` client:
+  `suggest /interaction_profiles/mndx/pssense_controller_mndx: 30 bindings, result 0`,
+  `suggest /interaction_profiles/microsoft/xbox_controller: 22 bindings, result 0`,
+  eight devices listed, the last
+  `device 7: name="Scripted Xbox gamepad" serial="Pacific-sim-6" canCreateSpace=1`,
+  `mode 146: a PS VR2 Sense pair reports /interaction_profiles/mndx/pssense_controller_mndx and /interaction_profiles/mndx/pssense_controller_mndx under the patched client's suggestions`,
+  `mode 146: vibration on the left and right hand 0/0, on the gamepad's four outputs 0/0/0/0`,
+  `mode 128, gamepad over 281 looks in 8500 ms: 12 of 12 buttons seen down and up, menu down 0, view down 0, triggers to 1.00 and 1.00, sticks at 1.00..1.00 and 1.00..1.00 in 4 and 4 quarters`,
+  `gamepad through XR_MNDX_xdev_space: location flags 7, velocity flags 2, turns through 1.00 rad about the axis (0.00 0.00 -1.00) and at most 0.0000 rad off it, angular velocity at most 0.0008 rad/s from the turn of the pose`,
+  `patched.err has 19 mode lines from the file, 19 in all` and
+  `patched.err has the first vibration of 6 of 6 outputs, 8 output lines in all`,
+  and the same two counts for `ipc-patched.service`, where the gamepad's
+  axis is `(0.48 0.00 -0.88)`: over the IPC `LOCAL` has the head's
+  heading of 0.5 rad,
+- `mode  7 held over 24 looks in 250 ms, 0 elsewhere: the file is empty in the middle of a rewrite in place, the property valid at 0`,
+  `mode  5 held over 24 looks in 250 ms, 0 elsewhere: the file is removed, the property valid at 0`,
   `mode  5 held over 15 looks in 150 ms, 0 elsewhere: the property changes after the file is removed`
   and
   `edges.err: mode=2 source=file mode=7 source=file mode=5 source=file mode=3 source=file`,
-  and the same mode lines in `ipc-edges.service`, with 23, 24 and 15
+  and the same mode lines in `ipc-edges.service`, with 24, 25 and 15
   looks,
 - `mode  4 held over 20 looks in 200 ms, 0 elsewhere: a file is written after a start on the property`,
   `mode  4 held over 25 looks in 250 ms, 0 elsewhere: the property is cleared, a file valid at 3`
   and `late.err: mode=4 source=property mode=5 source=property`, and the
   same mode lines in `ipc-late.service`,
-- one start notice in each of the 13 logs, and the last line
+- one start notice in each of the 15 logs, and the last line
   `sim-host: all checks passed`.
+
+The same day, after the review of this change (lines wrapped, the start
+warning's text for the property made from the parser's limit, comments),
+the script ran once more from an empty output directory on the files as
+they are: exit 0, 16 lines that begin `PASSED`, none that begins `FAIL`,
+15 start notices, the last line `sim-host: all checks passed`. The lines
+above came back the same in everything that does not depend on the
+moment a run starts. What does: the counts of looks and polls (397 looks
+in the 12 s window, `HostHead calls=2820 predicted=2745 check=1`), how
+far a grip moved, and the sign of the gamepad's axis, `(0.00 0.00 1.00)`
+in process that time, since the turn is measured from the first look.
+
+The values 0 to 15 behave as they did before the range was widened
+(measured the same day): the check as it was before, built from the
+unchanged files, passed; its client, unchanged, then ran in process
+against the runtime with the widened driver and passed, with the same
+profile, source, joint, tracked-bit and grip-flag columns in each of its
+37 steps and 39 `mode=` lines. That was in process only. A reviewer of
+this change then ran the unchanged client against the widened driver in
+the nine ways the script as it was runs it, the IPC included, and
+reports nine passes and 39 `mode=` lines in each of the four walks. The
+walk of the present check begins with the same 37 steps.
 
 With an output directory whose path is 77 bytes long the script printed
 `The output directory's path is 77 bytes long. Use one of at most 76: the service's socket path is 31 longer, and Monado takes at most 107.`
-and ended with exit 1 before it built anything (measured the same day).
+and ended with exit 1 before it built anything (measured the same day,
+before the range was widened; that part of the script is unchanged).
 
 `sim.patch` applies after every other patch `build.sh` can apply
-(measured before the mode file was added; the patch is unchanged).
+(measured before the mode file was added; the patch is unchanged, also
+by the Sense and the gamepad: the prober takes up to 16 devices from one
+probe and a system up to 32, read at `src/xrt/include/xrt/xrt_prober.h:54`
+and `xrt_limits.h:26`, and the head and seven scripted devices are 8).
 
-Each of these changes to a scratch copy made the check fail, in
-`mode_check` and in the runs with Monado, in process and over the IPC
-(measured the same day, each from the built tree of the run before it):
+Each of these changes to a scratch copy of the driver made the present
+client fail, in process (measured the same day; not run through the
+script or over the IPC). The copy without a change passed both ways of
+running it.
+
+- No angular-velocity flag on a Sense's pose: 53 failures in the walk,
+  the first `hand 0 grip velocity flags 0`.
+- Half the angular velocity: 27 failures, the first
+  `hand 0 angular velocity is 0.270613 rad/s from the turn of its pose`.
+- A hand's path taken from the clock in place of the time asked for:
+  `same time, another pose in mode 3`.
+- The Touch's thumbstick at 0.4: `hand 0 thumbstick at 0.400000`.
+- Bit 16 read alone, so that a kind kept for later is a Sense: 6
+  failures in the walk at 50 and 1023. The `patched` client, which walks
+  neither, passed.
+- Bit 16 ignored: 60 failures.
+- No device in the gamepad role: the `patched` client failed with
+  `0 gamepad actions active in mode 128`. The Chromium-shaped client
+  passed, as it must: it cannot see that role.
+
+Two more changes ran both ways, each built into the tree of a passing
+run, with the Chromium-shaped client in process and against a service
+(measured the same day, after the review of this change; the copy
+without a change passed both ways before them):
+
+- A pose that depends on the calling thread, 1 mm further along x for
+  each thread that has asked: in process 5 failures, all of them
+  `same time, another pose` (values 3, 5, 18, 19 and 22, with
+  `largest difference 0.001` to `0.005`). Over the IPC the run passed,
+  with `largest difference 0` in all five. The comparison between two
+  threads of one client cannot see this change over the IPC, for the
+  reason given under [What a session sees](#what-a-session-sees).
+- A Sense's roll taken from the clock in place of the time asked for:
+  28 failures in process and 28 over the IPC, 3 of them
+  `same time, another pose` (values 18, 19 and 22) each way, the first
+  `hand 0 angular velocity is 0.168557 rad/s from the turn of its pose`
+  in process.
+
+Each of these changes to a scratch copy made the check fail as it was
+before the range was widened, in `mode_check` and in the runs with
+Monado, in process and over the IPC (measured the same day, each from
+the built tree of the run before it; not repeated with the present
+check):
 
 - The other source read when the followed one is not valid, which is
   what the driver did before this rule: `mode=0 source=file` lines in the
@@ -711,13 +1078,19 @@ passed the same way.
 
 For arm64, measured with NDK r28c (clang 19), which is not the NDK
 `build.sh` asks for: `pacific_sim.cpp` with `pacific_sim_mode.h` compiles
-with `-Wall -Wextra` without a diagnostic. Before the mode file was
+with `--target=aarch64-linux-android31 -std=c++17 -O2 -Wall -Wextra`
+without a diagnostic, against the pinned headers and the configuration
+headers CMake made for the host build. The object defines
+`pacific_sim_create` and `pacific_sim_attach`, imports `open`, `read`,
+`close` and `__system_property_get`, and no `getenv`, `fopen`, `malloc`
+or `operator new`. Before the mode file was
 added, a reviewer linked `openxr_monado` and `monado-service` once from
 the source tree `build.sh` prepares, with a stand-in toolchain file,
 app-glue header and lens table. `libmonado-service.so` then defined
 `pacific_sim_create` and `pacific_sim_attach` and imported
 `__system_property_get`; the client library had no `pacific_sim` symbol.
-That link was not repeated with the mode file.
+That link was not repeated with the mode file, nor with the Sense and
+the gamepad.
 
 It does not replace a run on the headset. Not tested anywhere:
 
@@ -734,7 +1107,16 @@ It does not replace a run on the headset. Not tested anywhere:
   service.
 - What one poll costs on the device, for the file and for the property.
 - `__system_property_get` on the guest, the service under Android's
-  binder lifecycle, and everything in the browser.
+  binder lifecycle, and everything in the browser: what a page sees for
+  a Sense is a prediction, [above](#a-sense-or-the-gamepad-in-chromium).
+- A Sense or the gamepad on the device, in any value above 15.
+- The trainer with a state for a Sense or for the gamepad.
+- A head that turns while two callers ask for the same time.
+- Two callers on two service threads: two client processes on one
+  service that ask for the same times. The check's two callers over the
+  IPC are two threads of one client, which the service answers on one
+  thread. It needs a second client process in the check and a space
+  that both clients share to compare in.
 
 ## Re-check on a new Monado pin
 
@@ -743,3 +1125,11 @@ prober's device count, and `target_builder_legacy.c`, where the role
 lookup of the system devices is replaced after the builder has made
 them. The last relies on the static system-devices helper leaving
 `get_roles` alone afterwards. Run the host check on any pin change.
+
+What a Sense is to Chromium rests on Monado's tables at the pin: the
+rebinding from `oculus/touch_controller` to `mndx/pssense_controller_mndx`
+and its helpers, and the device and input names of the Sense and of the
+Xbox controller. The host check fails when a Sense stops reporting Touch
+under Chromium's suggestions or its buttons change. The client's
+bindings are Chromium's at the browser's pin; compare them with
+`device/vr/openxr/openxr_interaction_profiles.cc` when that pin moves.

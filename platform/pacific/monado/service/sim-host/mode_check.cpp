@@ -62,12 +62,16 @@ int main(int argc, char **argv) {
     unsetenv("PACIFIC_SIM_PROPERTY");
 
     // What a value is. The same rule for the property and for the file's content.
-    for (int i = 0; i <= 15; ++i) {
+    CHECK(top == 1023, "the largest value is %d", top);
+    for (int i = 0; i <= top; ++i) {
         const std::string s = std::to_string(i);
         CHECK(parse(s.data(), long(s.size())) == i, "%d", i);
     }
-    CHECK(parse("00", 2) == 0 && parse("07", 2) == 7, "a leading zero");
-    for (const char *bad : {"", "16", "99", "015", "1a", "a1", "-1", "+1", " 1", "1 ", "1\n", "1.", "0x1"})
+    // Up to four digits, so zeros in front are taken while the length allows.
+    CHECK(parse("00", 2) == 0 && parse("07", 2) == 7 && parse("015", 3) == 15 && parse("0146", 4) == 146 &&
+              parse("0000", 4) == 0, "leading zeros");
+    for (const char *bad : {"", "1024", "1030", "2000", "9999", "00015", "01023", "10230", "1a", "a1", "-1", "+1", " 1",
+                            "1 ", "1\n", "1.", "0x1", "146 ", "14 6"})
         CHECK(parse(bad, long(strlen(bad))) == -1, "'%s'", bad);
 
     // What a file gives, and why not.
@@ -76,11 +80,13 @@ int main(int argc, char **argv) {
     struct {
         const char *content;
         int value;
-    } const contents[] = {{"0", 0},      {"0\n", 0},    {"7", 7},         {"7\n", 7},          {"15", 15},
-                          {"15\n", 15},  {"", -1},      {"\n", -1},       {"16\n", -1},        {"7\n\n", -1},
-                          {"7\r\n", -1}, {"7 \n", -1},  {" 7\n", -1},     {"abc\n", -1},       {"-1\n", -1},
-                          {"007\n", -1}, {"7\n8\n", -1}, {"1\n5", -1},    {"000000000000001", -1},
-                          {"0000000000000001", -1},     {"7\n                                  ", -1}};
+    } const contents[] = {{"0", 0},        {"0\n", 0},      {"7", 7},         {"7\n", 7},          {"15", 15},
+                          {"15\n", 15},    {"16\n", 16},    {"18\n", 18},    {"146", 146},        {"146\n", 146},
+                          {"1023", 1023},  {"1023\n", 1023}, {"007\n", 7},   {"0146\n", 146},     {"", -1},
+                          {"\n", -1},      {"1024\n", -1},  {"1024", -1},    {"00007\n", -1},     {"7\n\n", -1},
+                          {"7\r\n", -1},   {"7 \n", -1},    {" 7\n", -1},    {"abc\n", -1},       {"-1\n", -1},
+                          {"7\n8\n", -1},  {"1\n5", -1},    {"14\n6\n", -1}, {"000000000000001", -1},
+                          {"0000000000000001", -1},         {"7\n                                  ", -1}};
     for (const auto &c : contents) {
         put(file, c.content);
         const int got = fromFile(f, &why);
@@ -122,7 +128,7 @@ int main(int argc, char **argv) {
     setenv("PACIFIC_SIM_PROPERTY", property.c_str(), 1);
     unlink(property.c_str());
     CHECK(atStart(f, nullptr, &propertyValid) == -1 && !propertyValid, "neither source, property named");
-    put(property, "16\n");
+    put(property, "1024\n");
     put(file, "x\n");
     CHECK(atStart(f, &why, &propertyValid) == -1 && why == -1 && !propertyValid, "both malformed");
     put(file, "3\n");
@@ -131,8 +137,21 @@ int main(int argc, char **argv) {
     CHECK(atStart(f, &why, &propertyValid) == pack(FROM_FILE, 3) && propertyValid, "both valid: the file wins");
     unlink(f);
     CHECK(atStart(f) == pack(FROM_PROPERTY, 4), "property alone");
-    CHECK(modeOf(pack(FROM_PROPERTY, 15)) == 15 && sourceOf(pack(FROM_PROPERTY, 15)) == FROM_PROPERTY &&
-              sourceOf(pack(FROM_FILE, 15)) == FROM_FILE, "packing");
+    // The packed value keeps every mode apart from its source, and is never the -1 of no source.
+    int unpacked = 0;
+    for (int i = 0; i <= top; ++i) {
+        for (const Source source : {FROM_FILE, FROM_PROPERTY}) {
+            const int packed = pack(source, i);
+            unpacked += packed >= 0 && modeOf(packed) == i && sourceOf(packed) == source;
+        }
+    }
+    CHECK(unpacked == 2 * (top + 1), "packing: %d of %d values came back", unpacked, 2 * (top + 1));
+    CHECK(pack(FROM_PROPERTY, 146) == (FROM_PROPERTY << 10 | 146), "the source is above ten bits of mode");
+    put(file, "146\n");
+    put(property, "1023\n");
+    CHECK(atStart(f) == pack(FROM_FILE, 146), "both valid above 15: the file wins");
+    unlink(f);
+    CHECK(atStart(f) == pack(FROM_PROPERTY, 1023), "property alone at the largest value");
 
     // A poll, when the file gave the mode at start. The property is valid and different all the time, and
     // is not read: an empty or missing file must never show its value.
@@ -145,12 +164,14 @@ int main(int argc, char **argv) {
     CHECK((held = next(f, FROM_FILE, held)) == 7, "empty file, property valid: the value stays, got %d", held);
     unlink(f);
     CHECK((held = next(f, FROM_FILE, held)) == 7, "file removed, property valid: the value stays, got %d", held);
-    put(file, "16\n");
+    put(file, "1024\n");
     CHECK((held = next(f, FROM_FILE, held)) == 7, "file out of range, property valid: the value stays, got %d", held);
     unlink(property.c_str());
     CHECK((held = next(f, FROM_FILE, held)) == 7, "file out of range, no property: the value stays, got %d", held);
     put(file, "0\n");
     CHECK((held = next(f, FROM_FILE, held)) == 0, "file valid again, got %d", held);
+    put(file, "146\n");
+    CHECK((held = next(f, FROM_FILE, held)) == 146, "a value above 15, got %d", held);
 
     // A poll, when the property gave the mode at start. The file is valid and different, and is not read.
     held = 5;
@@ -165,9 +186,15 @@ int main(int argc, char **argv) {
     CHECK((held = next(f, FROM_PROPERTY, held)) == 2, "property gone, file valid: the value stays, got %d", held);
     put(property, "6\n");
     CHECK((held = next(f, FROM_PROPERTY, held)) == 6, "property valid again, got %d", held);
+    put(property, "1024\n");
+    CHECK((held = next(f, FROM_PROPERTY, held)) == 6, "property out of range: the value stays, got %d", held);
+    put(property, "19\n");
+    CHECK((held = next(f, FROM_PROPERTY, held)) == 19, "a value above 15, got %d", held);
 
-    // The same as a race: a second process rewrites the file in place, 7 and 15 in turn, each as a truncation
-    // and one write, while the property holds 0. No poll may give anything but 7 or 15.
+    // The same as a race: a second process rewrites the file in place, 7 and 146 in turn, each as a truncation
+    // and one write, while the property holds 0. No poll may give anything but 7 or 146: not the 0 of the
+    // property, and not the 1 or 14 a reader would take from the first bytes of 146 if one write could be
+    // read in part.
     put(file, "7\n");
     put(property, "0\n");
     const pid_t writer = fork();
@@ -176,7 +203,7 @@ int main(int argc, char **argv) {
             const int fd = open(f, O_WRONLY | O_TRUNC);
             if (fd < 0) _exit(3);
             if (i & 1) usleep(100);  // Every other rewrite leaves the file empty for longer.
-            if (write(fd, i & 2 ? "7\n" : "15\n", i & 2 ? 2 : 3) < 2) _exit(3);
+            if (write(fd, i & 2 ? "7\n" : "146\n", i & 2 ? 2 : 4) < 2) _exit(3);
             close(fd);
         }
     }
@@ -187,13 +214,13 @@ int main(int argc, char **argv) {
         const int before = held;
         held = next(f, FROM_FILE, held);
         changes += held != before;
-        outside += held != 7 && held != 15;
+        outside += held != 7 && held != 146;
     }
     kill(writer, SIGKILL);
     int ended = 0;
     waitpid(writer, &ended, 0);
     printf("rewrite in place against %ld polls in 300 ms, property valid at 0: the file read empty %ld times, "
-           "the mode changed %ld times, %ld polls outside 7 and 15\n", polls, empty, changes, outside);
+           "the mode changed %ld times, %ld polls outside 7 and 146\n", polls, empty, changes, outside);
     CHECK(WIFSIGNALED(ended), "the writer ended by itself, status %x", ended);
     CHECK(outside == 0 && polls > 1000 && changes > 0, "%ld of %ld polls left the written values, %ld changes", outside,
           polls, changes);
