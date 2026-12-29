@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: MIT
+// Scripted head position, Touch controllers and articulated hands for
+// profile training. Built only with PACIFIC_SIM=1. Present only when
+// debug.pacific.sim holds 0-15 at service start. Add 1 for 6DoF, 2 for
+// controllers, 4 for hands, 8 for the right controller alone. See SIM.md.
+#include "xrt/xrt_device.h"
+#include "xrt/xrt_system.h"
+#include "util/u_device.h"
+#include "util/u_hand_simulation.h"
+#include "util/u_tracking_origin.h"
+
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <algorithm>
+#include <cstdlib>
+#include <mutex>
+#include <time.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#include <sys/system_properties.h>
+#define NOTE(...) __android_log_print(ANDROID_LOG_INFO, "PacificSim", __VA_ARGS__)
+#define WARN(...) __android_log_print(ANDROID_LOG_WARN, "PacificSim", __VA_ARGS__)
+#else
+#define NOTE(...) (fprintf(stderr, "PacificSim " __VA_ARGS__), fputc('\n', stderr))
+#define WARN(...) NOTE(__VA_ARGS__)
+#endif
+
+namespace {
+enum { SIX = 1, CONTROLLERS = 2, HANDS = 4, ONE = 8 };
+constexpr double TAU = 6.283185307179586;
+
+struct Part {
+    xrt_device base;
+    int hand;
+    bool controller;
+};
+
+struct Sim {
+    xrt_tracking_origin origin;
+    Part *part[4];  // Left and right controller, left and right hand.
+    int32_t index[4];
+    decltype(xrt_device::get_tracked_pose) originalPose;
+    decltype(xrt_device::get_view_poses) originalViews;
+    decltype(xrt_system_devices::get_roles) originalRoles;
+    std::atomic<int64_t> polled{0};
+    std::atomic<int> current{0};
+    std::atomic<float> yaw{0};
+    std::mutex mutex;
+    int assigned = -1;
+    uint64_t generation = 0;
+} sim;
+
+int64_t monotonic() {
+    timespec ts{};
+    return clock_gettime(CLOCK_MONOTONIC, &ts) ? 0 : int64_t(ts.tv_sec) * 1000000000 + ts.tv_nsec;
+}
+
+// One or two decimal digits, 0 to 15. Unset and malformed values are -1.
+int stored() {
+    char v[92] = {0};
+#ifdef __ANDROID__
+    __system_property_get("debug.pacific.sim", v);
+#else
+    // Host checks name a file, which a separate service process can follow.
+    const char *name = getenv("PACIFIC_SIM_FILE");
+    if (FILE *f = name ? fopen(name, "re") : nullptr) {
+        const size_t n = fread(v, 1, 3, f);
+        if (n && v[n - 1] == '\n') v[n - 1] = 0;
+        fclose(f);
+    }
+#endif
+    int value = 0, digits = 0;
+    for (const char *c = v; *c; ++c, ++digits) {
+        if (*c < '0' || *c > '9' || digits == 2) return -1;
+        value = 10 * value + *c - '0';
+    }
+    return digits && value <= 15 ? value : -1;
+}
+
+// One property read per 50 ms on whichever caller arrives first, the
+// compositor's head-pose call included. No thread, and no lock on that path.
+int mode() {
+    const int64_t now = monotonic();
+    int64_t last = sim.polled.load();
+    if (now - last > 50000000 && sim.polled.compare_exchange_strong(last, now)) {
+        const int next = std::max(0, stored());
+        if (sim.current.exchange(next) != next) NOTE("mode=%d", next);
+    }
+    return sim.current.load();
+}
+
+// The paths are functions of the requested time only, so every caller sees
+// one path. A controller or hand also turns with the yaw of the newest head
+// call by any thread, which is not a function of the requested time.
+float wave(int64_t t, double hz, double phase = 0) {
+    return float(std::sin(TAU * std::fmod(t * 1e-9 * hz + phase, 1.0)));
+}
+float pulse(int64_t t, double seconds, double phase) {
+    const double p = std::fmod(t * 1e-9 / seconds + phase, 1.0);
+    return p < .15 ? float(std::sin(TAU / 2 * p / .15)) : 0;
+}
+
+xrt_vec3 eye(int m, int64_t t) {
+    xrt_vec3 p{0, 1.6f, 0};
+    if (m & SIX) {
+        p.x += .15f * wave(t, .10);
+        p.y += .05f * wave(t, .17);
+        p.z += .15f * wave(t, .13);
+    }
+    return p;
+}
+
+void place(xrt_space_relation *out, int64_t t) {
+    unsigned flags = out->relation_flags;
+    if (!(flags & XRT_SPACE_RELATION_ORIENTATION_VALID_BIT)) return;
+    const int m = mode();
+    const xrt_quat &q = out->pose.orientation;
+    sim.yaw.store(std::atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y)));
+    out->pose.position = eye(m, t);
+    flags |= XRT_SPACE_RELATION_POSITION_VALID_BIT;
+    if (m & SIX) flags |= XRT_SPACE_RELATION_POSITION_TRACKED_BIT;
+    out->relation_flags = xrt_space_relation_flags(flags);
+}
+
+// In front of the viewer, following head yaw and position.
+xrt_result_t pose(xrt_device *d, xrt_input_name, int64_t t, xrt_space_relation *out) {
+    const Part &p = *reinterpret_cast<Part *>(d);
+    const int m = mode();
+    const float yaw = sim.yaw.load(), s = std::sin(yaw), c = std::cos(yaw);
+    const xrt_vec3 h = eye(m, t);
+    const float x = (p.hand ? .2f : -.2f) + .05f * wave(t, .31, .5 * p.hand);
+    const float y = -.3f + .05f * wave(t, .23, .25 * p.hand), z = -.45f + .05f * wave(t, .19);
+    *out = XRT_SPACE_RELATION_ZERO;
+    out->pose.position = {h.x + c * x + s * z, h.y + y, h.z - s * x + c * z};
+    out->pose.orientation = {0, std::sin(yaw / 2), 0, std::cos(yaw / 2)};
+    unsigned flags = XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_POSITION_VALID_BIT |
+                     XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT;
+    // A 3DoF controller keeps an estimated position. A hand is always located.
+    if (!p.controller || (m & SIX)) flags |= XRT_SPACE_RELATION_POSITION_TRACKED_BIT;
+    out->relation_flags = xrt_space_relation_flags(flags);
+    return XRT_SUCCESS;
+}
+
+float select(const Part &p, int64_t t) { return pulse(t, 4, .5 * p.hand); }
+float squeeze(const Part &p, int64_t t) { return pulse(t, 6, .25 + .5 * p.hand); }
+
+xrt_result_t update(xrt_device *d) {
+    const Part &p = *reinterpret_cast<Part *>(d);
+    const int64_t t = monotonic();
+    const float trigger = select(p, t), grip = squeeze(p, t);
+    for (size_t i = 0; i < d->input_count; ++i) {
+        xrt_input &in = d->inputs[i];
+        in.timestamp = t;
+        in.value = {};
+        switch (in.name) {
+        case XRT_INPUT_TOUCH_TRIGGER_VALUE:
+        case XRT_INPUT_HAND_PINCH_VALUE:
+        case XRT_INPUT_HAND_AIM_ACTIVATE_VALUE: in.value.vec1.x = trigger; break;
+        case XRT_INPUT_TOUCH_SQUEEZE_VALUE:
+        case XRT_INPUT_HAND_GRASP_VALUE: in.value.vec1.x = grip; break;
+        case XRT_INPUT_TOUCH_TRIGGER_TOUCH: in.value.boolean = trigger > 0; break;
+        case XRT_INPUT_TOUCH_THUMBSTICK: in.value.vec2 = {.3f * wave(t, .5), .3f * wave(t, .5, .25)}; break;
+        case XRT_INPUT_TOUCH_X_CLICK:
+        case XRT_INPUT_TOUCH_A_CLICK: in.value.boolean = pulse(t, 10, .6 + .5 * p.hand) > .5f; break;
+        case XRT_INPUT_TOUCH_X_TOUCH:
+        case XRT_INPUT_TOUCH_A_TOUCH: in.value.boolean = pulse(t, 10, .6 + .5 * p.hand) > 0; break;
+        case XRT_INPUT_TOUCH_THUMBSTICK_TOUCH:
+        case XRT_INPUT_HAND_PINCH_READY:
+        case XRT_INPUT_HAND_AIM_ACTIVATE_READY:
+        case XRT_INPUT_HAND_GRASP_READY: in.value.boolean = true; break;
+        default: break;
+        }
+    }
+    return XRT_SUCCESS;
+}
+
+xrt_result_t joints(xrt_device *d, xrt_input_name, int64_t t, xrt_hand_joint_set *out, int64_t *when) {
+    const Part &p = *reinterpret_cast<Part *>(d);
+    xrt_space_relation root;
+    pose(d, XRT_INPUT_HAND_GRIP_POSE, t, &root);
+    root.relation_flags = xrt_space_relation_flags(root.relation_flags | XRT_SPACE_RELATION_POSITION_TRACKED_BIT);
+    const float pinch = select(p, t), fist = squeeze(p, t);
+    const u_hand_tracking_curl_values curl{fist, fist, fist, pinch, pinch};
+    u_hand_sim_simulate_for_valve_index_knuckles(&curl, p.hand ? XRT_HAND_RIGHT : XRT_HAND_LEFT, &root, out);
+    out->is_active = (mode() & HANDS) != 0;
+    *when = t;
+    return XRT_SUCCESS;
+}
+
+Part *create(int hand, bool controller) {
+    static const xrt_input_name touch[2][5] = {
+        {XRT_INPUT_TOUCH_X_CLICK, XRT_INPUT_TOUCH_X_TOUCH, XRT_INPUT_TOUCH_Y_CLICK, XRT_INPUT_TOUCH_Y_TOUCH,
+         XRT_INPUT_TOUCH_MENU_CLICK},
+        {XRT_INPUT_TOUCH_A_CLICK, XRT_INPUT_TOUCH_A_TOUCH, XRT_INPUT_TOUCH_B_CLICK, XRT_INPUT_TOUCH_B_TOUCH,
+         XRT_INPUT_TOUCH_SYSTEM_CLICK}};
+    static const xrt_input_name common[] = {
+        XRT_INPUT_TOUCH_SQUEEZE_VALUE,    XRT_INPUT_TOUCH_TRIGGER_TOUCH,    XRT_INPUT_TOUCH_TRIGGER_VALUE,
+        XRT_INPUT_TOUCH_THUMBSTICK_CLICK, XRT_INPUT_TOUCH_THUMBSTICK_TOUCH, XRT_INPUT_TOUCH_THUMBSTICK,
+        XRT_INPUT_TOUCH_THUMBREST_TOUCH,  XRT_INPUT_TOUCH_GRIP_POSE,        XRT_INPUT_TOUCH_AIM_POSE};
+    static const xrt_input_name bare[] = {
+        XRT_INPUT_HAND_GRIP_POSE,   XRT_INPUT_HAND_AIM_POSE,           XRT_INPUT_HAND_PINCH_POSE,
+        XRT_INPUT_HAND_POKE_POSE,   XRT_INPUT_HAND_PINCH_VALUE,        XRT_INPUT_HAND_PINCH_READY,
+        XRT_INPUT_HAND_GRASP_VALUE, XRT_INPUT_HAND_GRASP_READY,        XRT_INPUT_HAND_AIM_ACTIVATE_VALUE,
+        XRT_INPUT_HAND_AIM_ACTIVATE_READY};
+    Part *p = U_DEVICE_ALLOCATE(Part, u_device_alloc_flags(0), controller ? 14 : 11, 0);
+    xrt_device &d = p->base;
+    p->hand = hand;
+    p->controller = controller;
+    u_device_populate_function_pointers(&d, pose, u_device_free);
+    d.update_inputs = update;
+    d.tracking_origin = &sim.origin;
+    d.supported.orientation_tracking = d.supported.position_tracking = true;
+    size_t n = 0;
+    if (controller) {
+        d.name = XRT_DEVICE_TOUCH_CONTROLLER;
+        d.device_type = hand ? XRT_DEVICE_TYPE_RIGHT_HAND_CONTROLLER : XRT_DEVICE_TYPE_LEFT_HAND_CONTROLLER;
+        for (xrt_input_name name : touch[hand]) d.inputs[n++].name = name;
+        for (xrt_input_name name : common) d.inputs[n++].name = name;
+    } else {
+        // Only an unobstructed source. A held controller keeps these joints.
+        d.name = XRT_DEVICE_EXT_HAND_INTERACTION;
+        d.device_type = XRT_DEVICE_TYPE_HAND_TRACKER;
+        d.supported.hand_tracking = true;
+        d.get_hand_tracking = joints;
+        d.begin_feature = d.end_feature = [](xrt_device *, xrt_device_feature_type) { return XRT_SUCCESS; };
+        for (xrt_input_name name : bare) d.inputs[n++].name = name;
+        d.inputs[n++].name = hand ? XRT_INPUT_HT_UNOBSTRUCTED_RIGHT : XRT_INPUT_HT_UNOBSTRUCTED_LEFT;
+    }
+    snprintf(d.str, sizeof(d.str), "Scripted %s %s", hand ? "right" : "left", controller ? "Touch" : "hand");
+    snprintf(d.serial, sizeof(d.serial), "Pacific-sim-%d", 2 * !controller + hand);
+    return p;
+}
+
+// A controller owns its hand's role. A bare hand takes a role no controller
+// holds. With ONE only the right controller is there, as on a headset with a
+// single controller. A generation step makes each session rebind at its next
+// sync.
+xrt_result_t roles(xrt_system_devices *xsysd, xrt_system_roles *out) {
+    xrt_result_t ret = sim.originalRoles(xsysd, out);
+    if (ret != XRT_SUCCESS) return ret;
+    int m = mode() & (CONTROLLERS | HANDS | ONE);
+    if (!(m & CONTROLLERS)) m &= ~ONE;
+    std::lock_guard<std::mutex> lock(sim.mutex);
+    if (m != sim.assigned) {
+        sim.assigned = m;
+        ++sim.generation;
+    }
+    for (int hand = 0; hand < 2; ++hand) {
+        const bool held = (m & CONTROLLERS) && (hand || !(m & ONE));
+        (hand ? out->right : out->left) =
+            held ? sim.index[hand] : m & HANDS ? sim.index[2 + hand] : int32_t(XRT_DEVICE_ROLE_UNASSIGNED);
+    }
+    out->generation_id = sim.generation;
+    return XRT_SUCCESS;
+}
+} // namespace
+
+extern "C" int pacific_sim_create(xrt_device *head, xrt_device **out) {
+    const int m = stored();
+    // Said once at every service start, whatever the property holds. Who can set a debug. property:
+    // the adb shell and system apps under enforcing policy, any process on a permissive image.
+    WARN("PACIFIC_SIM build, not for release: whoever can set debug.pacific.sim scripts the head and input "
+         "of every session (adb shell and system apps; any process when SELinux is permissive). "
+         "debug.pacific.sim %s at start, scripted devices %s",
+         m < 0 ? "is unset or not 0-15" : "is set", m < 0 ? "absent until the service restarts" : "present");
+    if (m < 0) return 0;
+    sim.current = m;
+    sim.polled = monotonic();
+    u_tracking_origin_init(&sim.origin, XRT_TRACKING_TYPE_OTHER, "Pacific script");
+    sim.originalPose = head->get_tracked_pose;
+    sim.originalViews = head->get_view_poses;
+    head->get_tracked_pose = [](xrt_device *d, xrt_input_name name, int64_t t, xrt_space_relation *r) {
+        xrt_result_t ret = sim.originalPose(d, name, t, r);
+        if (ret == XRT_SUCCESS) place(r, t);
+        return ret;
+    };
+    head->get_view_poses = [](xrt_device *d, const xrt_vec3 *ipd, int64_t t, xrt_view_type view, uint32_t n,
+                              xrt_space_relation *r, xrt_fov *fov, xrt_pose *poses) {
+        xrt_result_t ret = sim.originalViews(d, ipd, t, view, n, r, fov, poses);
+        if (ret == XRT_SUCCESS) place(r, t);
+        return ret;
+    };
+    // Static for the life of the service. The per-frame flag is what moves.
+    head->supported.position_tracking = true;
+    for (int i = 0; i < 4; ++i) out[i] = &(sim.part[i] = create(i & 1, i < 2))->base;
+    NOTE("mode=%d", m);
+    return 4;
+}
+
+extern "C" void pacific_sim_attach(xrt_system_devices *xsysd) {
+    if (!sim.originalPose) return;
+    for (int i = 0; i < 4; ++i) {
+        sim.index[i] = XRT_DEVICE_ROLE_UNASSIGNED;
+        for (uint32_t k = 0; k < xsysd->static_xdev_count; ++k) {
+            if (xsysd->static_xdevs[k] == &sim.part[i]->base) sim.index[i] = int32_t(k);
+        }
+    }
+    sim.originalRoles = xsysd->get_roles;
+    xsysd->get_roles = roles;
+}

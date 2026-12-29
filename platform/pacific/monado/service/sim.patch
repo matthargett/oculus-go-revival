@@ -1,0 +1,26 @@
+diff --git a/src/xrt/drivers/CMakeLists.txt b/src/xrt/drivers/CMakeLists.txt
+index 1875a27..f2a3d9f 100644
+--- a/src/xrt/drivers/CMakeLists.txt
++++ b/src/xrt/drivers/CMakeLists.txt
+@@ -512 +512 @@ if(XRT_BUILD_DRIVER_ANDROID)
+-				   android/pacific.cpp
++				   android/pacific.cpp android/pacific_sim.cpp
+diff --git a/src/xrt/drivers/android/android_prober.c b/src/xrt/drivers/android/android_prober.c
+index c658f82..3223e6f 100644
+--- a/src/xrt/drivers/android/android_prober.c
++++ b/src/xrt/drivers/android/android_prober.c
+@@ -21,0 +22 @@ struct xrt_device *pacific_device_create(void);
++int pacific_sim_create(struct xrt_device *head, struct xrt_device **out_xdevs);
+@@ -76 +77 @@ android_prober_autoprobe(struct xrt_auto_prober *xap,
+-	return 1;
++	return 1 + pacific_sim_create(out_xdevs[0], out_xdevs + 1);
+diff --git a/src/xrt/targets/common/target_builder_legacy.c b/src/xrt/targets/common/target_builder_legacy.c
+index d257fd7..05fdfbf 100644
+--- a/src/xrt/targets/common/target_builder_legacy.c
++++ b/src/xrt/targets/common/target_builder_legacy.c
+@@ -94,0 +95,2 @@ static const char *driver_list[] = {
++void pacific_sim_attach(struct xrt_system_devices *xsysd);
++
+@@ -154,0 +157,2 @@ legacy_open_system_impl(struct xrt_builder *xb,
++	pacific_sim_attach(xsysd);
++
