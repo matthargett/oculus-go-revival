@@ -1,0 +1,521 @@
+padsim round trip: /steps/plug.txt
+done
+
+== ds4-bt:replug
+kernel: padsim: uid=2000 gid=2000 groups=0 no_new_privs=1 uhid=1 uinput=2 dir=/data/local/tmp/apptest
+kernel: sony 0005:054C:05C4.NNNN: input,hidrawN: BLUETOOTH HID v80.00 Gamepad [Wireless Controller (sim)] on pacific-padsim/0
+kernel: sony 0005:054C:05C4.NNNN: input,hidrawN: BLUETOOTH HID v80.00 Gamepad [Wireless Controller (sim)] on pacific-padsim/0
+kernel: sony 0005:054C:05C4.NNNN: input,hidrawN: BLUETOOTH HID v80.00 Gamepad [Wireless Controller (sim)] on pacific-padsim/0
+step: pool 1 2
+  pool uhid dev=10:239 descriptors=1 first=3 node-removed=yes
+  pool uinput dev=10:223 descriptors=2 first=4 node-removed=yes
+step: padsim self
+  launcher uid=0 gid=0 groups=0 no_new_privs=0: exec padsim --uhid 3 --uinput 4,5
+step: status
+  status Name:	padsim
+  status Uid:	2000	2000	2000	2000
+  status Gid:	2000	2000	2000	2000
+  status Groups:	 
+  status CapInh:	0000000000000000
+  status CapPrm:	0000000000000000
+  status CapEff:	0000000000000000
+  status CapBnd:	0000003fffffffff
+  status Seccomp:	0
+  fd 0 -> /dev/null
+  fd 1 -> /dev/kmsg
+  fd 2 -> /dev/kmsg
+  fd 3 -> /pool-node (deleted)
+  fd 4 -> /pool-node (deleted)
+  fd 5 -> /pool-node (deleted)
+  fd 6 -> pipe:[N]
+  fd 7 -> pipe:[N]
+  fd 8 -> /data/local/tmp/apptest/pad-log
+step: mode ds4-bt:replug
+step: log
+  L 0 - - mode settle=0 line=ds4-bt:replug
+  L 0 0 ds4-bt connect id=054c:05c4 bus=5 version=0x0000 name=Wireless Controller (sim)
+  L 0 0 ds4-bt mark idle
+  L * 0 ds4-bt start flags=0x7
+  L * 0 ds4-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4-bt switch report=0x11 size=78 after=0x05
+  L * 0 ds4-bt open
+  L * 0 ds4-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000339fd52c
+  L 250 0 ds4-bt gyro x=0 y=0 z=0
+  L 250 0 ds4-bt accel x=0 y=8192 z=0
+  L 1000 0 ds4-bt mark gesture
+  L 1200 0 ds4-bt mark idle
+  L 1450 0 ds4-bt gyro x=0 y=0 z=0
+  L 1450 0 ds4-bt accel x=0 y=8192 z=0
+  L 2000 0 ds4-bt disconnect
+  L * 0 ds4-bt close
+  L * 0 ds4-bt stop
+  L * 0 ds4-bt removed took=N
+  L 4000 0 ds4-bt connect id=054c:05c4 bus=5 version=0x0000 name=Wireless Controller (sim)
+  L 4000 0 ds4-bt mark idle
+  L * 0 ds4-bt start flags=0x7
+  L * 0 ds4-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4-bt switch report=0x11 size=78 after=0x05
+  L * 0 ds4-bt open
+  L * 0 ds4-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000339fd52c
+  L 4250 0 ds4-bt gyro x=0 y=0 z=0
+  L 4250 0 ds4-bt accel x=0 y=8192 z=0
+  L 5000 0 ds4-bt mark gesture
+  L 5200 0 ds4-bt mark idle
+  L 5450 0 ds4-bt gyro x=0 y=0 z=0
+  L 5450 0 ds4-bt accel x=0 y=8192 z=0
+  L 6000 0 ds4-bt disconnect
+  L * 0 ds4-bt close
+  L * 0 ds4-bt stop
+  L * 0 ds4-bt removed took=N
+  L 8000 0 ds4-bt connect id=054c:05c4 bus=5 version=0x0000 name=Wireless Controller (sim)
+  L 8000 0 ds4-bt mark idle
+  L * 0 ds4-bt start flags=0x7
+  L * 0 ds4-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4-bt switch report=0x11 size=78 after=0x05
+  L * 0 ds4-bt open
+  L * 0 ds4-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000339fd52c
+  L 8250 0 ds4-bt gyro x=0 y=0 z=0
+  L 8250 0 ds4-bt accel x=0 y=8192 z=0
+  L 9000 0 ds4-bt mark gesture
+  L 9200 0 ds4-bt mark idle
+  L 9450 0 ds4-bt gyro x=0 y=0 z=0
+  L 9450 0 ds4-bt accel x=0 y=8192 z=0
+  L 10000 0 ds4-bt disconnect
+  L * 0 ds4-bt close
+  L * 0 ds4-bt stop
+  L * 0 ds4-bt removed took=N
+step: mode off
+evread: watching /dev/input
+node event0
+  name "hbtp_vm"
+  id bus=0000 vendor=0000 product=0000 version=0000
+  phys none
+  uniq none
+  sysfs /sys/devices/virtual/input/inputN
+  driver none
+  props INPUT_PROP_DIRECT
+  types SYN KEY REL
+  keys BTN_LEFT BTN_RIGHT
+node event1
+  name "Wireless Controller (sim) Touchpad"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_POINTER INPUT_PROP_BUTTONPAD
+  types SYN KEY ABS
+  keys BTN_LEFT BTN_TOOL_FINGER BTN_TOUCH BTN_TOOL_DOUBLETAP
+  abs ABS_MT_SLOT min=0 max=1 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_X min=0 max=1920 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_Y min=0 max=942 fuzz=0 flat=0 res=0
+  abs ABS_MT_TRACKING_ID min=0 max=65535 fuzz=0 flat=0 res=0
+node event2
+  name "Wireless Controller (sim) Motion Sensors"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_ACCELEROMETER
+  types SYN ABS MSC
+  abs ABS_X min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Y min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Z min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_RX min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RY min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RZ min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  msc MSC_TIMESTAMP
+node event3
+  name "Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 ds4-bt: replug
+  ok   nodes of each connection: pad, ' Touchpad', ' Motion Sensors'
+  ok   driver of every node: sony
+  ok   lt is ABS_Z, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RZ, range 0 to 255
+  ok   rx is ABS_RX, range 0 to 255
+  ok   ry is ABS_RY, range 0 to 255
+  ok   gesture of connection 1: BTN_SOUTH
+  ok   gesture of connection 1: each down and up within 12 ms of the timeline
+  ok   gesture of connection 2: BTN_SOUTH
+  ok   gesture of connection 2: each down and up within 12 ms of the timeline
+  ok   gesture of connection 3: BTN_SOUTH
+  ok   gesture of connection 3: each down and up within 12 ms of the timeline
+  ok   3 connections on the same descriptors, 2000 ms each, 4000 ms apart
+
+== xbox-bt:replug | dualsense-bt:hold | xbox-bt:hold
+kernel: hid-generic 0005:045E:0B13.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [Xbox Wireless Controller (sim)] on pacific-padsim/0
+kernel: hid-generic 0005:045E:0B13.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [Xbox Wireless Controller (sim)] on pacific-padsim/0
+kernel: hid-generic 0005:054C:0CE6.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [DualSense Wireless Controller (sim)] on pacific-padsim/0
+kernel: hid-generic 0005:045E:0B13.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [Xbox Wireless Controller (sim)] on pacific-padsim/0
+step: mode xbox-bt:replug
+step: log
+  L 0 - - mode settle=0 line=xbox-bt:replug
+  L 0 0 xbox-bt connect id=045e:0b13 bus=5 version=0x0000 name=Xbox Wireless Controller (sim)
+  L 0 0 xbox-bt mark idle
+  L * 0 xbox-bt start flags=0x6
+  L * 0 xbox-bt open
+  L 1000 0 xbox-bt mark gesture
+  L 1200 0 xbox-bt mark idle
+  L 2000 0 xbox-bt disconnect
+  L * 0 xbox-bt close
+  L * 0 xbox-bt stop
+  L * 0 xbox-bt removed took=N
+  L 4000 0 xbox-bt connect id=045e:0b13 bus=5 version=0x0000 name=Xbox Wireless Controller (sim)
+  L 4000 0 xbox-bt mark idle
+  L * 0 xbox-bt start flags=0x6
+  L * 0 xbox-bt open
+  L 5000 0 xbox-bt mark gesture
+  L 5200 0 xbox-bt mark idle
+  L 6000 0 xbox-bt disconnect
+  L * 0 xbox-bt close
+  L * 0 xbox-bt stop
+  L * 0 xbox-bt removed took=N
+step: mode dualsense-bt:hold
+step: mode xbox-bt:hold
+step: log
+  L 0 - - mode settle=200 line=xbox-bt:hold
+  L 200 0 xbox-bt connect id=045e:0b13 bus=5 version=0x0000 name=Xbox Wireless Controller (sim)
+  L 200 0 xbox-bt mark idle
+  L * 0 xbox-bt start flags=0x6
+  L * 0 xbox-bt open
+  L 1200 0 xbox-bt mark gesture
+  L 1400 0 xbox-bt mark idle
+step: mode off
+node event1
+  name "Xbox Wireless Controller (sim)"
+  id bus=0005 vendor=045e product=0b13 version=0000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:045E:0B13.NNNN/input/inputN
+  driver hid-generic
+  props none
+  types SYN KEY ABS MSC
+  keys KEY_RECORD BTN_SOUTH BTN_EAST BTN_C BTN_NORTH BTN_WEST BTN_Z BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_Y min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_Z min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_RZ min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_GAS min=0 max=1023 fuzz=3 flat=63 res=0
+  abs ABS_BRAKE min=0 max=1023 fuzz=3 flat=63 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+node event1
+  name "DualSense Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=0ce6 version=0000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:0CE6.NNNN/input/inputN
+  driver hid-generic
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_C BTN_NORTH BTN_WEST BTN_Z BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+
+== steam-usb:replug
+step: mode steam-usb:replug
+step: log
+  L 0 - - mode settle=0 line=steam-usb:replug
+  L 0 0 steam-usb connect id=28de:1302 bus=3 version=0x0111 name=Steam Controller (sim)
+  L 0 0 steam-usb mark idle
+  L 250 0 steam-usb gyro x=0 y=0 z=0
+  L 250 0 steam-usb accel x=0 y=16384 z=0
+  L 1000 0 steam-usb mark gesture
+  L 1200 0 steam-usb mark idle
+  L 1450 0 steam-usb gyro x=0 y=0 z=0
+  L 1450 0 steam-usb accel x=0 y=16384 z=0
+  L 2000 0 steam-usb disconnect
+  L * 0 steam-usb removed took=N
+  L 4000 0 steam-usb connect id=28de:1302 bus=3 version=0x0111 name=Steam Controller (sim)
+  L 4000 0 steam-usb mark idle
+  L 4250 0 steam-usb gyro x=0 y=0 z=0
+  L 4250 0 steam-usb accel x=0 y=16384 z=0
+  L 5000 0 steam-usb mark gesture
+  L 5200 0 steam-usb mark idle
+  L 5450 0 steam-usb gyro x=0 y=0 z=0
+  L 5450 0 steam-usb accel x=0 y=16384 z=0
+  L 6000 0 steam-usb disconnect
+  L * 0 steam-usb removed took=N
+step: mode off
+node event1
+  name "Steam Controller (sim)"
+  id bus=0003 vendor=28de product=1302 version=0111
+  phys "pacific-padsim/0"
+  uniq none
+  sysfs /sys/devices/virtual/input/inputN
+  driver none
+  props none
+  types SYN KEY ABS
+  keys BTN_THUMB BTN_THUMB2 BTN_BASE BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR BTN_DPAD_UP BTN_DPAD_DOWN BTN_DPAD_LEFT BTN_DPAD_RIGHT BTN_GRIPL BTN_GRIPR BTN_GRIPL2 BTN_GRIPR2
+  abs ABS_X min=-32767 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_Y min=-32767 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_RX min=-32767 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_RY min=-32767 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_HAT0X min=-32767 max=32767 fuzz=256 flat=0 res=0
+  abs ABS_HAT0Y min=-32767 max=32767 fuzz=256 flat=0 res=0
+  abs ABS_HAT1X min=-32767 max=32767 fuzz=256 flat=0 res=0
+  abs ABS_HAT1Y min=-32767 max=32767 fuzz=256 flat=0 res=0
+  abs ABS_HAT2X min=0 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_HAT2Y min=0 max=32767 fuzz=0 flat=0 res=0
+node event2
+  name "Steam Controller Motion Sensors (sim)"
+  id bus=0003 vendor=28de product=1302 version=0111
+  phys "pacific-padsim/0"
+  uniq none
+  sysfs /sys/devices/virtual/input/inputN
+  driver none
+  props INPUT_PROP_ACCELEROMETER
+  types SYN ABS MSC
+  abs ABS_X min=-32768 max=32768 fuzz=128 flat=0 res=0
+  abs ABS_Y min=-32768 max=32768 fuzz=128 flat=0 res=0
+  abs ABS_Z min=-32768 max=32768 fuzz=128 flat=0 res=0
+  abs ABS_RX min=-32768 max=32768 fuzz=0 flat=0 res=0
+  abs ABS_RY min=-32768 max=32768 fuzz=0 flat=0 res=0
+  abs ABS_RZ min=-32768 max=32768 fuzz=0 flat=0 res=0
+  msc MSC_TIMESTAMP
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 steam-usb: replug
+  ok   nodes of each connection: pad, ' Motion Sensors'
+  ok   driver of every node: none
+  ok   lt is ABS_HAT2Y, range 0 to 32767
+  ok   lx is ABS_X, range -32767 to 32767
+  ok   ly is ABS_Y, range -32767 to 32767
+  ok   rt is ABS_HAT2X, range 0 to 32767
+  ok   rx is ABS_RX, range -32767 to 32767
+  ok   ry is ABS_RY, range -32767 to 32767
+  ok   gesture of connection 1: BTN_SOUTH
+  ok   gesture of connection 1: each down and up within 12 ms of the timeline
+  ok   gesture of connection 2: BTN_SOUTH
+  ok   gesture of connection 2: each down and up within 12 ms of the timeline
+  ok   2 connections on the same descriptors, 2000 ms each, 4000 ms apart
+
+== ds4-bt:hold xbox-bt:hold | xbox-usb:hold steam-usb:hold
+step: mode ds4-bt:hold xbox-bt:hold
+step: log
+  L 0 - - bad-mode reason=pool
+step: mode xbox-usb:hold steam-usb:hold
+step: log
+  L 0 - - bad-mode reason=pool
+step: mode off
+step: log
+  L 0 - - mode settle=0 line=off
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+
+== ds4-bt:hold steam-usb:hold
+kernel: sony 0005:054C:05C4.NNNN: input,hidrawN: BLUETOOTH HID v80.00 Gamepad [Wireless Controller (sim)] on pacific-padsim/0
+step: status
+  status Name:	padsim
+  status Uid:	2000	2000	2000	2000
+  status Gid:	2000	2000	2000	2000
+  status Groups:	 
+  status CapInh:	0000000000000000
+  status CapPrm:	0000000000000000
+  status CapEff:	0000000000000000
+  status CapBnd:	0000003fffffffff
+  status Seccomp:	0
+  fd 0 -> /dev/null
+  fd 1 -> /dev/kmsg
+  fd 2 -> /dev/kmsg
+  fd 3 -> /pool-node (deleted)
+  fd 4 -> /pool-node (deleted)
+  fd 5 -> /pool-node (deleted)
+  fd 6 -> pipe:[N]
+  fd 7 -> pipe:[N]
+  fd 8 -> /data/local/tmp/apptest/pad-log
+step: mode ds4-bt:hold steam-usb:hold
+step: signal 15
+  signal 15: padsim exited status=0x0000 ms=N
+step: log
+  L 0 - - mode settle=0 line=ds4-bt:hold steam-usb:hold
+  L * - - exit signal=15
+  L 0 0 ds4-bt connect id=054c:05c4 bus=5 version=0x0000 name=Wireless Controller (sim)
+  L 0 0 ds4-bt mark idle
+  L * 0 ds4-bt start flags=0x7
+  L * 0 ds4-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4-bt switch report=0x11 size=78 after=0x05
+  L * 0 ds4-bt open
+  L * 0 ds4-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000339fd52c
+  L 250 0 ds4-bt gyro x=0 y=0 z=0
+  L 250 0 ds4-bt accel x=0 y=8192 z=0
+  L 1000 0 ds4-bt mark gesture
+  L 1200 0 ds4-bt mark idle
+  L 1450 0 ds4-bt gyro x=0 y=0 z=0
+  L 1450 0 ds4-bt accel x=0 y=8192 z=0
+  L * 0 ds4-bt disconnect
+  L * 0 ds4-bt close
+  L * 0 ds4-bt stop
+  L * 0 ds4-bt removed took=N
+  L 0 1 steam-usb connect id=28de:1302 bus=3 version=0x0111 name=Steam Controller (sim)
+  L 0 1 steam-usb mark idle
+  L 250 1 steam-usb gyro x=0 y=0 z=0
+  L 250 1 steam-usb accel x=0 y=16384 z=0
+  L 1000 1 steam-usb mark gesture
+  L 1200 1 steam-usb mark idle
+  L 1450 1 steam-usb gyro x=0 y=0 z=0
+  L 1450 1 steam-usb accel x=0 y=16384 z=0
+  L * 1 steam-usb disconnect
+  L * 1 steam-usb removed took=N
+step: ls /dev/input
+  ls /dev/input: 3 entries
+    event0
+    mice
+    mouse0
+node
+  name "Wireless Controller (sim) Touchpad"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_POINTER INPUT_PROP_BUTTONPAD
+  types SYN KEY ABS
+  keys BTN_LEFT BTN_TOOL_FINGER BTN_TOUCH BTN_TOOL_DOUBLETAP
+  abs ABS_MT_SLOT min=0 max=1 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_X min=0 max=1920 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_Y min=0 max=942 fuzz=0 flat=0 res=0
+  abs ABS_MT_TRACKING_ID min=0 max=65535 fuzz=0 flat=0 res=0
+node
+  name "Wireless Controller (sim) Motion Sensors"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_ACCELEROMETER
+  types SYN ABS MSC
+  abs ABS_X min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Y min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Z min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_RX min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RY min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RZ min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  msc MSC_TIMESTAMP
+node
+  name "Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+node
+  name "Steam Controller (sim)"
+  id bus=0003 vendor=28de product=1302 version=0111
+  phys "pacific-padsim/1"
+  uniq none
+  sysfs /sys/devices/virtual/input/inputN
+  driver none
+  props none
+  types SYN KEY ABS
+  keys BTN_THUMB BTN_THUMB2 BTN_BASE BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR BTN_DPAD_UP BTN_DPAD_DOWN BTN_DPAD_LEFT BTN_DPAD_RIGHT BTN_GRIPL BTN_GRIPR BTN_GRIPL2 BTN_GRIPR2
+  abs ABS_X min=-32767 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_Y min=-32767 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_RX min=-32767 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_RY min=-32767 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_HAT0X min=-32767 max=32767 fuzz=256 flat=0 res=0
+  abs ABS_HAT0Y min=-32767 max=32767 fuzz=256 flat=0 res=0
+  abs ABS_HAT1X min=-32767 max=32767 fuzz=256 flat=0 res=0
+  abs ABS_HAT1Y min=-32767 max=32767 fuzz=256 flat=0 res=0
+  abs ABS_HAT2X min=0 max=32767 fuzz=0 flat=0 res=0
+  abs ABS_HAT2Y min=0 max=32767 fuzz=0 flat=0 res=0
+node
+  name "Steam Controller Motion Sensors (sim)"
+  id bus=0003 vendor=28de product=1302 version=0111
+  phys "pacific-padsim/1"
+  uniq none
+  sysfs /sys/devices/virtual/input/inputN
+  driver none
+  props INPUT_PROP_ACCELEROMETER
+  types SYN ABS MSC
+  abs ABS_X min=-32768 max=32768 fuzz=128 flat=0 res=0
+  abs ABS_Y min=-32768 max=32768 fuzz=128 flat=0 res=0
+  abs ABS_Z min=-32768 max=32768 fuzz=128 flat=0 res=0
+  abs ABS_RX min=-32768 max=32768 fuzz=0 flat=0 res=0
+  abs ABS_RY min=-32768 max=32768 fuzz=0 flat=0 res=0
+  abs ABS_RZ min=-32768 max=32768 fuzz=0 flat=0 res=0
+  msc MSC_TIMESTAMP
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   told to stop, padsim removed its pads and exited with status 0
+  ok   one group of nodes per pad of the mode line
+  pad 0 ds4-bt: hold
+  ok   nodes of each connection: pad, ' Touchpad', ' Motion Sensors'
+  ok   driver of every node: sony
+  ok   lt is ABS_Z, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RZ, range 0 to 255
+  ok   rx is ABS_RX, range 0 to 255
+  ok   ry is ABS_RY, range 0 to 255
+  ok   gesture of connection 1: BTN_SOUTH
+  ok   gesture of connection 1: each down and up within 12 ms of the timeline
+  pad 1 steam-usb: hold
+  ok   nodes of each connection: pad, ' Motion Sensors'
+  ok   driver of every node: none
+  ok   lt is ABS_HAT2Y, range 0 to 32767
+  ok   lx is ABS_X, range -32767 to 32767
+  ok   ly is ABS_Y, range -32767 to 32767
+  ok   rt is ABS_HAT2X, range 0 to 32767
+  ok   rx is ABS_RX, range -32767 to 32767
+  ok   ry is ABS_RY, range -32767 to 32767
+  ok   gesture of connection 1: BTN_SOUTH
+  ok   gesture of connection 1: each down and up within 12 ms of the timeline
+
+checks failed: 0

@@ -1,0 +1,739 @@
+padsim round trip: /steps/generic.txt
+done
+
+== xbox-bt:full
+kernel: padsim: uid=2000 gid=2000 groups=0 no_new_privs=1 uhid=4 uinput=3 dir=/data/local/tmp/apptest
+kernel: hid-generic 0005:045E:0B13.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [Xbox Wireless Controller (sim)] on pacific-padsim/0
+kernel: hid-generic 0005:045E:0B13.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [Xbox Wireless Controller (sim)] on pacific-padsim/0
+step: pool 4 3
+  pool uhid dev=10:239 descriptors=4 first=3 node-removed=yes
+  pool uinput dev=10:223 descriptors=3 first=7 node-removed=yes
+step: padsim dropped
+  launcher uid=2000 gid=2000 groups=0 no_new_privs=1: exec padsim --uhid 3,4,5,6 --uinput 7,8,9
+step: mode xbox-bt:full
+step: hidraw-list
+  hidrawN driver=hid-generic
+    HID_ID=0005:0000045E:00000B13
+    HID_NAME=Xbox Wireless Controller (sim)
+    HID_PHYS=pacific-padsim/0
+    HID_UNIQ=02:50:53:49:4d:00
+    descriptor device=283 bytes crc32=1607ea30 parsed=283 bytes crc32=1607ea30
+  hidraw nodes: 1
+step: hidraw-out 0 030f00003219ff0000
+  hidraw-out slot=0 hidrawN id=0x03 size=9 result=9 ms=N
+step: hidraw-get 0 05 41
+  hidraw-get slot=0 hidrawN id=0x05 size=41 result=-1 error=Input/output error ms=N hex=
+step: log
+  L 0 - - mode settle=0 line=xbox-bt:full
+  L 0 0 xbox-bt connect id=045e:0b13 bus=5 version=0x0000 name=Xbox Wireless Controller (sim)
+  L 0 0 xbox-bt mark idle
+  L * 0 xbox-bt start flags=0x6
+  L * 0 xbox-bt open
+  L 1000 0 xbox-bt mark gesture
+  L 1200 0 xbox-bt mark stick-left
+  L 2700 0 xbox-bt mark stick-right
+  L 4200 0 xbox-bt mark dpad
+  L 5800 0 xbox-bt mark trigger-left
+  L 6800 0 xbox-bt mark trigger-right
+  L 7800 0 xbox-bt mark buttons
+  L 7800 0 xbox-bt press east
+  L 8000 0 xbox-bt press west
+  L 8200 0 xbox-bt press north
+  L 8400 0 xbox-bt press l1
+  L 8600 0 xbox-bt press r1
+  L 8800 0 xbox-bt press l3
+  L 9000 0 xbox-bt press r3
+  L 9200 0 xbox-bt press select
+  L 9400 0 xbox-bt press start
+  L 9600 0 xbox-bt press share
+  L 11000 0 xbox-bt mark touch1
+  L 11250 0 xbox-bt touch unsent report=0x01
+  L 12000 0 xbox-bt mark touch2
+  L 12250 0 xbox-bt touch unsent report=0x01
+  L 13000 0 xbox-bt mark yaw
+  L 13250 0 xbox-bt motion unsent report=0x01
+  L 14000 0 xbox-bt mark pitch
+  L 14250 0 xbox-bt motion unsent report=0x01
+  L 15000 0 xbox-bt mark roll
+  L 15250 0 xbox-bt motion unsent report=0x01
+  L 16000 0 xbox-bt mark idle
+  L 17000 0 xbox-bt disconnect
+  L * 0 xbox-bt close
+  L * 0 xbox-bt stop
+  L * 0 xbox-bt removed took=N
+  L 19000 0 xbox-bt connect id=045e:0b13 bus=5 version=0x0000 name=Xbox Wireless Controller (sim)
+  L 19000 0 xbox-bt mark idle
+  L * 0 xbox-bt start flags=0x6
+  L * 0 xbox-bt open
+  L 19200 0 xbox-bt mark gesture
+  L 19400 0 xbox-bt mark idle
+  L * 0 xbox-bt output id=0x03 size=9 via=output known=1 enable=0f left-trigger=00 right-trigger=00 strong=32 weak=19 duration=ff delay=00 loops=00 hex=030f00003219ff0000
+  L * 0 xbox-bt get-report id=0x05 type=feature reply=error
+step: mode off
+evread: watching /dev/input
+node event0
+  name "hbtp_vm"
+  id bus=0000 vendor=0000 product=0000 version=0000
+  phys none
+  uniq none
+  sysfs /sys/devices/virtual/input/inputN
+  driver none
+  props INPUT_PROP_DIRECT
+  types SYN KEY REL
+  keys BTN_LEFT BTN_RIGHT
+node event1
+  name "Xbox Wireless Controller (sim)"
+  id bus=0005 vendor=045e product=0b13 version=0000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:045E:0B13.NNNN/input/inputN
+  driver hid-generic
+  props none
+  types SYN KEY ABS MSC
+  keys KEY_RECORD BTN_SOUTH BTN_EAST BTN_C BTN_NORTH BTN_WEST BTN_Z BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_Y min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_Z min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_RZ min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_GAS min=0 max=1023 fuzz=3 flat=63 res=0
+  abs ABS_BRAKE min=0 max=1023 fuzz=3 flat=63 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 xbox-bt: full
+  ok   nodes of each connection: pad
+  ok   driver of every node: hid-generic
+  ok   lt is ABS_BRAKE, range 0 to 1023
+  ok   lx is ABS_X, range 0 to 65535
+  ok   ly is ABS_Y, range 0 to 65535
+  ok   rt is ABS_GAS, range 0 to 1023
+  ok   rx is ABS_Z, range 0 to 65535
+  ok   ry is ABS_RZ, range 0 to 65535
+  ok   lt ABS_BRAKE follows the timeline: 250 or more events, error within 4
+  ok   lt ABS_BRAKE reaches both ends and returns to rest
+  note lt ABS_BRAKE: the kernel filters this axis with fuzz 3; it reported 0 to 1023 of 0 to 1023
+  ok   lx ABS_X follows the timeline: 60 or more events, error within 262
+  ok   lx ABS_X reaches both ends and returns to rest
+  note lx ABS_X: the kernel filters this axis with fuzz 255; it reported 197 to 65338 of 0 to 65535
+  ok   ly ABS_Y follows the timeline: 60 or more events, error within 262
+  ok   ly ABS_Y reaches both ends and returns to rest
+  note ly ABS_Y: the kernel filters this axis with fuzz 255; it reported 0 to 65338 of 0 to 65535
+  ok   rt ABS_GAS follows the timeline: 250 or more events, error within 4
+  ok   rt ABS_GAS reaches both ends and returns to rest
+  note rt ABS_GAS: the kernel filters this axis with fuzz 3; it reported 0 to 1023 of 0 to 1023
+  ok   rx ABS_Z follows the timeline: 60 or more events, error within 262
+  ok   rx ABS_Z reaches both ends and returns to rest
+  note rx ABS_Z: the kernel filters this axis with fuzz 255; it reported 197 to 65338 of 0 to 65535
+  ok   ry ABS_RZ follows the timeline: 60 or more events, error within 262
+  ok   ry ABS_RZ reaches both ends and returns to rest
+  note ry ABS_RZ: the kernel filters this axis with fuzz 255; it reported 0 to 65338 of 0 to 65535
+  ok   buttons in order: BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_THUMBL BTN_THUMBR BTN_SELECT BTN_START KEY_RECORD
+  ok   buttons in order: each down and up within 12 ms of the timeline
+  ok   d-pad: eight positions clockwise from up, 200 ms each, as ABS_HAT0X and ABS_HAT0Y
+  ok   two connections
+  ok   nodes gone at 17000 ms and back at 19000 ms
+  ok   gesture after the reconnect: BTN_SOUTH
+  ok   gesture after the reconnect: each down and up within 12 ms of the timeline
+  ok   the reconnected nodes have the same event numbers, names, ids and bits
+
+== xboxone-bt:full:sys
+kernel: hid-generic 0005:045E:02FD.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [Xbox Wireless Controller (sim)] on pacific-padsim/0
+kernel: hid-generic 0005:045E:02FD.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [Xbox Wireless Controller (sim)] on pacific-padsim/0
+step: mode xboxone-bt:full:sys
+step: hidraw-list
+  hidrawN driver=hid-generic
+    HID_ID=0005:0000045E:000002FD
+    HID_NAME=Xbox Wireless Controller (sim)
+    HID_PHYS=pacific-padsim/0
+    HID_UNIQ=02:50:53:49:4d:00
+    descriptor device=334 bytes crc32=2281d086 parsed=334 bytes crc32=2281d086
+  hidraw nodes: 1
+step: log
+  L 0 - - mode settle=0 line=xboxone-bt:full:sys
+  L 0 0 xboxone-bt connect id=045e:02fd bus=5 version=0x0000 name=Xbox Wireless Controller (sim)
+  L 0 0 xboxone-bt mark idle
+  L * 0 xboxone-bt start flags=0x6
+  L * 0 xboxone-bt open
+  L 1000 0 xboxone-bt mark gesture
+  L 1200 0 xboxone-bt mark stick-left
+  L 2700 0 xboxone-bt mark stick-right
+  L 4200 0 xboxone-bt mark dpad
+  L 5800 0 xboxone-bt mark trigger-left
+  L 6800 0 xboxone-bt mark trigger-right
+  L 7800 0 xboxone-bt mark buttons
+  L 7800 0 xboxone-bt press east
+  L 8000 0 xboxone-bt press west
+  L 8200 0 xboxone-bt press north
+  L 8400 0 xboxone-bt press l1
+  L 8600 0 xboxone-bt press r1
+  L 8800 0 xboxone-bt press l3
+  L 9000 0 xboxone-bt press r3
+  L 9200 0 xboxone-bt press select
+  L 9400 0 xboxone-bt press start
+  L 9600 0 xboxone-bt press system
+  L 11000 0 xboxone-bt mark touch1
+  L 11250 0 xboxone-bt touch unsent report=0x01
+  L 12000 0 xboxone-bt mark touch2
+  L 12250 0 xboxone-bt touch unsent report=0x01
+  L 13000 0 xboxone-bt mark yaw
+  L 13250 0 xboxone-bt motion unsent report=0x01
+  L 14000 0 xboxone-bt mark pitch
+  L 14250 0 xboxone-bt motion unsent report=0x01
+  L 15000 0 xboxone-bt mark roll
+  L 15250 0 xboxone-bt motion unsent report=0x01
+  L 16000 0 xboxone-bt mark idle
+  L 17000 0 xboxone-bt disconnect
+  L * 0 xboxone-bt close
+  L * 0 xboxone-bt stop
+  L * 0 xboxone-bt removed took=N
+  L 19000 0 xboxone-bt connect id=045e:02fd bus=5 version=0x0000 name=Xbox Wireless Controller (sim)
+  L 19000 0 xboxone-bt mark idle
+  L * 0 xboxone-bt start flags=0x6
+  L * 0 xboxone-bt open
+  L 19200 0 xboxone-bt mark gesture
+  L 19400 0 xboxone-bt mark idle
+step: mode off
+node event1
+  name "Xbox Wireless Controller (sim)"
+  id bus=0005 vendor=045e product=02fd version=0000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:045E:02FD.NNNN/input/inputN
+  driver hid-generic
+  props none
+  types SYN KEY ABS MSC
+  keys KEY_BACK KEY_HOMEPAGE BTN_SOUTH BTN_EAST BTN_C BTN_NORTH BTN_WEST BTN_Z BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_Y min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_Z min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_RZ min=0 max=65535 fuzz=255 flat=4095 res=0
+  abs ABS_GAS min=0 max=1023 fuzz=3 flat=63 res=0
+  abs ABS_BRAKE min=0 max=1023 fuzz=3 flat=63 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 xboxone-bt: full
+  ok   nodes of each connection: pad
+  ok   driver of every node: hid-generic
+  ok   lt is ABS_BRAKE, range 0 to 1023
+  ok   lx is ABS_X, range 0 to 65535
+  ok   ly is ABS_Y, range 0 to 65535
+  ok   rt is ABS_GAS, range 0 to 1023
+  ok   rx is ABS_Z, range 0 to 65535
+  ok   ry is ABS_RZ, range 0 to 65535
+  ok   lt ABS_BRAKE follows the timeline: 250 or more events, error within 4
+  ok   lt ABS_BRAKE reaches both ends and returns to rest
+  note lt ABS_BRAKE: the kernel filters this axis with fuzz 3; it reported 0 to 1023 of 0 to 1023
+  ok   lx ABS_X follows the timeline: 60 or more events, error within 262
+  ok   lx ABS_X reaches both ends and returns to rest
+  note lx ABS_X: the kernel filters this axis with fuzz 255; it reported 197 to 65338 of 0 to 65535
+  ok   ly ABS_Y follows the timeline: 60 or more events, error within 262
+  ok   ly ABS_Y reaches both ends and returns to rest
+  note ly ABS_Y: the kernel filters this axis with fuzz 255; it reported 0 to 65338 of 0 to 65535
+  ok   rt ABS_GAS follows the timeline: 250 or more events, error within 4
+  ok   rt ABS_GAS reaches both ends and returns to rest
+  note rt ABS_GAS: the kernel filters this axis with fuzz 3; it reported 0 to 1023 of 0 to 1023
+  ok   rx ABS_Z follows the timeline: 60 or more events, error within 262
+  ok   rx ABS_Z reaches both ends and returns to rest
+  note rx ABS_Z: the kernel filters this axis with fuzz 255; it reported 197 to 65338 of 0 to 65535
+  ok   ry ABS_RZ follows the timeline: 60 or more events, error within 262
+  ok   ry ABS_RZ reaches both ends and returns to rest
+  note ry ABS_RZ: the kernel filters this axis with fuzz 255; it reported 0 to 65338 of 0 to 65535
+  ok   buttons in order: BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_THUMBL BTN_THUMBR KEY_BACK BTN_START KEY_HOMEPAGE
+  ok   buttons in order: each down and up within 12 ms of the timeline
+  ok   d-pad: eight positions clockwise from up, 200 ms each, as ABS_HAT0X and ABS_HAT0Y
+  ok   two connections
+  ok   nodes gone at 17000 ms and back at 19000 ms
+  ok   gesture after the reconnect: BTN_SOUTH
+  ok   gesture after the reconnect: each down and up within 12 ms of the timeline
+  ok   the reconnected nodes have the same event numbers, names, ids and bits
+
+== dualsense-bt:full
+kernel: hid-generic 0005:054C:0CE6.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [DualSense Wireless Controller (sim)] on pacific-padsim/0
+kernel: hid-generic 0005:054C:0CE6.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [DualSense Wireless Controller (sim)] on pacific-padsim/0
+step: mode dualsense-bt:full
+step: hidraw-list
+  hidrawN driver=hid-generic
+    HID_ID=0005:0000054C:00000CE6
+    HID_NAME=DualSense Wireless Controller (sim)
+    HID_PHYS=pacific-padsim/0
+    HID_UNIQ=02:50:53:49:4d:00
+    descriptor device=279 bytes crc32=c799ee1d parsed=279 bytes crc32=c799ee1d
+  hidraw nodes: 1
+step: hidraw-read 0 1
+  hidraw-read slot=0 hidrawN size=10 id=0x01
+step: log
+  L 0 - - mode settle=0 line=dualsense-bt:full
+  L 0 0 dualsense-bt connect id=054c:0ce6 bus=5 version=0x0000 name=DualSense Wireless Controller (sim)
+  L 0 0 dualsense-bt mark idle
+  L * 0 dualsense-bt start flags=0x7
+  L * 0 dualsense-bt open
+  L 1000 0 dualsense-bt mark gesture
+  L 1200 0 dualsense-bt mark stick-left
+  L 2700 0 dualsense-bt mark stick-right
+  L 4200 0 dualsense-bt mark dpad
+  L 5800 0 dualsense-bt mark trigger-left
+  L 6800 0 dualsense-bt mark trigger-right
+  L 7800 0 dualsense-bt mark buttons
+  L 7800 0 dualsense-bt press east
+  L 8000 0 dualsense-bt press west
+  L 8200 0 dualsense-bt press north
+  L 8400 0 dualsense-bt press l1
+  L 8600 0 dualsense-bt press r1
+  L 8800 0 dualsense-bt press l3
+  L 9000 0 dualsense-bt press r3
+  L 9200 0 dualsense-bt press select
+  L 9400 0 dualsense-bt press start
+  L 9600 0 dualsense-bt press mute skipped=no-field report=0x01
+  L 11000 0 dualsense-bt mark touch1
+  L 11250 0 dualsense-bt touch unsent report=0x01
+  L 12000 0 dualsense-bt mark touch2
+  L 12250 0 dualsense-bt touch unsent report=0x01
+  L 13000 0 dualsense-bt mark yaw
+  L 13250 0 dualsense-bt motion unsent report=0x01
+  L 14000 0 dualsense-bt mark pitch
+  L 14250 0 dualsense-bt motion unsent report=0x01
+  L 15000 0 dualsense-bt mark roll
+  L 15250 0 dualsense-bt motion unsent report=0x01
+  L 16000 0 dualsense-bt mark idle
+  L 17000 0 dualsense-bt disconnect
+  L * 0 dualsense-bt close
+  L * 0 dualsense-bt stop
+  L * 0 dualsense-bt removed took=N
+  L 19000 0 dualsense-bt connect id=054c:0ce6 bus=5 version=0x0000 name=DualSense Wireless Controller (sim)
+  L 19000 0 dualsense-bt mark idle
+  L * 0 dualsense-bt start flags=0x7
+  L * 0 dualsense-bt open
+  L 19200 0 dualsense-bt mark gesture
+  L 19400 0 dualsense-bt mark idle
+step: mode off
+node event1
+  name "DualSense Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=0ce6 version=0000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:0CE6.NNNN/input/inputN
+  driver hid-generic
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_C BTN_NORTH BTN_WEST BTN_Z BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 dualsense-bt: full
+  ok   nodes of each connection: pad
+  ok   driver of every node: hid-generic
+  ok   lt is ABS_RX, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RY, range 0 to 255
+  ok   rx is ABS_Z, range 0 to 255
+  ok   ry is ABS_RZ, range 0 to 255
+  ok   lt ABS_RX follows the timeline: 250 or more events, error within 1
+  ok   lt ABS_RX reaches both ends and returns to rest
+  ok   lx ABS_X follows the timeline: 60 or more events, error within 1
+  ok   lx ABS_X reaches both ends and returns to rest
+  ok   ly ABS_Y follows the timeline: 60 or more events, error within 1
+  ok   ly ABS_Y reaches both ends and returns to rest
+  ok   rt ABS_RY follows the timeline: 250 or more events, error within 1
+  ok   rt ABS_RY reaches both ends and returns to rest
+  ok   rx ABS_Z follows the timeline: 60 or more events, error within 1
+  ok   rx ABS_Z reaches both ends and returns to rest
+  ok   ry ABS_RZ follows the timeline: 60 or more events, error within 1
+  ok   ry ABS_RZ reaches both ends and returns to rest
+  ok   l2 digital bit is BTN_TL, down and up once inside its ramp
+  ok   r2 digital bit is BTN_TR, down and up once inside its ramp
+  ok   buttons in order: BTN_EAST BTN_C BTN_SOUTH BTN_NORTH BTN_WEST BTN_Z BTN_SELECT BTN_START BTN_TL2 BTN_TR2
+  ok   buttons in order: each down and up within 12 ms of the timeline
+  note not in the report this driver reads: mute
+  ok   d-pad: eight positions clockwise from up, 200 ms each, as ABS_HAT0X and ABS_HAT0Y
+  ok   two connections
+  ok   nodes gone at 17000 ms and back at 19000 ms
+  ok   gesture after the reconnect: BTN_EAST
+  ok   gesture after the reconnect: each down and up within 12 ms of the timeline
+  ok   the reconnected nodes have the same event numbers, names, ids and bits
+
+== edge-bt:full
+kernel: hid-generic 0005:054C:0DF2.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [DualSense Edge Wireless Controller (sim)] on pacific-padsim/0
+kernel: hid-generic 0005:054C:0DF2.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [DualSense Edge Wireless Controller (sim)] on pacific-padsim/0
+step: mode edge-bt:full
+step: log
+  L 0 - - mode settle=0 line=edge-bt:full
+  L 0 0 edge-bt connect id=054c:0df2 bus=5 version=0x0000 name=DualSense Edge Wireless Controller (sim)
+  L 0 0 edge-bt mark idle
+  L * 0 edge-bt start flags=0x7
+  L * 0 edge-bt open
+  L 1000 0 edge-bt mark gesture
+  L 1200 0 edge-bt mark stick-left
+  L 2700 0 edge-bt mark stick-right
+  L 4200 0 edge-bt mark dpad
+  L 5800 0 edge-bt mark trigger-left
+  L 6800 0 edge-bt mark trigger-right
+  L 7800 0 edge-bt mark buttons
+  L 7800 0 edge-bt press east
+  L 8000 0 edge-bt press west
+  L 8200 0 edge-bt press north
+  L 8400 0 edge-bt press l1
+  L 8600 0 edge-bt press r1
+  L 8800 0 edge-bt press l3
+  L 9000 0 edge-bt press r3
+  L 9200 0 edge-bt press select
+  L 9400 0 edge-bt press start
+  L 9600 0 edge-bt press mute skipped=no-field report=0x01
+  L 9800 0 edge-bt press fn1 skipped=no-field report=0x01
+  L 10000 0 edge-bt press fn2 skipped=no-field report=0x01
+  L 10200 0 edge-bt press paddle-l skipped=no-field report=0x01
+  L 10400 0 edge-bt press paddle-r skipped=no-field report=0x01
+  L 11000 0 edge-bt mark touch1
+  L 11250 0 edge-bt touch unsent report=0x01
+  L 12000 0 edge-bt mark touch2
+  L 12250 0 edge-bt touch unsent report=0x01
+  L 13000 0 edge-bt mark yaw
+  L 13250 0 edge-bt motion unsent report=0x01
+  L 14000 0 edge-bt mark pitch
+  L 14250 0 edge-bt motion unsent report=0x01
+  L 15000 0 edge-bt mark roll
+  L 15250 0 edge-bt motion unsent report=0x01
+  L 16000 0 edge-bt mark idle
+  L 17000 0 edge-bt disconnect
+  L * 0 edge-bt close
+  L * 0 edge-bt stop
+  L * 0 edge-bt removed took=N
+  L 19000 0 edge-bt connect id=054c:0df2 bus=5 version=0x0000 name=DualSense Edge Wireless Controller (sim)
+  L 19000 0 edge-bt mark idle
+  L * 0 edge-bt start flags=0x7
+  L * 0 edge-bt open
+  L 19200 0 edge-bt mark gesture
+  L 19400 0 edge-bt mark idle
+step: mode off
+node event1
+  name "DualSense Edge Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=0df2 version=0000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:0DF2.NNNN/input/inputN
+  driver hid-generic
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_C BTN_NORTH BTN_WEST BTN_Z BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 edge-bt: full
+  ok   nodes of each connection: pad
+  ok   driver of every node: hid-generic
+  ok   lt is ABS_RX, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RY, range 0 to 255
+  ok   rx is ABS_Z, range 0 to 255
+  ok   ry is ABS_RZ, range 0 to 255
+  ok   lt ABS_RX follows the timeline: 250 or more events, error within 1
+  ok   lt ABS_RX reaches both ends and returns to rest
+  ok   lx ABS_X follows the timeline: 60 or more events, error within 1
+  ok   lx ABS_X reaches both ends and returns to rest
+  ok   ly ABS_Y follows the timeline: 60 or more events, error within 1
+  ok   ly ABS_Y reaches both ends and returns to rest
+  ok   rt ABS_RY follows the timeline: 250 or more events, error within 1
+  ok   rt ABS_RY reaches both ends and returns to rest
+  ok   rx ABS_Z follows the timeline: 60 or more events, error within 1
+  ok   rx ABS_Z reaches both ends and returns to rest
+  ok   ry ABS_RZ follows the timeline: 60 or more events, error within 1
+  ok   ry ABS_RZ reaches both ends and returns to rest
+  ok   l2 digital bit is BTN_TL, down and up once inside its ramp
+  ok   r2 digital bit is BTN_TR, down and up once inside its ramp
+  ok   buttons in order: BTN_EAST BTN_C BTN_SOUTH BTN_NORTH BTN_WEST BTN_Z BTN_SELECT BTN_START BTN_TL2 BTN_TR2
+  ok   buttons in order: each down and up within 12 ms of the timeline
+  note not in the report this driver reads: mute fn1 fn2 paddle-l paddle-r
+  ok   d-pad: eight positions clockwise from up, 200 ms each, as ABS_HAT0X and ABS_HAT0Y
+  ok   two connections
+  ok   nodes gone at 17000 ms and back at 19000 ms
+  ok   gesture after the reconnect: BTN_EAST
+  ok   gesture after the reconnect: each down and up within 12 ms of the timeline
+  ok   the reconnected nodes have the same event numbers, names, ids and bits
+
+== dualsense-bt:hold
+kernel: hid-generic 0005:054C:0CE6.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [DualSense Wireless Controller (sim)] on pacific-padsim/0
+step: mode dualsense-bt:hold
+step: hidraw-get 0 05 41
+  hidraw-get slot=0 hidrawN id=0x05 size=41 result=41 ms=N hex=05000000000000c02140dec02140dec02140de1c021c02002000e0002000e0002000e000003d410c16
+step: hidraw-read 0 1
+  hidraw-read slot=0 hidrawN size=78 id=0x31
+step: hidraw-out 0 3110100f15408000000000000001208000000000000000000210ff size=74 crc=a2
+  hidraw-out slot=0 hidrawN id=0x31 size=78 result=78 ms=N
+step: hidraw-get 0 09 20
+  hidraw-get slot=0 hidrawN id=0x09 size=20 result=20 ms=N hex=09004d49535002000000000000000000f9c4d428
+step: hidraw-get 0 20 64
+  hidraw-get slot=0 hidrawN id=0x20 size=64 result=64 ms=N hex=2070616473696d000000000073696d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005bf6e0a1
+step: hidraw-get 0 7f 16
+  hidraw-get slot=0 hidrawN id=0x7f size=16 result=-1 error=Input/output error ms=N hex=
+step: log
+  L 0 - - mode settle=0 line=dualsense-bt:hold
+  L 0 0 dualsense-bt connect id=054c:0ce6 bus=5 version=0x0000 name=DualSense Wireless Controller (sim)
+  L 0 0 dualsense-bt mark idle
+  L * 0 dualsense-bt start flags=0x7
+  L * 0 dualsense-bt open
+  L 1000 0 dualsense-bt mark gesture
+  L 1200 0 dualsense-bt mark idle
+  L * 0 dualsense-bt get-report id=0x05 type=feature reply=41
+  L * 0 dualsense-bt switch report=0x31 size=78 after=0x05
+  L 1450 0 dualsense-bt gyro x=0 y=0 z=0
+  L 1450 0 dualsense-bt accel x=0 y=8192 z=0
+  L * 0 dualsense-bt output id=0x31 size=78 via=output known=1 crc=ok sequence=10 tag=10 flags0=0f flags1=15 weak=40 strong=80 mute-light=00 right-trigger=0120800000000000000000 left-trigger=0210ff0000000000000000 flags2=00 player-lights=00 red=00 green=00 blue=00 hex=3110100f15408000000000000001208000000000000000000210ff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000061f215dd
+  L * 0 dualsense-bt get-report id=0x09 type=feature reply=20
+  L * 0 dualsense-bt get-report id=0x20 type=feature reply=64
+  L * 0 dualsense-bt get-report id=0x7f type=feature reply=error
+step: mode off
+node event1
+  name "DualSense Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=0ce6 version=0000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:0CE6.NNNN/input/inputN
+  driver hid-generic
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_C BTN_NORTH BTN_WEST BTN_Z BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 dualsense-bt: hold
+  ok   nodes of each connection: pad
+  ok   driver of every node: hid-generic
+  ok   lt is ABS_RX, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RY, range 0 to 255
+  ok   rx is ABS_Z, range 0 to 255
+  ok   ry is ABS_RZ, range 0 to 255
+  ok   gesture of connection 1: BTN_EAST
+  ok   gesture of connection 1: each down and up within 12 ms of the timeline
+
+== dualsense-bt:hold
+kernel: hid-generic 0005:054C:0CE6.NNNN: input,hidrawN: BLUETOOTH HID v0.00 Gamepad [DualSense Wireless Controller (sim)] on pacific-padsim/0
+step: mode dualsense-bt:hold
+step: hidraw-get 0 05 41
+  hidraw-get slot=0 hidrawN id=0x05 size=41 result=41 ms=N hex=05000000000000c02140dec02140dec02140de1c021c02002000e0002000e0002000e000003d410c16
+step: log
+  L 0 - - mode settle=0 line=dualsense-bt:hold
+  L 0 0 dualsense-bt connect id=054c:0ce6 bus=5 version=0x0000 name=DualSense Wireless Controller (sim)
+  L 0 0 dualsense-bt mark idle
+  L * 0 dualsense-bt start flags=0x7
+  L * 0 dualsense-bt open
+  L * 0 dualsense-bt get-report id=0x05 type=feature reply=41
+  L * 0 dualsense-bt switch report=0x31 size=78 after=0x05
+  L 1000 0 dualsense-bt mark gesture
+  L 1200 0 dualsense-bt mark idle
+  L 1450 0 dualsense-bt gyro x=0 y=0 z=0
+  L 1450 0 dualsense-bt accel x=0 y=8192 z=0
+step: mode off
+node event1
+  name "DualSense Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=0ce6 version=0000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:0CE6.NNNN/input/inputN
+  driver hid-generic
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_C BTN_NORTH BTN_WEST BTN_Z BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 dualsense-bt: hold
+  ok   nodes of each connection: pad
+  ok   driver of every node: hid-generic
+  ok   lt is ABS_RX, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RY, range 0 to 255
+  ok   rx is ABS_Z, range 0 to 255
+  ok   ry is ABS_RZ, range 0 to 255
+  ok   no key event, and no event at all from 900 ms on: the gesture is in the long report, which hid-generic does not decode
+
+== dualsense-usb:full:click
+kernel: hid-generic 0003:054C:0CE6.NNNN: input,hidrawN: USB HID v1.11 Gamepad [Sony Interactive Entertainment DualSense Wireless Controller (sim)] on pacific-padsim/0
+kernel: hid-generic 0003:054C:0CE6.NNNN: input,hidrawN: USB HID v1.11 Gamepad [Sony Interactive Entertainment DualSense Wireless Controller (sim)] on pacific-padsim/0
+step: mode dualsense-usb:full:click
+step: hidraw-list
+  hidrawN driver=hid-generic
+    HID_ID=0003:0000054C:00000CE6
+    HID_NAME=Sony Interactive Entertainment DualSense Wireless Controller (sim)
+    HID_PHYS=pacific-padsim/0
+    HID_UNIQ=
+    descriptor device=257 bytes crc32=087b83cc parsed=257 bytes crc32=087b83cc
+  hidraw nodes: 1
+step: hidraw-read 0 1
+  hidraw-read slot=0 hidrawN size=64 id=0x01
+step: hidraw-read 0 1
+  hidraw-read slot=0 hidrawN size=64 id=0x01
+step: hidraw-out 0 020f1540800000000000000120800000000000000000021080ff size=48
+  hidraw-out slot=0 hidrawN id=0x02 size=48 result=48 ms=N
+step: log
+  L 0 - - mode settle=0 line=dualsense-usb:full:click
+  L 0 0 dualsense-usb connect id=054c:0ce6 bus=3 version=0x0111 name=Sony Interactive Entertainment DualSense Wireless Controller (sim)
+  L 0 0 dualsense-usb mark idle
+  L * 0 dualsense-usb start flags=0x7
+  L * 0 dualsense-usb open
+  L 250 0 dualsense-usb gyro x=0 y=0 z=0
+  L 250 0 dualsense-usb accel x=0 y=8192 z=0
+  L 1000 0 dualsense-usb mark gesture
+  L 1200 0 dualsense-usb mark stick-left
+  L 2700 0 dualsense-usb mark stick-right
+  L 4200 0 dualsense-usb mark dpad
+  L 5800 0 dualsense-usb mark trigger-left
+  L 6800 0 dualsense-usb mark trigger-right
+  L 7800 0 dualsense-usb mark buttons
+  L 7800 0 dualsense-usb press east
+  L 8000 0 dualsense-usb press west
+  L 8200 0 dualsense-usb press north
+  L 8400 0 dualsense-usb press l1
+  L 8600 0 dualsense-usb press r1
+  L 8800 0 dualsense-usb press l3
+  L 9000 0 dualsense-usb press r3
+  L 9200 0 dualsense-usb press select
+  L 9400 0 dualsense-usb press start
+  L 9600 0 dualsense-usb press mute
+  L 9800 0 dualsense-usb press pad
+  L 11000 0 dualsense-usb mark touch1
+  L 11250 0 dualsense-usb touch 1 id=1 x=997 y=539
+  L 12000 0 dualsense-usb mark touch2
+  L 12250 0 dualsense-usb touch 1 id=2 x=708 y=539
+  L 12250 0 dualsense-usb touch 2 id=3 x=1210 y=539
+  L 13000 0 dualsense-usb mark yaw
+  L 13250 0 dualsense-usb gyro x=0 y=1439 z=0
+  L 13250 0 dualsense-usb accel x=0 y=8192 z=0
+  L 14000 0 dualsense-usb mark pitch
+  L 14250 0 dualsense-usb gyro x=1439 y=0 z=0
+  L 14250 0 dualsense-usb accel x=0 y=7929 z=2048
+  L 15000 0 dualsense-usb mark roll
+  L 15250 0 dualsense-usb gyro x=0 y=0 z=1439
+  L 15250 0 dualsense-usb accel x=-2048 y=7929 z=0
+  L 16000 0 dualsense-usb mark idle
+  L 16250 0 dualsense-usb gyro x=0 y=0 z=0
+  L 16250 0 dualsense-usb accel x=0 y=8192 z=0
+  L 17000 0 dualsense-usb disconnect
+  L * 0 dualsense-usb close
+  L * 0 dualsense-usb stop
+  L * 0 dualsense-usb removed took=N
+  L 19000 0 dualsense-usb connect id=054c:0ce6 bus=3 version=0x0111 name=Sony Interactive Entertainment DualSense Wireless Controller (sim)
+  L 19000 0 dualsense-usb mark idle
+  L * 0 dualsense-usb start flags=0x7
+  L * 0 dualsense-usb open
+  L 19200 0 dualsense-usb mark gesture
+  L 19400 0 dualsense-usb mark idle
+  L 19650 0 dualsense-usb gyro x=0 y=0 z=0
+  L 19650 0 dualsense-usb accel x=0 y=8192 z=0
+  L * 0 dualsense-usb output id=0x02 size=48 via=output known=1 flags0=0f flags1=15 weak=40 strong=80 mute-light=00 right-trigger=0120800000000000000000 left-trigger=021080ff00000000000000 flags2=00 player-lights=00 red=00 green=00 blue=00 hex=020f1540800000000000000120800000000000000000021080ff00000000000000000000000000000000000000000000
+step: mode off
+node event1
+  name "Sony Interactive Entertainment DualSense Wireless Controller (sim)"
+  id bus=0003 vendor=054c product=0ce6 version=0111
+  phys "pacific-padsim/0"
+  uniq ""
+  sysfs /sys/devices/virtual/misc/uhid/0003:054C:0CE6.NNNN/input/inputN
+  driver hid-generic
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_C BTN_NORTH BTN_WEST BTN_Z BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 dualsense-usb: full
+  ok   nodes of each connection: pad
+  ok   driver of every node: hid-generic
+  ok   lt is ABS_RX, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RY, range 0 to 255
+  ok   rx is ABS_Z, range 0 to 255
+  ok   ry is ABS_RZ, range 0 to 255
+  ok   lt ABS_RX follows the timeline: 250 or more events, error within 1
+  ok   lt ABS_RX reaches both ends and returns to rest
+  ok   lx ABS_X follows the timeline: 60 or more events, error within 1
+  ok   lx ABS_X reaches both ends and returns to rest
+  ok   ly ABS_Y follows the timeline: 60 or more events, error within 1
+  ok   ly ABS_Y reaches both ends and returns to rest
+  ok   rt ABS_RY follows the timeline: 250 or more events, error within 1
+  ok   rt ABS_RY reaches both ends and returns to rest
+  ok   rx ABS_Z follows the timeline: 60 or more events, error within 1
+  ok   rx ABS_Z reaches both ends and returns to rest
+  ok   ry ABS_RZ follows the timeline: 60 or more events, error within 1
+  ok   ry ABS_RZ reaches both ends and returns to rest
+  ok   l2 digital bit is BTN_TL, down and up once inside its ramp
+  ok   r2 digital bit is BTN_TR, down and up once inside its ramp
+  ok   buttons in order: BTN_EAST BTN_C BTN_SOUTH BTN_NORTH BTN_WEST BTN_Z BTN_SELECT BTN_START BTN_TL2 BTN_TR2 BTN_THUMBR BTN_THUMBL
+  ok   buttons in order: each down and up within 12 ms of the timeline
+  ok   d-pad: eight positions clockwise from up, 200 ms each, as ABS_HAT0X and ABS_HAT0Y
+  ok   two connections
+  ok   nodes gone at 17000 ms and back at 19000 ms
+  ok   gesture after the reconnect: BTN_EAST
+  ok   gesture after the reconnect: each down and up within 12 ms of the timeline
+  ok   the reconnected nodes have the same event numbers, names, ids and bits
+
+checks failed: 0
