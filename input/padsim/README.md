@@ -332,6 +332,8 @@ CTS has both register files).
 The middle column is MEASURED under qemu (`qemu/README.md`, "What the
 kernel did"), and for the two clones and the hid-generic rows that holds
 for the first column too, whose kernel differs only in `CONFIG_HID_SONY`.
+The project's configuration generator has set that option since; a lab
+kernel built before that is the first column.
 The rest is READ from the kernel sources named in `devices/*.h` and the
 project's devices report.
 

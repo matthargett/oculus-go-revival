@@ -788,10 +788,11 @@ $(( {dof}/6 + 2*({controllers}>0) + 4*{hands} + 8*({controllers}==1) + {held}*({
 
 `{held}` is 16 when the state's controllers are Sense devices and 0
 otherwise, and `{xrpad}` is 128 when the gamepad holds its role and 0
-otherwise. The trainer this file was checked against has neither
-placeholder and refuses a line with one. They come with the trainer's
-own states for a Sense and for the gamepad, which are not part of this
-directory. Not run with a trainer.
+otherwise. The trainer (`browser/pacific/workloads/train.mjs`) has both
+placeholders and states for a Sense and for the gamepad; its tests
+"device control: the property command sets the runtime simulator's
+property for every state" and "device commands: {held} and {xrpad} for
+the runtime's mode" work the values out. Not run against the runtime.
 
 ## Host check
 
