@@ -1,0 +1,22 @@
+diff --git a/src/xrt/drivers/CMakeLists.txt b/src/xrt/drivers/CMakeLists.txt
+index f2a3d9f..87ef9ad 100644
+--- a/src/xrt/drivers/CMakeLists.txt
++++ b/src/xrt/drivers/CMakeLists.txt
+@@ -78,0 +79 @@ if(XRT_BUILD_DRIVER_SIMULATED)
++				     simulated/host_head.cpp simulated/pacific_sim.cpp
+diff --git a/src/xrt/drivers/simulated/simulated_prober.c b/src/xrt/drivers/simulated/simulated_prober.c
+index 984d386..da8ac3d 100644
+--- a/src/xrt/drivers/simulated/simulated_prober.c
++++ b/src/xrt/drivers/simulated/simulated_prober.c
+@@ -46,0 +47,3 @@ simulated_prober_destroy(struct xrt_auto_prober *p)
++struct xrt_device *pacific_device_create(void);
++int pacific_sim_create(struct xrt_device *head, struct xrt_device **out_xdevs);
++
+@@ -70,3 +73,4 @@ simulated_prober_autoprobe(struct xrt_auto_prober *xap,
+-	out_xdevs[0] = simulated_hmd_create(movement, &center);
+-
+-	return 1;
++	(void)movement;
++	(void)center;
++	out_xdevs[0] = pacific_device_create();
++	return 1 + pacific_sim_create(out_xdevs[0], out_xdevs + 1);

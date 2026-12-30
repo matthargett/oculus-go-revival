@@ -1,0 +1,63 @@
+columns:
+  [0] 384/A530: driver 512.384.0 api 1.1.87, Google Pixel XL, Android 11.0 build RQ3A.211001.001, 32 device exts
+  [1] 393/Go: driver 512.393.0 api 1.0.87, Oculus Pacific, Android 7.1 build NGI77B, 26 device exts
+  [2] 415/A530: driver 512.415.0 api 1.1.87, LGE LG G5, Android 15.0 build BP1A.250505.005, 33 device exts
+  [3] 415/A540: driver 512.415.0 api 1.1.87, Xiaomi MI6, Android 14.0 build AP2A.240905.003, 34 device exts
+  [4] 454/A530: driver 512.454.0 api 1.1.128, Xiaomi Mi 5, Android 9.0 build PPR2.180905.006.A1, 34 device exts
+  [5] 472/A530: driver 512.472.0 api 1.1.128, Xiaomi Mi 5, Android 10.0 build QQ3A.200805.001, 35 device exts
+  [6] 490/A530: driver 512.490.0 api 1.1.128, Xiaomi Mi 5, Android 12.0 build SQ3A.220705.004, 35 device exts
+  [7] 490/A540-P2: driver 512.490.0 api 1.1.128, Google Pixel 2, Android 11.0 build RP1A.201005.004, 42 device exts
+  [8] 502/A530-Mi5: driver 512.502.0 api 1.1.128, Xiaomi Mi 5, Android 13.0 build TQ1A.230205.002, 41 device exts
+  [9] 502/A530-Z2: driver 512.502.0 api 1.1.128, ZUK Z2 Plus, Android 13.0 build TQ1A.230105.001.A2, 41 device exts
+  [10] 502/A540-N8: driver 512.502.0 api 1.1.128, HMD Global Nokia 8, Android 13.0 build TD1A.220804.031, 42 device exts
+  [11] 502/A540-Mi6: driver 512.502.0 api 1.1.128, Xiaomi MI6, Android 11.0 build RKQ1.201004.002, 43 device exts
+  [12] 529/Quest: driver 512.529.0 api 1.1.128, AG Mobile Quest, Android 10.0 build QQ3A.200805.001, 44 device exts
+  [13] 555/Quest: driver 512.555.0 api 1.1.128, AG Mobile Quest, Android 10.0 build QQ3A.200805.001, 44 device exts
+  [14] 555/OP5: driver 512.555.0 api 1.1.128, OnePlus OnePlus5, Android 10.0 build QKQ1.191014.012, 44 device exts
+extension                                             0  1  2  3  4  5  6  7  8  9 10 11 12 13 14
+VK_ANDROID_external_memory_android_hardware_buffer    Y  .  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_EXT_device_memory_report                           .  .  .  .  .  .  .  Y  Y  Y  Y  Y  Y  Y  Y
+VK_EXT_fragment_density_map                           .  .  .  Y  .  .  .  Y  .  .  Y  Y  Y  Y  Y
+VK_EXT_fragment_density_map2                          .  .  .  .  .  .  .  .  .  .  .  .  Y  Y  Y
+VK_EXT_global_priority                                Y  .  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_EXT_hdr_metadata                                   .  .  .  .  .  .  .  .  .  .  .  Y  .  .  .
+VK_EXT_index_type_uint8                               .  .  .  .  .  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_EXT_line_rasterization                             .  .  .  .  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_EXT_pipeline_creation_cache_control                .  .  .  .  .  .  .  Y  Y  Y  Y  Y  Y  Y  Y
+VK_EXT_pipeline_creation_feedback                     .  .  .  .  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_EXT_private_data                                   .  .  .  .  .  .  .  .  .  .  .  .  Y  Y  Y
+VK_EXT_queue_family_foreign                           Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_EXT_sampler_filter_minmax                          Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_EXT_swapchain_maintenance1                         .  .  Y  Y  .  .  .  .  .  .  .  .  .  .  .
+VK_EXT_texture_compression_astc_hdr                   .  .  .  .  .  .  .  Y  Y  Y  Y  Y  Y  Y  Y
+VK_GOOGLE_display_timing                              Y  .  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_bind_memory2                                   Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_create_renderpass2                             Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_dedicated_allocation                           Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_descriptor_update_template                     Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_device_group                                   Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_driver_properties                              Y  .  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_external_fence                                 Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_external_fence_fd                              Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_external_memory                                Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_external_memory_fd                             Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_external_semaphore                             Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_external_semaphore_fd                          Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_get_memory_requirements2                       Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_incremental_present                            Y  .  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_maintenance1                                   Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_maintenance2                                   Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_maintenance3                                   Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_multiview                                      Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_push_descriptor                                Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_relaxed_block_layout                           Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_sampler_mirror_clamp_to_edge                   Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_sampler_ycbcr_conversion                       Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_separate_depth_stencil_layouts                 .  .  .  .  .  .  .  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_shader_draw_parameters                         Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_shared_presentable_image                       Y  .  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_storage_buffer_storage_class                   Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_swapchain                                      Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_KHR_variable_pointers                              Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y  Y
+VK_QCOM_render_pass_shader_resolve                    .  .  .  .  .  .  .  Y  Y  Y  Y  Y  Y  Y  Y
+VK_QCOM_render_pass_store_ops                         .  .  .  .  .  .  .  Y  Y  Y  Y  Y  Y  Y  Y

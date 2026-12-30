@@ -1,0 +1,87 @@
+# The pads that hid-generic takes on this kernel, in the order of the
+# headset trial: Xbox first, a DualSense last.
+pool 4 3
+padsim dropped
+
+mode xbox-bt:full
+at 600
+hidraw-list
+at 20400
+hidraw-out 0 030f00003219ff0000
+hidraw-get 0 05 41
+at 20700
+log
+mode off
+wait 600
+events
+
+mode xboxone-bt:full:sys
+at 600
+hidraw-list
+at 20700
+log
+mode off
+wait 600
+events
+
+mode dualsense-bt:full
+at 600
+hidraw-list
+at 11400
+hidraw-read 0 1
+at 20700
+log
+mode off
+wait 600
+events
+
+mode edge-bt:full
+at 20700
+log
+mode off
+wait 600
+events
+
+# The DualSense's long Bluetooth report. Nothing in this kernel asks for
+# calibration, so a raw reader does, as a WebHID page would.
+mode dualsense-bt:hold
+# Before 1450 ms, where padsim logs what the report of this phase carries.
+at 1350
+hidraw-get 0 05 41
+at 1700
+hidraw-read 0 1
+hidraw-out 0 3110100f15408000000000000001208000000000000000000210ff size=74 crc=a2
+hidraw-get 0 09 20
+hidraw-get 0 20 64
+hidraw-get 0 7f 16
+at 2400
+log
+mode off
+wait 600
+events
+
+# The same request before the gesture: from here on the pad sends report
+# 0x31 only, which this kernel has no driver for.
+mode dualsense-bt:hold
+at 500
+hidraw-get 0 05 41
+at 1700
+log
+mode off
+wait 600
+events
+
+mode dualsense-usb:full:click
+at 600
+hidraw-list
+at 11400
+hidraw-read 0 1
+at 13300
+hidraw-read 0 1
+at 20400
+hidraw-out 0 020f1540800000000000000120800000000000000000021080ff size=48
+at 20700
+log
+mode off
+wait 600
+events

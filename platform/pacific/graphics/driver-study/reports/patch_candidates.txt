@@ -1,0 +1,30 @@
+v384 file offset 0xf0fb8 (== vaddr), 24 bytes
+ original : 296a6ef8260c40b9297976b8c700050bbf00076b62030054
+    f0fb8: 296a6ef8  ldr x9, [x17, x14]
+    f0fbc: 260c40b9  ldr w6, [x1, #0xc]
+    f0fc0: 297976b8  ldr w9, [x9, x22, lsl #2]
+    f0fc4: c700050b  add w7, w6, w5
+    f0fc8: bf00076b  cmp w5, w7
+    f0fcc: 62030054  b.hs #0xf1038
+ patched  : 246a6ef8260c40b9640400b4897876b8c700050b66030034
+    f0fb8: 246a6ef8  ldr x4, [x17, x14]
+    f0fbc: 260c40b9  ldr w6, [x1, #0xc]
+    f0fc0: 640400b4  cbz x4, #0xf104c
+    f0fc4: 897876b8  ldr w9, [x4, x22, lsl #2]
+    f0fc8: c700050b  add w7, w6, w5
+    f0fcc: 66030034  cbz w6, #0xf1038
+v415 file offset 0xf4ffc (== vaddr), 24 bytes
+ original : 006a6ef8870e40b9087866b8e700050bbf00076b62030054
+    f4ffc: 006a6ef8  ldr x0, [x16, x14]
+    f5000: 870e40b9  ldr w7, [x20, #0xc]
+    f5004: 087866b8  ldr w8, [x0, x6, lsl #2]
+    f5008: e700050b  add w7, w7, w5
+    f500c: bf00076b  cmp w5, w7
+    f5010: 62030054  b.hs #0xf507c
+ patched  : 006a6ef8870e40b9600400b4087866b8a7030034e700050b
+    f4ffc: 006a6ef8  ldr x0, [x16, x14]
+    f5000: 870e40b9  ldr w7, [x20, #0xc]
+    f5004: 600400b4  cbz x0, #0xf5090
+    f5008: 087866b8  ldr w8, [x0, x6, lsl #2]
+    f500c: a7030034  cbz w7, #0xf5080
+    f5010: e700050b  add w7, w7, w5

@@ -1,0 +1,72 @@
+From 2a8f40e2e81d0e3f5ea527ce97467217d3cfb881 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 12:32:07 +0000
+Subject: [PATCH 16/19] lto: Add __noreorder and mark initcalls __noreorder
+
+gcc 5 has a new no_reorder attribute that prevents top level reordering
+only for that symbol.
+
+Kernels don't like any reordering of initcalls between files, as several
+initcalls depend on each other. LTO previously needed to use
+-fno-toplevel-reordering to prevent boot failures.
+
+Add a __noreorder wrapper for the no_reorder attribute and use it for
+initcalls.
+
+From Andi Kleen's GCC LTO tree (git.kernel.org ak/linux-misc, branch
+lto-4.4, commit 2d5280c21 "lto: Add __noreorder and mark initcalls
+__noreorder"), applied by hand to 4.4.302. The version check is
+GCC_VERSION >= 50000 instead of __GNUC__ >= 6: the attribute exists
+since gcc 5 and compiler-gcc.h is also read by clang, which claims to
+be gcc 4.2.1 and does not have the attribute.
+
+---
+ include/linux/compiler-gcc.h | 5 +++++
+ include/linux/compiler.h     | 4 ++++
+ include/linux/init.h         | 2 +-
+ 3 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/include/linux/compiler-gcc.h b/include/linux/compiler-gcc.h
+index bce8a8f5..07c54481 100644
+--- a/include/linux/compiler-gcc.h
++++ b/include/linux/compiler-gcc.h
+@@ -325,3 +325,8 @@
+ #if GCC_VERSION >= 50100
+ #define COMPILER_HAS_GENERIC_BUILTIN_OVERFLOW 1
+ #endif
++
++#if GCC_VERSION >= 50000
++/* Avoid reordering a top level statement */
++#define __noreorder    __attribute__((no_reorder))
++#endif
+diff --git a/include/linux/compiler.h b/include/linux/compiler.h
+index f8b7732f..bcb2feef 100644
+--- a/include/linux/compiler.h
++++ b/include/linux/compiler.h
+@@ -466,6 +466,10 @@ unsigned long read_word_at_a_time(const void *addr)
+ #define __cold
+ #endif
+ 
++#ifndef __noreorder
++#define __noreorder		/* unimplemented */
++#endif
++
+ /* Simple shorthand for a section definition */
+ #ifndef __section
+ # define __section(S) __attribute__ ((__section__(#S)))
+diff --git a/include/linux/init.h b/include/linux/init.h
+index 9ae49472..96fb3701 100644
+--- a/include/linux/init.h
++++ b/include/linux/init.h
+@@ -180,7 +180,7 @@ extern bool initcall_debug;
+  */
+ 
+ #define __define_initcall(fn, id) \
+-	static initcall_t __initcall_##fn##id __used \
++	static initcall_t __initcall_##fn##id __used __noreorder \
+ 	__attribute__((__section__(".initcall" #id ".init"))) = fn;
+ 
+ /*
+-- 
+2.43.0
+

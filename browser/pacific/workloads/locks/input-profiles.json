@@ -1,0 +1,126 @@
+{
+  "note": "immersive-web/webxr-input-profiles, unmodified: the schemas and three source files of its registry and assets packages at the commit below, which pages/profiles-own/tools and profiles-own.test.mjs use to check and build the profiles of that directory, and the motion-controllers library as its package publishes it (the library is built, so it is not in the repository). Each package's licence file is fetched with its files and staged beside them: registry, W3C Software and Document License; assets and motion-controllers, MIT. The registry's licence file names its licence by an address and does not hold the text, so the text is fetched too, as a sixteenth file, and staged beside that file: the 2015 version as the SPDX licence list publishes it (W3C-20150513), from the repository and commit its own entry names. None of these files is kept in this repository and no page loads one: pages/profiles-own/NOTICE.md. `path` is the file's path in the repository at the commit (the entry's own `repository` and `commit` if it has them, else the ones above) or, with `package` and `version`, in the published package. `node stage.mjs --fetch input-profiles` fetches only these.",
+  "repository": "https://github.com/immersive-web/webxr-input-profiles",
+  "commit": "f4992299601614adbfefd398dc8e281556bb7444",
+  "date": "2026-04-23",
+  "files": [
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/registry/LICENSE.md",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/registry/LICENSE.md",
+      "path": "packages/registry/LICENSE.md",
+      "sha256": "9e545b613354798b8a2acb01cc504d8fdea061c30684e3fbf0cd535a6bb59dad",
+      "bytes": 165
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/spdx/license-list-data@31ba1a50e5397e00a304dbadc76531740e89ee48/text/W3C-20150513.txt",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/registry/LICENSE.W3C-20150513.txt",
+      "repository": "https://github.com/spdx/license-list-data",
+      "commit": "31ba1a50e5397e00a304dbadc76531740e89ee48",
+      "path": "text/W3C-20150513.txt",
+      "sha256": "38b688e653a972897f6a875c53abbf867b261cbeba7ded0bdf100ae9907a6c19",
+      "bytes": 1807
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/registry/schemas/common.schema.json",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/registry/schemas/common.schema.json",
+      "path": "packages/registry/schemas/common.schema.json",
+      "sha256": "639ca8e7b94b66443f4f751d1e94964b390dce3cb0d0afcad2be4de2ef382683",
+      "bytes": 550
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/registry/schemas/gamepad.schema.json",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/registry/schemas/gamepad.schema.json",
+      "path": "packages/registry/schemas/gamepad.schema.json",
+      "sha256": "6abd174fefd63006da6a626d5e0a1c7d780f6f8fc33074ca1e71d845da22f0e7",
+      "bytes": 1843
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/registry/schemas/layout.schema.json",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/registry/schemas/layout.schema.json",
+      "path": "packages/registry/schemas/layout.schema.json",
+      "sha256": "09517d008eac032a3f4e4f98eb6eed494d2eb1ea507b454666dbb794d4187add",
+      "bytes": 1286
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/registry/schemas/profile.schema.json",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/registry/schemas/profile.schema.json",
+      "path": "packages/registry/schemas/profile.schema.json",
+      "sha256": "e034864de56ae06f85c25da04832bbe08310eb3637113e26d27a20a4d38148eb",
+      "bytes": 1826
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/registry/src/validateRegistryProfile.js",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/registry/src/validateRegistryProfile.js",
+      "path": "packages/registry/src/validateRegistryProfile.js",
+      "sha256": "3b2b57a5994b94646d750db2823b203da9c209f51dc8949aba70c3451a3b2645",
+      "bytes": 6454
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/assets/LICENSE.md",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/assets/LICENSE.md",
+      "path": "packages/assets/LICENSE.md",
+      "sha256": "0ef0c87e8ffdd0681f332dc3b39f284dee2166d1f853fabc3853884fe81a6f30",
+      "bytes": 1094
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/assets/schemas/common.schema.json",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/assets/schemas/common.schema.json",
+      "path": "packages/assets/schemas/common.schema.json",
+      "sha256": "1d68b83b55932863ee187d7d372c261ad9d83f8a5a2c1633b8017199826b97a4",
+      "bytes": 554
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/assets/schemas/layout.schema.json",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/assets/schemas/layout.schema.json",
+      "path": "packages/assets/schemas/layout.schema.json",
+      "sha256": "7a6f05724f902b30f9014eae87cc38a3455d4f283ba5aef87b8b3da4549312e6",
+      "bytes": 1517
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/assets/schemas/profile.schema.json",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/assets/schemas/profile.schema.json",
+      "path": "packages/assets/schemas/profile.schema.json",
+      "sha256": "f5f16fea65436fd88009ea4863335d8fa4246df543b99d4ee1f0914704cb6fce",
+      "bytes": 1392
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/assets/schemas/visualResponses.schema.json",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/assets/schemas/visualResponses.schema.json",
+      "path": "packages/assets/schemas/visualResponses.schema.json",
+      "sha256": "bec0e38424eca82a1529ac11178859fff42920ed3b731263be0537cbc35cd8fd",
+      "bytes": 2439
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/assets/src/buildAssetProfile.js",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/assets/src/buildAssetProfile.js",
+      "path": "packages/assets/src/buildAssetProfile.js",
+      "sha256": "6440ff8e4710e733e18df3ca42c4f9e3b5a58792f21ba7b26aa225a1a6ab731d",
+      "bytes": 8818
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/gh/immersive-web/webxr-input-profiles@f4992299601614adbfefd398dc8e281556bb7444/packages/assets/src/expandRegistryProfile.js",
+      "to": "vendor/webxr-input-profiles/f49922996016/packages/assets/src/expandRegistryProfile.js",
+      "path": "packages/assets/src/expandRegistryProfile.js",
+      "sha256": "305a75c998c2f808554baf1821873973cff4df024a042389e177a9d4e94d19a5",
+      "bytes": 1887
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/motion-controllers@1.0.0/LICENSE.md",
+      "to": "vendor/webxr-input-profiles/motion-controllers@1.0.0/LICENSE.md",
+      "package": "@webxr-input-profiles/motion-controllers",
+      "version": "1.0.0",
+      "path": "LICENSE.md",
+      "sha256": "0ef0c87e8ffdd0681f332dc3b39f284dee2166d1f853fabc3853884fe81a6f30",
+      "bytes": 1094
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/@webxr-input-profiles/motion-controllers@1.0.0/dist/motion-controllers.module.js",
+      "to": "vendor/webxr-input-profiles/motion-controllers@1.0.0/dist/motion-controllers.module.js",
+      "package": "@webxr-input-profiles/motion-controllers",
+      "version": "1.0.0",
+      "path": "dist/motion-controllers.module.js",
+      "sha256": "c2d631f67ff39ef82abccb21f680e1f64337b63ebe744d2b39d779e27c28c7bb",
+      "bytes": 13492
+    }
+  ]
+}

@@ -5,3 +5,4 @@
 *.btsnoop
 sysmount/
 magisk_extract/
+__pycache__/

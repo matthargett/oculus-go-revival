@@ -1,0 +1,145 @@
+# Builds the two Prism Dawn clients and Dawn's conformance runner for the headset and puts
+# them on a pre-release. openxr/scene/js/README.md describes the builds.
+#
+# Start it from the Actions page (once this file is on the default branch), or by pushing a
+# change to openxr/scene/js/ci/request on the branch below. Rounds:
+#   check  plain build only, nothing published; a test of this workflow
+#   1      plain and profile-recording builds, conformance tools      -> SHA256SUMS
+#   2      optimised builds from the go-*.profraw files attached to
+#          the release, at Chrome's levels and at Os, O2 and O3       -> SHA256SUMS-round2
+# The result, or the end of the log of a failed job, is posted on the branch's pull request.
+name: Prism Dawn builds
+on:
+  workflow_dispatch:
+    inputs:
+      round:
+        description: check, 1 or 2
+        required: true
+        default: "2"
+        type: choice
+        options: [check, "1", "2"]
+      tag:
+        description: Release tag
+        required: true
+        default: prism-dawn-1
+  push:
+    branches: [claude/pacific-chromium-build]
+    paths: [openxr/scene/js/ci/request]
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+concurrency:
+  group: prism-build
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      round: ${{ steps.p.outputs.round }}
+      tag: ${{ steps.p.outputs.tag }}
+      variants: ${{ steps.p.outputs.variants }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        env:
+          IN_ROUND: ${{ inputs.round }}
+          IN_TAG: ${{ inputs.tag }}
+        run: |
+          round=$IN_ROUND tag=$IN_TAG
+          if [ -z "$round" ]; then
+            round=$(sed -n 's/^round=//p' openxr/scene/js/ci/request)
+            tag=$(sed -n 's/^tag=//p' openxr/scene/js/ci/request)
+          fi
+          case $round in
+            check) v='["plain"]' ;;
+            1) v='["plain","instrument"]' ;;
+            2) v='["optimize","optimize-Os","optimize-O2","optimize-O3"]' ;;
+            *) echo "round must be check, 1 or 2" >&2; exit 1 ;;
+          esac
+          echo "$tag" | grep -Eq '^[A-Za-z0-9._-]+$'
+          { echo "round=$round"; echo "tag=$tag"; echo "variants=$v"; } >>"$GITHUB_OUTPUT"
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(needs.plan.outputs.variants) }}
+    env:
+      WORK: /home/runner/prism
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          mkdir -p "$WORK"
+          df -h /
+      - name: Set up the build host
+        run: bash openxr/scene/js/tools/host-setup.sh "$WORK" >"$WORK/setup.log" 2>&1 || { tail -n 60 "$WORK/setup.log"; exit 1; }
+      - name: Merge the profiles from the release
+        if: startsWith(matrix.variant, 'optimize')
+        run: |
+          mkdir -p "$WORK/profiles"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'go-*.profraw' --dir "$WORK/profiles"
+          ls -l "$WORK/profiles"
+          bash openxr/scene/js/tools/merge-profiles.sh \
+            "$WORK/dawn/third_party/llvm-build/Release+Asserts/bin/llvm-profdata" \
+            "$WORK/profiles" "$WORK/go.profdata"
+      - name: Build
+        run: |
+          prof=; [ ! -s "$WORK/go.profdata" ] || prof=$WORK/go.profdata
+          bash openxr/scene/js/tools/ci-build.sh "$WORK" "$WORK/publish" "${{ matrix.variant }}" $prof >"$WORK/build.log" 2>&1 ||
+            { tail -n 80 "$WORK/build.log"; exit 1; }
+          tail -n 25 "$WORK/build.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prism-${{ matrix.variant }}
+          path: /home/runner/prism/publish/*
+          retention-days: 14
+      - name: Report a failure on the pull request
+        if: failure()
+        run: |
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq '.[0].number // empty')
+          [ -n "$pr" ] || exit 0
+          log=$WORK/build.log; [ -s "$log" ] || log=$WORK/setup.log
+          { echo "Prism build \`${{ matrix.variant }}\` failed in run $GITHUB_RUN_ID. End of its log:"; echo; echo '```'
+            tail -n 60 "$log" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300; echo '```'; } >body.txt
+          gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" -F body=@body.txt >/dev/null
+  publish:
+    needs: [plan, build]
+    # Publish what was built even if one variant failed.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    env:
+      ROUND: ${{ needs.plan.outputs.round }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          pattern: prism-*
+          merge-multiple: true
+      - name: Publish
+        run: |
+          mkdir -p files && cd files
+          [ -n "$(ls)" ] || { echo "nothing was built"; exit 1; }
+          case $ROUND in 1) sums=SHA256SUMS ;; 2) sums=SHA256SUMS-round2 ;; *) sums= ;; esac
+          if [ -n "$sums" ]; then
+            sha256sum * >"../$sums" && mv "../$sums" .
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+                --title "Prism Dawn clients and conformance tools" \
+                --notes "Test builds for measurement on the headset. See openxr/scene/js/README.md."
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber *
+          fi
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq '.[0].number // empty')
+          [ -n "$pr" ] || exit 0
+          { echo "Prism build round \`$ROUND\` finished in run $GITHUB_RUN_ID${sums:+ and was published to release \`$TAG\`}. Files:"; echo; echo '```'
+            ls -l | awk 'NR>1 {print $5, $9}'; echo '```'; } >../body.txt
+          gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" -F body=@../body.txt >/dev/null

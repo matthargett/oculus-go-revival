@@ -1,0 +1,52 @@
+From 34b10b27fa20b60559a90ea2c8d88fafb5ec4926 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 12:41:05 +0000
+Subject: [PATCH 18/19] arm64: cpu_ops: make the __initconst arrays const
+
+dt_supported_cpu_ops[] and acpi_supported_cpu_ops[] are arrays of
+pointers to const, the arrays themselves are writable, but they are put
+in the read-only .init.rodata with __initconst. GCC LTO sees them next
+to really constant __initconst data and stops:
+
+  arch/arm64/kernel/cpufeature.c:704:1: error: '__setup_str_parse_kpti'
+  causes a section type conflict with 'dt_supported_cpu_ops' in section
+  '.init.rodata'
+
+Make the arrays const, as they are in mainline today.
+
+---
+ arch/arm64/kernel/cpu_ops.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/kernel/cpu_ops.c b/arch/arm64/kernel/cpu_ops.c
+index 6342f1c6..0af6ee6a 100644
+--- a/arch/arm64/kernel/cpu_ops.c
++++ b/arch/arm64/kernel/cpu_ops.c
+@@ -30,13 +30,13 @@ extern const struct cpu_operations cpu_psci_ops;
+ 
+ const struct cpu_operations *cpu_ops[NR_CPUS];
+ 
+-static const struct cpu_operations *dt_supported_cpu_ops[] __initconst = {
++static const struct cpu_operations *const dt_supported_cpu_ops[] __initconst = {
+ 	&smp_spin_table_ops,
+ 	&cpu_psci_ops,
+ 	NULL,
+ };
+ 
+-static const struct cpu_operations *acpi_supported_cpu_ops[] __initconst = {
++static const struct cpu_operations *const acpi_supported_cpu_ops[] __initconst = {
+ #ifdef CONFIG_ARM64_ACPI_PARKING_PROTOCOL
+ 	&acpi_parking_protocol_ops,
+ #endif
+@@ -46,7 +46,7 @@ static const struct cpu_operations *acpi_supported_cpu_ops[] __initconst = {
+ 
+ static const struct cpu_operations * __init cpu_get_ops(const char *name)
+ {
+-	const struct cpu_operations **ops;
++	const struct cpu_operations *const *ops;
+ 
+ 	ops = acpi_disabled ? dt_supported_cpu_ops : acpi_supported_cpu_ops;
+ 
+-- 
+2.43.0
+

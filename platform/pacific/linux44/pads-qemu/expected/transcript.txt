@@ -1,0 +1,429 @@
+== the kernel and the loader's side
+  Linux version 4.4.302-pacific+
+  uhid is device 10:239
+  uinput is device 10:223
+  nodes of uhid or uinput in the guest: 0
+== the guest tree before the hook
+  /dev of the guest:
+    /dev/null chr 0666 0:0 dev=1:3
+    /dev/random chr 0666 0:0 dev=1:8
+    /dev/socket dir 0755 0:0
+    /dev/urandom chr 0666 0:0 dev=1:9
+    /dev/zero chr 0666 0:0 dev=1:5
+  nodes of uhid or uinput in the guest: 0
+== the hook
+  hook:       PacificPadSim: simulated game controllers are enabled on this image. padsim pid=N sha256=<padsim> uhid=4 uinput=3, pad-nodes pid=N, input files=4 sha256=<input files>
+  hook:       pad-nodes pid=N uid=0 gid=0 groups=0 capabilities=0x08000009 no_new_privs=1
+  padsim:     uid=2000 gid=2000 groups=0 no_new_privs=1 uhid=4 uinput=3 dir=/data/local/tmp/apptest
+  padsim:     /data/local/tmp/apptest/pad-log: No such file or directory
+  /dev of the guest:
+    /dev/.padsim dir 0700 0:0
+    /dev/input dir 0755 0:0
+    /dev/null chr 0666 0:0 dev=1:3
+    /dev/random chr 0666 0:0 dev=1:8
+    /dev/socket dir 0755 0:0
+    /dev/urandom chr 0666 0:0 dev=1:9
+    /dev/zero chr 0666 0:0 dev=1:5
+  padsim State: alive
+  padsim PPid: the loader
+  padsim Uid: 2000 2000 2000 2000
+  padsim Gid: 2000 2000 2000 2000
+  padsim Groups: none
+  padsim CapInh: 0000000000000000
+  padsim CapPrm: 0000000000000000
+  padsim CapEff: 0000000000000000
+  padsim CapBnd: 0000003fffffffff
+  padsim fd 0 -> /dev/null
+  padsim fd 1 -> /kmsg (deleted)
+  padsim fd 2 -> /kmsg (deleted)
+  padsim fd 3 -> /dev/.padsim/pool (deleted)
+  padsim fd 4 -> /dev/.padsim/pool (deleted)
+  padsim fd 5 -> /dev/.padsim/pool (deleted)
+  padsim fd 6 -> /dev/.padsim/pool (deleted)
+  padsim fd 7 -> /dev/.padsim/pool (deleted)
+  padsim fd 8 -> /dev/.padsim/pool (deleted)
+  padsim fd 9 -> /dev/.padsim/pool (deleted)
+  padsim fd 10 -> pipe:
+  padsim fd 11 -> pipe:
+  pad-nodes State: alive
+  pad-nodes PPid: the loader
+  pad-nodes Uid: 0 0 0 0
+  pad-nodes Gid: 0 0 0 0
+  pad-nodes Groups: none
+  pad-nodes CapInh: 0000000000000000
+  pad-nodes CapPrm: 0000000008000009
+  pad-nodes CapEff: 0000000008000009
+  pad-nodes CapBnd: 0000000008000009
+  pad-nodes fd 0 -> /null (deleted)
+  pad-nodes fd 1 -> /kmsg (deleted)
+  pad-nodes fd 2 -> /kmsg (deleted)
+  pad-nodes fd 3 -> /kmsg (deleted)
+  pad-nodes fd 4 -> socket:
+  pool descriptors held by padsim: 7
+  pool descriptors held in all: 7
+  installed for Android's key layout search:
+    /data/system/devices dir 0755 0:0
+    /data/system/devices/keylayout dir 0755 0:0
+    /data/system/devices/keylayout/Vendor_28de_Product_1302.kl file 0644 0:0
+    /data/system/devices/keylayout/Vendor_28de_Product_1303.kl file 0644 0:0
+    /data/system/devices/keylayout/Vendor_28de_Product_1304.kl file 0644 0:0
+    /data/system/devices/keylayout/Vendor_28de_Product_1305.kl file 0644 0:0
+  nodes of uhid or uinput in the guest: 0
+== what the guest's users can reach
+  uid 2000: list /dev/.padsim: EACCES
+  uid 1000 with group 1004: list /dev/.padsim: EACCES
+  uid 2000: create a file in /dev/input: EACCES
+  uid 1000 with group 1004: create a file in /dev/input: EACCES
+  uid 2000: mknod of uhid in /data/local/tmp: EPERM
+  uid 2000: signal 0 to pad-nodes: EPERM
+  uid 2000: signal 0 to padsim: ok
+  fs.protected_hardlinks=1: mknod, chown 1000:1004, then link() without CAP_FOWNER: EPERM
+  nodes of uhid or uinput in the guest: 0
+== Android's side starts: the log socket and the input reader
+  watcher:    watching /dev/input uid=1000 gid=1000 groups=1004
+  log socket: listening on /dev/socket/logdw
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=simulated game controllers are enabled on this image: padsim <padsim>
+  nodes of uhid or uinput in the guest: 0
+== one pad: xbox-bt
+  hook:       pad-nodes publish event1 input1 dev=13:65 id=045e:0b13 phys=pacific-padsim/0
+  watcher:    create event1 lstat=ok chr owner=1000:1004 mode=0660 dev=13:65 open=ok id=0005:045e:0b13 phys="pacific-padsim/0" name="Xbox Wireless Controller (sim)"
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event1 input1 dev=13:65 id=045e:0b13 phys=pacific-padsim/0
+  uid 2000 wrote pad-mode "xbox-bt:hold"; the player's mode line: seen
+  kernel: 2 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/misc/uhid/0005:045E:0B13.0001/input/input1/event1
+  /dev/input and the staging directory:
+    /dev/input/event1 chr 0660 1000:1004 dev=13:65
+  uid 2000: open /dev/input/event1: EACCES
+  uid 1000 without group 1004: open /dev/input/event1: ok
+  uid 9999 with group 1004: open /dev/input/event1: ok
+  uid 9999 without it: open /dev/input/event1: EACCES
+  pad-log: 0 - - mode settle=0 line=xbox-bt:hold
+  pad-log: 0 0 xbox-bt connect id=045e:0b13 bus=5 version=0x0000 name=Xbox Wireless Controller (sim)
+  pad-log: 0 0 xbox-bt mark idle
+  pad-log: * 0 xbox-bt start flags=0x6
+  pad-log: * 0 xbox-bt open
+  pad-log: 1000 0 xbox-bt mark gesture
+  pad-log: 1200 0 xbox-bt mark idle
+  nodes of uhid or uinput in the guest: 0
+== the pad is disconnected
+  hook:       pad-nodes remove event1 input1 gone errno=0
+  watcher:    gone event1 read=ENODEV
+  watcher:    delete event1 descriptor=closed-on-ENODEV events=some
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event1 input1 gone errno=0
+  uid 2000 wrote pad-mode "off"; the player's mode line: seen
+  kernel: 1 event devices
+    event0 -> virtual/input/input0/event0
+  /dev/input and the staging directory:
+  nodes of uhid or uinput in the guest: 0
+== the same pad again: the event number is used again
+  hook:       pad-nodes publish event1 input2 dev=13:65 id=045e:0b13 phys=pacific-padsim/0
+  watcher:    create event1 lstat=ok chr owner=1000:1004 mode=0660 dev=13:65 open=ok id=0005:045e:0b13 phys="pacific-padsim/0" name="Xbox Wireless Controller (sim)"
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event1 input2 dev=13:65 id=045e:0b13 phys=pacific-padsim/0
+  uid 2000 wrote pad-mode "xbox-bt:hold"; the player's mode line: seen
+  kernel: 2 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/misc/uhid/0005:045E:0B13.0002/input/input2/event1
+  /dev/input and the staging directory:
+    /dev/input/event1 chr 0660 1000:1004 dev=13:65
+  nodes of uhid or uinput in the guest: 0
+== two pads, one of them with three nodes under hid-sony
+  hook:       pad-nodes remove event1 input2 gone errno=0
+  watcher:    gone event1 read=ENODEV
+  watcher:    delete event1 descriptor=closed-on-ENODEV events=some
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event1 input2 gone errno=0
+  uid 2000 wrote pad-mode "ds4-bt:hold dualsense-bt:hold"; the player's mode line: seen
+  hook:       pad-nodes publish event1 input4 dev=13:65 id=054c:0ce6 phys=pacific-padsim/1
+  hook:       pad-nodes publish event2 input5 dev=13:66 id=054c:05c4 phys=pacific-padsim/0
+  hook:       pad-nodes publish event3 input6 dev=13:67 id=054c:05c4 phys=pacific-padsim/0
+  hook:       pad-nodes publish event4 input3 dev=13:68 id=054c:05c4 phys=pacific-padsim/0
+  watcher:    create event1 lstat=ok chr owner=1000:1004 mode=0660 dev=13:65 open=ok id=0005:054c:0ce6 phys="pacific-padsim/1" name="DualSense Wireless Controller (sim)"
+  watcher:    create event2 lstat=ok chr owner=1000:1004 mode=0660 dev=13:66 open=ok id=0005:054c:05c4 phys="pacific-padsim/0" name="Wireless Controller (sim) Touchpad"
+  watcher:    create event3 lstat=ok chr owner=1000:1004 mode=0660 dev=13:67 open=ok id=0005:054c:05c4 phys="pacific-padsim/0" name="Wireless Controller (sim) Motion Sensors"
+  watcher:    create event4 lstat=ok chr owner=1000:1004 mode=0660 dev=13:68 open=ok id=0005:054c:05c4 phys="pacific-padsim/0" name="Wireless Controller (sim)"
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event1 input4 dev=13:65 id=054c:0ce6 phys=pacific-padsim/1
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event2 input5 dev=13:66 id=054c:05c4 phys=pacific-padsim/0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event3 input6 dev=13:67 id=054c:05c4 phys=pacific-padsim/0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event4 input3 dev=13:68 id=054c:05c4 phys=pacific-padsim/0
+  kernel: 5 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/misc/uhid/0005:054C:0CE6.0004/input/input4/event1
+    event2 -> virtual/misc/uhid/0005:054C:05C4.0003/input/input5/event2
+    event3 -> virtual/misc/uhid/0005:054C:05C4.0003/input/input6/event3
+    event4 -> virtual/misc/uhid/0005:054C:05C4.0003/input/input3/event4
+  /dev/input and the staging directory:
+    /dev/input/event1 chr 0660 1000:1004 dev=13:65
+    /dev/input/event2 chr 0660 1000:1004 dev=13:66
+    /dev/input/event3 chr 0660 1000:1004 dev=13:67
+    /dev/input/event4 chr 0660 1000:1004 dev=13:68
+  nodes of uhid or uinput in the guest: 0
+== the uinput pads: an Xbox pad on USB and a Steam Controller
+  hook:       pad-nodes remove event1 input4 gone errno=0
+  hook:       pad-nodes remove event2 input5 gone errno=0
+  hook:       pad-nodes remove event3 input6 gone errno=0
+  hook:       pad-nodes remove event4 input3 gone errno=0
+  watcher:    gone event1 read=ENODEV
+  watcher:    delete event1 descriptor=closed-on-ENODEV events=some
+  watcher:    gone event2 read=ENODEV
+  watcher:    delete event2 descriptor=closed-on-ENODEV events=none
+  watcher:    gone event3 read=ENODEV
+  watcher:    delete event3 descriptor=closed-on-ENODEV events=some
+  watcher:    gone event4 read=ENODEV
+  watcher:    delete event4 descriptor=closed-on-ENODEV events=some
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event1 input4 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event2 input5 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event3 input6 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event4 input3 gone errno=0
+  uid 2000 wrote pad-mode "xbox-usb:hold steam-usb:hold"; the player's mode line: seen
+  hook:       pad-nodes publish event1 input7 dev=13:65 id=045e:0b12 phys=pacific-padsim/0
+  hook:       pad-nodes publish event2 input8 dev=13:66 id=28de:1302 phys=pacific-padsim/1
+  hook:       pad-nodes publish event3 input9 dev=13:67 id=28de:1302 phys=pacific-padsim/1
+  watcher:    create event1 lstat=ok chr owner=1000:1004 mode=0660 dev=13:65 open=ok id=0003:045e:0b12 phys="pacific-padsim/0" name="Microsoft Xbox Series S|X Controller (sim)"
+  watcher:    create event2 lstat=ok chr owner=1000:1004 mode=0660 dev=13:66 open=ok id=0003:28de:1302 phys="pacific-padsim/1" name="Steam Controller (sim)"
+  watcher:    create event3 lstat=ok chr owner=1000:1004 mode=0660 dev=13:67 open=ok id=0003:28de:1302 phys="pacific-padsim/1" name="Steam Controller Motion Sensors (sim)"
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event1 input7 dev=13:65 id=045e:0b12 phys=pacific-padsim/0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event2 input8 dev=13:66 id=28de:1302 phys=pacific-padsim/1
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event3 input9 dev=13:67 id=28de:1302 phys=pacific-padsim/1
+  kernel: 4 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/input/input7/event1
+    event2 -> virtual/input/input8/event2
+    event3 -> virtual/input/input9/event3
+  /dev/input and the staging directory:
+    /dev/input/event1 chr 0660 1000:1004 dev=13:65
+    /dev/input/event2 chr 0660 1000:1004 dev=13:66
+    /dev/input/event3 chr 0660 1000:1004 dev=13:67
+  nodes of uhid or uinput in the guest: 0
+== all four uhid descriptors
+  hook:       pad-nodes remove event1 input7 gone errno=0
+  hook:       pad-nodes remove event2 input8 gone errno=0
+  hook:       pad-nodes remove event3 input9 gone errno=0
+  watcher:    gone event1 read=ENODEV
+  watcher:    delete event1 descriptor=closed-on-ENODEV events=some
+  watcher:    gone event2 read=ENODEV
+  watcher:    delete event2 descriptor=closed-on-ENODEV events=some
+  watcher:    gone event3 read=ENODEV
+  watcher:    delete event3 descriptor=closed-on-ENODEV events=some
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event1 input7 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event2 input8 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event3 input9 gone errno=0
+  uid 2000 wrote pad-mode "ds4-bt:hold ds4v2-bt:hold edge-bt:hold xboxone-bt:hold"; the player's mode line: seen
+  hook:       pad-nodes publish event1 input12 dev=13:65 id=054c:05c4 phys=pacific-padsim/0
+  hook:       pad-nodes publish event2 input14 dev=13:66 id=054c:05c4 phys=pacific-padsim/0
+  hook:       pad-nodes publish event3 input13 dev=13:67 id=054c:09cc phys=pacific-padsim/1
+  hook:       pad-nodes publish event4 input15 dev=13:68 id=054c:09cc phys=pacific-padsim/1
+  hook:       pad-nodes publish event5 input10 dev=13:69 id=054c:05c4 phys=pacific-padsim/0
+  hook:       pad-nodes publish event6 input11 dev=13:70 id=054c:09cc phys=pacific-padsim/1
+  hook:       pad-nodes publish event7 input16 dev=13:71 id=054c:0df2 phys=pacific-padsim/2
+  hook:       pad-nodes publish event8 input17 dev=13:72 id=045e:02fd phys=pacific-padsim/3
+  watcher:    create event1 lstat=ok chr owner=1000:1004 mode=0660 dev=13:65 open=ok id=0005:054c:05c4 phys="pacific-padsim/0" name="Wireless Controller (sim) Touchpad"
+  watcher:    create event2 lstat=ok chr owner=1000:1004 mode=0660 dev=13:66 open=ok id=0005:054c:05c4 phys="pacific-padsim/0" name="Wireless Controller (sim) Motion Sensors"
+  watcher:    create event3 lstat=ok chr owner=1000:1004 mode=0660 dev=13:67 open=ok id=0005:054c:09cc phys="pacific-padsim/1" name="Wireless Controller (sim) Touchpad"
+  watcher:    create event4 lstat=ok chr owner=1000:1004 mode=0660 dev=13:68 open=ok id=0005:054c:09cc phys="pacific-padsim/1" name="Wireless Controller (sim) Motion Sensors"
+  watcher:    create event5 lstat=ok chr owner=1000:1004 mode=0660 dev=13:69 open=ok id=0005:054c:05c4 phys="pacific-padsim/0" name="Wireless Controller (sim)"
+  watcher:    create event6 lstat=ok chr owner=1000:1004 mode=0660 dev=13:70 open=ok id=0005:054c:09cc phys="pacific-padsim/1" name="Wireless Controller (sim)"
+  watcher:    create event7 lstat=ok chr owner=1000:1004 mode=0660 dev=13:71 open=ok id=0005:054c:0df2 phys="pacific-padsim/2" name="DualSense Edge Wireless Controller (sim)"
+  watcher:    create event8 lstat=ok chr owner=1000:1004 mode=0660 dev=13:72 open=ok id=0005:045e:02fd phys="pacific-padsim/3" name="Xbox Wireless Controller (sim)"
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event1 input12 dev=13:65 id=054c:05c4 phys=pacific-padsim/0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event2 input14 dev=13:66 id=054c:05c4 phys=pacific-padsim/0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event3 input13 dev=13:67 id=054c:09cc phys=pacific-padsim/1
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event4 input15 dev=13:68 id=054c:09cc phys=pacific-padsim/1
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event5 input10 dev=13:69 id=054c:05c4 phys=pacific-padsim/0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event6 input11 dev=13:70 id=054c:09cc phys=pacific-padsim/1
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event7 input16 dev=13:71 id=054c:0df2 phys=pacific-padsim/2
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event8 input17 dev=13:72 id=045e:02fd phys=pacific-padsim/3
+  kernel: 9 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/misc/uhid/0005:054C:05C4.0005/input/input12/event1
+    event2 -> virtual/misc/uhid/0005:054C:05C4.0005/input/input14/event2
+    event3 -> virtual/misc/uhid/0005:054C:09CC.0006/input/input13/event3
+    event4 -> virtual/misc/uhid/0005:054C:09CC.0006/input/input15/event4
+    event5 -> virtual/misc/uhid/0005:054C:05C4.0005/input/input10/event5
+    event6 -> virtual/misc/uhid/0005:054C:09CC.0006/input/input11/event6
+    event7 -> virtual/misc/uhid/0005:054C:0DF2.0007/input/input16/event7
+    event8 -> virtual/misc/uhid/0005:045E:02FD.0008/input/input17/event8
+  /dev/input and the staging directory:
+    /dev/input/event1 chr 0660 1000:1004 dev=13:65
+    /dev/input/event2 chr 0660 1000:1004 dev=13:66
+    /dev/input/event3 chr 0660 1000:1004 dev=13:67
+    /dev/input/event4 chr 0660 1000:1004 dev=13:68
+    /dev/input/event5 chr 0660 1000:1004 dev=13:69
+    /dev/input/event6 chr 0660 1000:1004 dev=13:70
+    /dev/input/event7 chr 0660 1000:1004 dev=13:71
+    /dev/input/event8 chr 0660 1000:1004 dev=13:72
+  hook:       pad-nodes remove event1 input12 gone errno=0
+  hook:       pad-nodes remove event2 input14 gone errno=0
+  hook:       pad-nodes remove event3 input13 gone errno=0
+  hook:       pad-nodes remove event4 input15 gone errno=0
+  hook:       pad-nodes remove event5 input10 gone errno=0
+  hook:       pad-nodes remove event6 input11 gone errno=0
+  hook:       pad-nodes remove event7 input16 gone errno=0
+  hook:       pad-nodes remove event8 input17 gone errno=0
+  watcher:    gone event1 read=ENODEV
+  watcher:    delete event1 descriptor=closed-on-ENODEV events=none
+  watcher:    gone event2 read=ENODEV
+  watcher:    delete event2 descriptor=closed-on-ENODEV events=some
+  watcher:    gone event3 read=ENODEV
+  watcher:    delete event3 descriptor=closed-on-ENODEV events=none
+  watcher:    gone event4 read=ENODEV
+  watcher:    delete event4 descriptor=closed-on-ENODEV events=some
+  watcher:    gone event5 read=ENODEV
+  watcher:    delete event5 descriptor=closed-on-ENODEV events=some
+  watcher:    gone event6 read=ENODEV
+  watcher:    delete event6 descriptor=closed-on-ENODEV events=some
+  watcher:    gone event7 read=ENODEV
+  watcher:    delete event7 descriptor=closed-on-ENODEV events=some
+  watcher:    gone event8 read=ENODEV
+  watcher:    delete event8 descriptor=closed-on-ENODEV events=some
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event1 input12 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event2 input14 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event3 input13 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event4 input15 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event5 input10 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event6 input11 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event7 input16 gone errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event8 input17 gone errno=0
+  uid 2000 wrote pad-mode "off"; the player's mode line: seen
+  kernel: 1 event devices
+    event0 -> virtual/input/input0/event0
+  /dev/input and the staging directory:
+  nodes of uhid or uinput in the guest: 0
+== devices that are not the pad player's are not shown
+  rig: uinput device "Some Other Pad" 1234:5678 phys=none: created
+  kernel: 2 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/input/input18/event1
+  /dev/input and the staging directory:
+  rig: uinput device removed: yes
+  rig: uinput device "Xbox Wireless Controller" 045e:0b13 phys=pacific-padsim/0: created
+  kernel: 2 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/input/input19/event1
+  /dev/input and the staging directory:
+  rig: uinput device removed: yes
+  rig: uinput device "Steam Controller" 28de:1302 phys=usb-xhci-hcd.0.auto-1/input0: created
+  kernel: 2 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/input/input20/event1
+  /dev/input and the staging directory:
+  rig: uinput device removed: yes
+  nodes of uhid or uinput in the guest: 0
+== one event number, another device, between two looks of the mirror
+  rig: uinput device "first" 28de:1302 phys=pacific-padsim/3: created
+  hook:       pad-nodes publish event1 input21 dev=13:65 id=28de:1302 phys=pacific-padsim/3
+  watcher:    create event1 lstat=ok chr owner=1000:1004 mode=0660 dev=13:65 open=ok id=0003:28de:1302 phys="pacific-padsim/3" name="first"
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event1 input21 dev=13:65 id=28de:1302 phys=pacific-padsim/3
+  kernel: 2 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/input/input21/event1
+  /dev/input and the staging directory:
+    /dev/input/event1 chr 0660 1000:1004 dev=13:65
+  watcher:    gone event1 read=ENODEV
+  rig: uinput device removed: yes
+  rig: uinput device "second" 28de:1302 phys=pacific-padsim/3: created
+  hook:       pad-nodes remove event1 input21 replaced errno=0
+  hook:       pad-nodes publish event1 input22 dev=13:65 id=28de:1302 phys=pacific-padsim/3
+  watcher:    delete event1 descriptor=closed-on-ENODEV events=none
+  watcher:    create event1 lstat=ok chr owner=1000:1004 mode=0660 dev=13:65 open=ok id=0003:28de:1302 phys="pacific-padsim/3" name="second"
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event1 input21 replaced errno=0
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event1 input22 dev=13:65 id=28de:1302 phys=pacific-padsim/3
+  kernel: 2 event devices
+    event0 -> virtual/input/input0/event0
+    event1 -> virtual/input/input22/event1
+  /dev/input and the staging directory:
+    /dev/input/event1 chr 0660 1000:1004 dev=13:65
+  hook:       pad-nodes remove event1 input22 gone errno=0
+  watcher:    gone event1 read=ENODEV
+  watcher:    delete event1 descriptor=closed-on-ENODEV events=none
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event1 input22 gone errno=0
+  rig: uinput device removed: yes
+  kernel: 1 event devices
+    event0 -> virtual/input/input0/event0
+  /dev/input and the staging directory:
+  nodes of uhid or uinput in the guest: 0
+== the stop order of the pad player's README, as uid 2000
+  hook:       pad-nodes publish event1 input23 dev=13:65 id=045e:0b13 phys=pacific-padsim/0
+  watcher:    create event1 lstat=ok chr owner=1000:1004 mode=0660 dev=13:65 open=ok id=0005:045e:0b13 phys="pacific-padsim/0" name="Xbox Wireless Controller (sim)"
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=publish event1 input23 dev=13:65 id=045e:0b13 phys=pacific-padsim/0
+  uid 2000 wrote pad-mode "xbox-bt:hold"; the player's mode line: seen
+  hook:       pad-nodes remove event1 input23 gone errno=0
+  watcher:    gone event1 read=ENODEV
+  watcher:    delete event1 descriptor=closed-on-ENODEV events=some
+  log socket: buffer=0 priority=5 tag=PacificPadSim text=remove event1 input23 gone errno=0
+  uid 2000 wrote pad-mode "off"; the player's mode line: seen
+  uid 2000: SIGTERM to padsim: ok
+  a child of the loader ended: yes status=0x0000
+  pad-log: 0 - - mode settle=200 line=off
+  pad-log: * - - exit signal=15
+  kernel: 1 event devices
+    event0 -> virtual/input/input0/event0
+  /dev/input and the staging directory:
+  process padsim: none
+  pad-nodes State: alive
+  pad-nodes PPid: the loader
+  pad-nodes Uid: 0 0 0 0
+  pad-nodes Gid: 0 0 0 0
+  pad-nodes Groups: none
+  pad-nodes CapInh: 0000000000000000
+  pad-nodes CapPrm: 0000000008000009
+  pad-nodes CapEff: 0000000008000009
+  pad-nodes CapBnd: 0000000008000009
+  pad-nodes fd 0 -> /null (deleted)
+  pad-nodes fd 1 -> /kmsg (deleted)
+  pad-nodes fd 2 -> /kmsg (deleted)
+  pad-nodes fd 3 -> /kmsg (deleted)
+  pad-nodes fd 4 -> socket:
+  pool descriptors held in all: 0
+  nodes of uhid or uinput in the guest: 0
+== after the stop a mode does nothing; there is no second start
+  uid 2000 wrote pad-mode "xbox-bt:hold"; the player's mode line: not seen within 3 s
+  kernel: 1 event devices
+    event0 -> virtual/input/input0/event0
+  /dev/input and the staging directory:
+  nodes of uhid or uinput in the guest: 0
+== done
+== end
+== checks
+  ok   the run reached its end
+  ok   the digest compiled into the hook is the pad player's
+  ok   the hook's start line names the player and the pool
+  ok   the hook reported no failure
+  ok   the pad player started as uid 2000 without groups, with no_new_privs and the whole pool
+  ok   the kernel says the same of the pad player, with no capability
+  ok   its descriptors are the null device, the kernel log, the pool as 3 to 9, and a pipe of its own
+  ok   pad-nodes is root with CAP_CHOWN, CAP_FOWNER and CAP_MKNOD and nothing else, also in the bounding set
+  ok   pad-nodes says the same and has no_new_privs
+  ok   pad-nodes holds no descriptor of the pool
+  ok   after the start only the pad player holds the pool
+  ok   the hook added two directories to /dev and nothing else
+  ok   the four key layouts are installed, readable by all
+  ok   no node of uhid or uinput in the guest after any of 15 steps
+  ok   uid 2000: list /dev/.padsim: EACCES
+  ok   uid 1000 with group 1004: list /dev/.padsim: EACCES
+  ok   uid 2000: create a file in /dev/input: EACCES
+  ok   uid 1000 with group 1004: create a file in /dev/input: EACCES
+  ok   uid 2000: mknod of uhid in /data/local/tmp: EPERM
+  ok   uid 2000: signal 0 to pad-nodes: EPERM
+  ok   uid 2000: signal 0 to padsim: ok
+  ok   control: without CAP_FOWNER the link is refused, so the third capability is needed
+  ok   the notice reached the log socket that came up after the hook
+  ok   all 20 nodes appeared as a device of 1000:1004 with mode 0660 and opened at the first try
+  ok   every node was removed again
+  ok   input of the played pad arrived through the published node
+  ok   pad-nodes logged each node once in, once out
+  ok   every listing of /dev/input shows only such nodes
+  ok   the staging directory was empty at every listing
+  ok   the node opens for the owner and for the group, and for no one else
+  ok   pad-log has the connect line, and one open for the four opens of the node by then: that line comes from inside the kernel and does not tell who reads the node
+  ok   the pad came back with the same event number and device number and another input device (event1: input1, then input2)
+  ok   the watcher saw the removal and the new creation
+  ok   a DualShock 4 under hid-sony gave three nodes, a DualSense one
+  ok   the uinput pads were shown: one node and two
+  ok   four uhid pads at once: eight nodes in, eight out
+  ok   three devices of another creator were in the kernel and never in /dev/input
+  ok   pad-nodes saw the other device behind the same number and replaced the node
+  ok   the watcher lost the first device, then got the removal of its node and the creation of the second
+  ok   uid 2000 stopped the pad player with SIGTERM; it exited with status 0
+  ok   pad-log ends with the mode line of off and the exit line
+  ok   afterwards nothing holds the pool; pad-nodes stays
+  ok   a mode written after the stop creates nothing

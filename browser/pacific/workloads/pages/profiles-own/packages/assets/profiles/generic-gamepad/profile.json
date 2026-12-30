@@ -1,0 +1,8 @@
+{
+    "profileId": "generic-gamepad",
+    "overrides": {
+        "none": {
+            "rootNodeName": "generic_gamepad_none"
+        }
+    }
+}

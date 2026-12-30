@@ -1,0 +1,211 @@
+[spirv] Keep SplitLargeBlocks from separating OpSampledImage and its use
+
+SPIR-V requires the result of OpSampledImage to be consumed in the basic
+block that creates it. SplitLargeBlocks inserted its never-taken branch
+wherever the instruction count fell due, including between a
+spirv.op_sampled_image and the texture instruction that uses it.
+SPIRV-Tools then rejects the module ("All OpSampledImage instructions
+must be in the same block in which their Result <id> are consumed"),
+pipeline creation fails with an internal error and the device is lost.
+
+Hold the split back while a sampled image created in the block still has
+uses to come.
+
+Found with the CTS on a Qualcomm proprietary Vulkan driver, where
+vulkan_split_large_blocks is on by default:
+webgpu:shader,execution,expression,call,builtin,textureGather:sampled_array_2d_coords:stage="f";format="rgba32sint";filt="nearest";modeU="r";modeV="r";offset=true
+
+Bug: 593056791
+---
+diff --git a/src/tint/lang/spirv/writer/raise/split_large_blocks.cc b/src/tint/lang/spirv/writer/raise/split_large_blocks.cc
+index 9f25ae802..ab6d2c40b 100644
+--- a/src/tint/lang/spirv/writer/raise/split_large_blocks.cc
++++ b/src/tint/lang/spirv/writer/raise/split_large_blocks.cc
+@@ -38,6 +38,7 @@
+ #include "src/tint/lang/core/ir/user_call.h"
+ #include "src/tint/lang/core/ir/validator/validate.h"
+ #include "src/tint/lang/core/type/void.h"
++#include "src/tint/lang/spirv/type/sampled_image.h"
+ #include "src/tint/utils/containers/hashmap.h"
+ #include "src/tint/utils/rtti/switch.h"
+ 
+@@ -146,6 +147,12 @@ struct State {
+     uint32_t ProcessBlock(core::ir::Block* block, uint32_t start_count, bool in_loop_continuing) {
+         uint32_t count = start_count;
+ 
++        // SPIR-V requires the result of an OpSampledImage to be consumed in the block that creates
++        // it, so a split must never land between a sampled image and its last use. This is the
++        // number of uses still to come of the sampled images created so far in this block; while
++        // it is not zero the split waits.
++        uint32_t open_sampled_image_uses = 0;
++
+         auto split_before = [&](core::ir::Instruction* inst) {
+             InsertSplit(inst, in_loop_continuing);
+             count = 0;
+@@ -157,17 +164,20 @@ struct State {
+                 break;
+             }
+ 
++            const bool can_split = open_sampled_image_uses == 0;
++
+             tint::Switch(
+                 inst,
+                 [&](core::ir::UserCall* call) {
+                     uint32_t callee_cost = fn_costs.GetOr(call->Target(), 1u);
+-                    if (count > 0 && count + callee_cost > config.max_instructions_per_block) {
++                    if (can_split && count > 0 &&
++                        count + callee_cost > config.max_instructions_per_block) {
+                         split_before(inst);
+                     }
+                     count += callee_cost;
+                 },
+                 [&](core::ir::If* if_inst) {
+-                    if (count >= config.max_instructions_per_block) {
++                    if (can_split && count >= config.max_instructions_per_block) {
+                         split_before(inst);
+                     }
+                     count += 1;
+@@ -178,7 +188,7 @@ struct State {
+                     count = std::max(t, f);
+                 },
+                 [&](core::ir::Switch* sw) {
+-                    if (count >= config.max_instructions_per_block) {
++                    if (can_split && count >= config.max_instructions_per_block) {
+                         split_before(inst);
+                     }
+                     count += 1;
+@@ -190,7 +200,7 @@ struct State {
+                     count = max_case;
+                 },
+                 [&](core::ir::Loop* loop) {
+-                    if (count >= config.max_instructions_per_block) {
++                    if (can_split && count >= config.max_instructions_per_block) {
+                         split_before(inst);
+                     }
+                     count += 1;
+@@ -201,12 +211,24 @@ struct State {
+                     count = std::max({init, body, cont});
+                 },
+                 [&](Default) {
+-                    if (count >= config.max_instructions_per_block) {
++                    if (can_split && count >= config.max_instructions_per_block) {
+                         split_before(inst);
+                     }
+                     count += 1;
+                 });
+ 
++            for (auto* operand : inst->Operands()) {
++                if (operand && operand->Type()->Is<type::SampledImage>() &&
++                    open_sampled_image_uses > 0) {
++                    open_sampled_image_uses--;
++                }
++            }
++            for (auto* result : inst->Results()) {
++                if (result->Type()->Is<type::SampledImage>()) {
++                    open_sampled_image_uses += static_cast<uint32_t>(result->NumUsages());
++                }
++            }
++
+             inst = next;
+         }
+ 
+diff --git a/src/tint/lang/spirv/writer/raise/split_large_blocks_test.cc b/src/tint/lang/spirv/writer/raise/split_large_blocks_test.cc
+index d7fc25dff..fe38da387 100644
+--- a/src/tint/lang/spirv/writer/raise/split_large_blocks_test.cc
++++ b/src/tint/lang/spirv/writer/raise/split_large_blocks_test.cc
+@@ -31,6 +31,10 @@
+ #include "src/tint/lang/core/fluent_types.h"
+ #include "src/tint/lang/core/ir/transform/helper_test.h"
+ #include "src/tint/lang/core/ir/transform/prepare_immediate_data.h"
++#include "src/tint/lang/spirv/ir/builtin_call.h"
++#include "src/tint/lang/spirv/type/image.h"
++#include "src/tint/lang/spirv/type/literal.h"
++#include "src/tint/lang/spirv/type/sampled_image.h"
+ 
+ using namespace tint::core::fluent_types;     // NOLINT
+ using namespace tint::core::number_suffixes;  // NOLINT
+@@ -427,5 +431,84 @@ $B1: {  # root
+     EXPECT_EQ(expect, str());
+ }
+ 
++// SPIR-V requires the result of an OpSampledImage to be consumed in the block that creates it, so
++// a split that falls due between a sampled image and its use has to wait until after the use.
++TEST_F(SpirvWriter_SplitLargeBlocksTest, SplitWaitsForSampledImageUse) {
++    mod.properties.Add(core::ir::Property::kAllowNonCoreTypes);
++
++    auto* image_type = ty.Get<type::Image>(
++        ty.f32(), type::Dim::kD2, type::Depth::kNotDepth, type::Arrayed::kNonArrayed,
++        type::Multisampled::kSingleSampled, type::Sampled::kSamplingCompatible,
++        core::TexelFormat::kUndefined, core::Access::kRead);
++    auto* image = b.Var("img", ty.ptr<handle>(image_type));
++    image->SetBindingPoint(0, 0);
++    mod.root_block->Append(image);
++
++    auto* sampler = b.Var("smp", ty.ptr<handle>(ty.sampler()));
++    sampler->SetBindingPoint(0, 1);
++    mod.root_block->Append(sampler);
++
++    auto* p = b.FunctionParam("p", ty.f32());
++    auto* func = b.Function("foo", ty.vec4f());
++    func->SetParams({p});
++    b.Append(func->Block(), [&] {
++        auto* loaded_image = b.Load(image);
++        auto* loaded_sampler = b.Load(sampler);
++        auto* sampled_image = b.CallExplicit<spirv::ir::BuiltinCall>(
++            ty.Get<type::SampledImage>(image_type), spirv::BuiltinFn::kOpSampledImage,
++            Vector<core::ir::TemplateParameter, 1>{image_type}, loaded_image, loaded_sampler);
++        auto* x = b.Add(p, 1_f);
++        auto* coords = b.Construct(ty.vec2f(), x, x);
++        auto* sample = b.Call<spirv::ir::BuiltinCall>(
++            ty.vec4f(), spirv::BuiltinFn::kImageSampleImplicitLod, sampled_image, coords,
++            b.Constant(mod.constant_values.Get<core::constant::Scalar<u32>>(ty.Get<type::Literal>(),
++                                                                            u32(0))));
++        auto* scaled = b.Multiply(sample, 2_f);
++        b.Return(func, scaled);
++    });
++
++    RunTransform(/*max_instructions_per_block=*/2);
++
++    // The second split falls due before the sampled image is used, and lands after the use.
++    auto* expect = R"(
++tint_immediate_data_struct = struct @align(4), @block {
++  tint_non_constant_zero:u32 @offset(0)
++}
++
++$B1: {  # root
++  %img:ptr<handle, spirv.image<f32, 2d, not_depth, non_arrayed, single_sampled, sampling_compatible, undefined, read>, read> = var @binding_point(0, 0)
++  %smp:ptr<handle, sampler, read> = var @binding_point(0, 1)
++  %tint_immediate_data:ptr<immediate, tint_immediate_data_struct, read> = var
++}
++
++%foo = func(%p:f32):vec4<f32> {
++  $B2: {
++    %6:ptr<immediate, u32, read> = access %tint_immediate_data, 0u
++    %7:u32 = load %6
++    %8:bool = neq %7, 0u
++    %9:spirv.image<f32, 2d, not_depth, non_arrayed, single_sampled, sampling_compatible, undefined, read> = load %img
++    %10:sampler = load %smp
++    if %8 [t: $B3] {  # if_1
++      $B3: {  # true
++        ret vec4<f32>(0.0f)
++      }
++    }
++    %11:spirv.sampled_image<spirv.image<f32, 2d, not_depth, non_arrayed, single_sampled, sampling_compatible, undefined, read>> = spirv.op_sampled_image<spirv.image<f32, 2d, not_depth, non_arrayed, single_sampled, sampling_compatible, undefined, read>> %9, %10
++    %12:f32 = add %p, 1.0f
++    %13:vec2<f32> = construct %12, %12
++    %14:vec4<f32> = spirv.image_sample_implicit_lod %11, %13, 0u
++    if %8 [t: $B4] {  # if_2
++      $B4: {  # true
++        ret vec4<f32>(0.0f)
++      }
++    }
++    %15:vec4<f32> = mul %14, 2.0f
++    ret %15
++  }
++}
++)";
++    EXPECT_EQ(expect, str());
++}
++
+ }  // namespace
+ }  // namespace tint::spirv::writer::raise

@@ -1,0 +1,114 @@
+[PGO] Write the Android browser process's profile on a dump request
+
+Never compiled. Written against Chromium b8b3d567f935b5119cf60ac377e3b9cfcc8bc657
+and checked only by applying it and by the host stand-in in test_profiles.py.
+
+In an instrumented build (chrome_pgo_phase = 1) the browser process opens
+<cache>/pgo_profiles/child_pool-N.profraw for each child and passes it over
+ChildProcess.SetProfilingFile. NativeProfiling.dumpProfilingDataOfAllProcesses
+then asks the renderers, the other child hosts and the GPU process to write.
+The browser process is not asked and has no profile file of its own. On
+Android it has no LLVM_PROFILE_FILE and is killed without running exit
+handlers, so its counters are never written. On Android the OpenXR device
+and its render loop run in the browser process.
+
+This adds one file, browser.profraw, in the same directory, written by the
+same dump request. The runtime merges into the file, so several browser
+launches add up, as they do for the child_pool files. The runtime writes
+once per process, so the request belongs at the end of a training run.
+
+content/browser/profiling_utils.cc is compiled only when
+use_clang_profiling_inside_sandbox && chrome_pgo_phase == 1, so no other
+build variant contains this code.
+
+diff --git a/content/browser/profiling_utils.cc b/content/browser/profiling_utils.cc
+index 2a258dbf..2fd4ea62 100644
+--- a/content/browser/profiling_utils.cc
++++ b/content/browser/profiling_utils.cc
+@@ -27,6 +27,21 @@
+ #include "sandbox/policy/mojom/sandbox.mojom-shared.h"
+ #endif
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include <stdio.h>
++
++#include "base/base_paths.h"
++#include "base/files/file.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/logging.h"
++#include "base/test/clang_profiling.h"
++
++// Provided by the profile runtime. Declared the way
++// content/child/child_thread_impl.cc declares it.
++extern "C" void __llvm_profile_set_file_object(FILE* File, int EnableMerge);
++#endif
++
+ namespace content {
+ 
+ namespace {
+@@ -48,6 +63,40 @@ RefCountedScopedClosureRunner::RefCountedScopedClosureRunner(
+     base::OnceClosure callback)
+     : destruction_callback_(std::move(callback)) {}
+ 
++#if BUILDFLAG(IS_ANDROID)
++// Pacific lab change, never compiled.
++//
++// Writes the browser process's own counters to browser.profraw in the
++// directory content::OpenProfilingFile() uses for the child processes. On
++// Android nothing else writes them: the browser process is given no profile
++// file, and it is killed instead of leaving through an exit handler. The
++// OpenXR device and its render loop run in this process.
++//
++// The file is opened without truncation and the runtime merges into it, as it
++// does for the child_pool files, so several browser launches add up. The
++// runtime writes once per process (see base/test/clang_profiling.cc), so run
++// this when training ends.
++void DumpBrowserProfilingData(const base::FilePath& directory) {
++  base::CreateDirectory(directory);
++  base::File file(directory.Append("browser.profraw"),
++                  base::File::FLAG_OPEN_ALWAYS | base::File::FLAG_READ |
++                      base::File::FLAG_WRITE);
++  if (!file.IsValid()) {
++    LOG(ERROR) << "Opening the browser profile in " << directory
++               << " failed with " << file.error_details();
++    return;
++  }
++  // The runtime keeps the stream, so it stays open for the rest of the process.
++  FILE* stream = base::FileToFILE(std::move(file), "r+b");
++  if (!stream) {
++    LOG(ERROR) << "fdopen failed for the browser profile in " << directory;
++    return;
++  }
++  __llvm_profile_set_file_object(stream, /*EnableMerge=*/1);
++  base::WriteClangProfilingProfile();
++}
++#endif  // BUILDFLAG(IS_ANDROID)
++
+ }  // namespace
+ 
+ void AskAllChildrenToDumpProfilingData(base::OnceClosure callback) {
+@@ -59,6 +108,23 @@ void AskAllChildrenToDumpProfilingData(base::OnceClosure callback) {
+   auto closure_runner =
+       base::MakeRefCounted<RefCountedScopedClosureRunner>(std::move(callback));
+ 
++#if BUILDFLAG(IS_ANDROID)
++  // Pacific lab change, never compiled. The reply holds |closure_runner| on
++  // this sequence, so |callback| waits for the browser's file as well.
++  static bool browser_dump_posted = false;
++  base::FilePath profile_directory;
++  if (!browser_dump_posted &&
++      base::PathService::Get(base::DIR_TEMP, &profile_directory)) {
++    browser_dump_posted = true;
++    base::ThreadPool::PostTaskAndReply(
++        FROM_HERE, {base::MayBlock()},
++        base::BindOnce(&DumpBrowserProfilingData,
++                       profile_directory.Append("pgo_profiles")),
++        base::BindOnce([](scoped_refptr<RefCountedScopedClosureRunner>) {},
++                       closure_runner));
++  }
++#endif  // BUILDFLAG(IS_ANDROID)
++
+   // Ask all the renderer processes to dump their profiling data.
+   for (RenderProcessHost::iterator i(RenderProcessHost::AllHostsIterator());
+        !i.IsAtEnd(); i.Advance()) {

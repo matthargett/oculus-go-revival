@@ -1,0 +1,64 @@
+From 557a91e5d33b089685b6484052db3e92ca50c653 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 10:23:10 +0000
+Subject: [PATCH 12/19] kbuild: Allow LD_DEAD_CODE_DATA_ELIMINATION to be
+ selectable if enabled
+
+Backport of the Kconfig part of upstream commit 5d20ee3192a5 ("kbuild:
+Allow LD_DEAD_CODE_DATA_ELIMINATION to be selectable if enabled"):
+architectures select HAVE_LD_DEAD_CODE_DATA_ELIMINATION and the user
+enables LD_DEAD_CODE_DATA_ELIMINATION.
+
+The rest of the upstream commit (Kconfig moved to init/Kconfig, the
+EXPERT dependency) does not apply to this tree. The Makefile and linker
+script parts of dead code elimination are already here.
+
+---
+ arch/Kconfig | 26 +++++++++++++++++++-------
+ 1 file changed, 19 insertions(+), 7 deletions(-)
+
+diff --git a/arch/Kconfig b/arch/Kconfig
+index a729e61b..7ec8cb8e 100644
+--- a/arch/Kconfig
++++ b/arch/Kconfig
+@@ -438,18 +438,30 @@ config THIN_ARCHIVES
+ 	  Select this if the architecture wants to use thin archives
+ 	  instead of ld -r to create the built-in.o files.
+ 
+-config LD_DEAD_CODE_DATA_ELIMINATION
++config HAVE_LD_DEAD_CODE_DATA_ELIMINATION
+ 	bool
+ 	help
+-	  Select this if the architecture wants to do dead code and
+-	  data elimination with the linker by compiling with
+-	  -ffunction-sections -fdata-sections and linking with
+-	  --gc-sections.
+-
+ 	  This requires that the arch annotates or otherwise protects
+ 	  its external entry points from being discarded. Linker scripts
+ 	  must also merge .text.*, .data.*, and .bss.* correctly into
+-	  output sections.
++	  output sections. Care must be taken not to pull in unrelated
++	  sections (e.g., '.text.init'). Typically '.' in section names
++	  is used to distinguish them from label names / C identifiers.
++
++config LD_DEAD_CODE_DATA_ELIMINATION
++	bool "Dead code and data elimination (EXPERIMENTAL)"
++	depends on HAVE_LD_DEAD_CODE_DATA_ELIMINATION
++	help
++	  Enable this if you want to do dead code and data elimination with
++	  the linker by compiling with -ffunction-sections -fdata-sections,
++	  and linking with --gc-sections.
++
++	  This can reduce on disk and in-memory size of the kernel
++	  code and static data, particularly for small configs and
++	  on small systems. This has the possibility of introducing
++	  silently broken kernel if the required annotations are not
++	  present. This option is not well tested yet, so use at your
++	  own risk.
+ 
+ config LTO
+ 	def_bool n
+-- 
+2.43.0
+

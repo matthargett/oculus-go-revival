@@ -112,10 +112,10 @@ def check(out, dtbs_only):
         BLK_DEV_INITRD RD_GZIP BPF_SYSCALL BPF_JIT CGROUP_BPF MEMBARRIER
         ANDROID_BINDER_IPC MODULE_SIG_FORCE MODVERSIONS PSTORE PSTORE_RAM PSTORE_CONSOLE
         QCOM_PRESERVE_MEM USB_CONFIGFS_F_FS QCOM_KGSL FB_MSM_MDSS INPUT_UINPUT HIDRAW
-        MISCFIFO OCULUS_MINISENSOR_SPI OCULUS_LIS2MDL_I2C"""
+        MISCFIFO OCULUS_MINISENSOR_SPI OCULUS_LIS2MDL_I2C UHID HID_SONY IKCONFIG_PROC"""
     for flag in required.split():
         require(f"CONFIG_{flag}=y" in cfg, flag)
-    for flag in "HTC_BATT NANOHUB TYPEC_FUSB302 FPR_FPC QCOM_DLOAD_MODE".split():
+    for flag in "HTC_BATT NANOHUB TYPEC_FUSB302 FPR_FPC QCOM_DLOAD_MODE SONY_FF".split():
         require(f"CONFIG_{flag}=y" not in cfg, flag)
     require('CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"' in cfg, "binder")
     image = (boot / "Image.gz-dtb").read_bytes()
@@ -126,6 +126,11 @@ def check(out, dtbs_only):
     require(dec.eof and dec.unused_data == b"".join(trees), "appended DTB order or contents")
     require(raw[56:60] == b"ARM\x64" and raw == (boot / "Image").read_bytes(), "ARM64 Image")
     require(b"Linux version 4.4.302-pacific" in raw, "kernel release")
+    start = raw.find(b"IKCFG_ST") + 8
+    end = raw.find(b"IKCFG_ED", start)
+    require(8 <= start < end and
+            set(zlib.decompress(raw[start:end], 31).decode().splitlines()) == cfg,
+            "Image built from another .config")
     print(f"ARM64 Image {len(raw)} bytes, Image.gz-dtb {len(image)} bytes, config passed")
 
 

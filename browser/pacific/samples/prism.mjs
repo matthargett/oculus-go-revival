@@ -2,6 +2,8 @@
 // Reuse the same WGSL as the native Dawn application. Adapt the six SSGI offsets to a top-left origin.
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 
 export const path='webgpu/vr-barebones.html';
 const before='f0fc822cc561d31ddd245c22ee53065efd1cac712bb853aab2cfeae410966944';
@@ -12,14 +14,28 @@ if(hash(source)!=='1ab45b262d68ffedad4da2124b39abb5791cc4a169ecd5a3820f50ddd554c
   throw Error('Review the new Prism shader against the Vulkan coordinate mapping');
 // Match PRISM_VK in bounce.glsl. frameData already orients the tangent
 // pair and therefore the foveation center for top-left WebGPU textures.
-const shader=source.replace('let stepUV:vec2f=1./deriv;',
-  'let stepUV:vec2f=vec2f(1.,-1.)/deriv;');
+const adapt=text=>text.replace('let stepUV:vec2f=1./deriv;','let stepUV:vec2f=vec2f(1.,-1.)/deriv;');
+const shader=adapt(source);
+// PACIFIC_PRISM_RUNG=0..5 serves the scene with fewer effects; see openxr/scene/ladder.
+const ladder=fileURLToPath(new URL('../../../openxr/scene/ladder/ladder.py',import.meta.url));
+const rungs=new Map();
+export function shaderFor(opt) {
+  if(opt.rung===undefined)return shader;
+  if(!rungs.has(opt.rung))rungs.set(opt.rung,adapt(execFileSync('python3',
+    ['-B',ladder,'--stdout',String(opt.rung),'prism.wgsl'],{input:source,encoding:'utf8'})));
+  return rungs.get(opt.rung);
+}
 
 export function options(env) {
   const inner=Number(env.PACIFIC_PRISM), center=Number(env.PACIFIC_CENTER??10);
   if(!Number.isInteger(inner)||inner%16||inner<320||inner>1280||
      !Number.isInteger(center)||center<0||center>80)throw Error('Invalid Prism quality');
-  return {inner,center,ffr:inner<1280&&env.PACIFIC_PRISM_LINEAR!=='1',check:env.PACIFIC_PRISM_CHECK==='1'};
+  const opt={inner,center,ffr:inner<1280&&env.PACIFIC_PRISM_LINEAR!=='1',check:env.PACIFIC_PRISM_CHECK==='1'};
+  if(env.PACIFIC_PRISM_RUNG){
+    if(!/^[0-5]$/.test(env.PACIFIC_PRISM_RUNG))throw Error('PACIFIC_PRISM_RUNG must be 0..5');
+    opt.rung=Number(env.PACIFIC_PRISM_RUNG);
+  }
+  return opt;
 }
 
 export function frameData(a,views,t,opt) {
@@ -208,7 +224,7 @@ async function run(code,opt) {
 export function page(opt){
   return '<!doctype html><meta name="viewport" content="width=device-width"><title>Prism WebXR</title>'+
     '<h1>Prism</h1><p id="status">Initializing</p><button disabled id="xr-button">Enter VR</button><script>\n'+
-    [frameData,renderer,capture,run].join('\n')+'\nrun('+JSON.stringify(shader).replaceAll('<','\\u003c')+','+
+    [frameData,renderer,capture,run].join('\n')+'\nrun('+JSON.stringify(shaderFor(opt)).replaceAll('<','\\u003c')+','+
     JSON.stringify(opt)+');</script>';
 }
 
@@ -222,7 +238,7 @@ export async function replace(call,params,root,opt){
   const headers=responseHeaders.filter(h=>!(/^(content-length|transfer-encoding|content-encoding)$/i.test(h.name)));
   headers.push({name:'Content-Length',value:String(bytes.length)});
   await call('Fetch.fulfillRequest',{requestId,responseCode:200,responseHeaders:headers,body:bytes.toString('base64')});
-  return {original:before,source:hash(source),shader:hash(shader),served:hash(bytes)};
+  return {original:before,source:hash(source),shader:hash(shaderFor(opt)),served:hash(bytes)};
 }
 
 export function assess(sample,opt) {

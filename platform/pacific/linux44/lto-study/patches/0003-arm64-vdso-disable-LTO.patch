@@ -1,0 +1,32 @@
+From 422c76475c6ca6276e15b4f7e890e8d75adec2ae Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 08:42:40 +0000
+Subject: [PATCH 03/19] arm64: vdso: disable LTO
+
+The vDSO is linked into its own shared object by the compiler driver and
+must not contain bitcode or hidden-visibility symbols; build
+vgettimeofday.o without LTO.
+
+From android-4.9-q 2104b871e9a8 ("arm64: vdso: disable LTO"). The original
+worked around LLVM PR32155 for an assembly-only vDSO; this tree has a C
+vDSO, for which DISABLE_LTO is required in any case.
+
+---
+ arch/arm64/kernel/vdso/Makefile | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/kernel/vdso/Makefile b/arch/arm64/kernel/vdso/Makefile
+index 4adcb532..dc8d6deb 100644
+--- a/arch/arm64/kernel/vdso/Makefile
++++ b/arch/arm64/kernel/vdso/Makefile
+@@ -16,6 +16,7 @@ obj-vdso   := $(obj-vdso-c) $(obj-vdso-s)
+ 
+ ccflags-y := -shared -fno-common -fno-builtin -fno-stack-protector
+ ccflags-y += -DDISABLE_BRANCH_PROFILING -ffixed-x18
++ccflags-y += $(DISABLE_LTO)
+ ccflags-y += -nostdlib -Wl,-soname=linux-vdso.so.1 \
+ 		$(call cc-ldoption, -Wl$(comma)--hash-style=sysv)
+ 
+-- 
+2.43.0
+

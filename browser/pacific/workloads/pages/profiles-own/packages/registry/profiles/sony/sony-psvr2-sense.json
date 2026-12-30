@@ -1,0 +1,64 @@
+{
+    "profileId": "sony-psvr2-sense",
+    "fallbackProfileIds": ["generic-trigger-squeeze-thumbstick"],
+    "layouts": {
+        "left": {
+            "selectComponentId": "xr-standard-trigger",
+            "components": {
+                "xr-standard-trigger": { "type": "trigger" },
+                "xr-standard-squeeze": { "type": "squeeze" },
+                "xr-standard-thumbstick": { "type": "thumbstick" },
+                "square-button": { "type": "button" },
+                "triangle-button": { "type": "button" },
+                "create-button": { "type": "button", "reserved": true },
+                "ps-button": { "type": "button", "reserved": true }
+            },
+            "gamepad": {
+                "mapping": "xr-standard",
+                "buttons": [
+                    "xr-standard-trigger",
+                    "xr-standard-squeeze",
+                    null,
+                    "xr-standard-thumbstick",
+                    "square-button",
+                    "triangle-button"
+                ],
+                "axes": [
+                    null,
+                    null,
+                    { "componentId": "xr-standard-thumbstick", "axis": "x-axis" },
+                    { "componentId": "xr-standard-thumbstick", "axis": "y-axis" }
+                ]
+            }
+        },
+        "right": {
+            "selectComponentId": "xr-standard-trigger",
+            "components": {
+                "xr-standard-trigger": { "type": "trigger" },
+                "xr-standard-squeeze": { "type": "squeeze" },
+                "xr-standard-thumbstick": { "type": "thumbstick" },
+                "cross-button": { "type": "button" },
+                "circle-button": { "type": "button" },
+                "options-button": { "type": "button", "reserved": true },
+                "ps-button": { "type": "button", "reserved": true }
+            },
+            "gamepad": {
+                "mapping": "xr-standard",
+                "buttons": [
+                    "xr-standard-trigger",
+                    "xr-standard-squeeze",
+                    null,
+                    "xr-standard-thumbstick",
+                    "cross-button",
+                    "circle-button"
+                ],
+                "axes": [
+                    null,
+                    null,
+                    { "componentId": "xr-standard-thumbstick", "axis": "x-axis" },
+                    { "componentId": "xr-standard-thumbstick", "axis": "y-axis" }
+                ]
+            }
+        }
+    }
+}

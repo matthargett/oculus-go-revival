@@ -1,0 +1,75 @@
+# DualShock 4 under hid-sony: the three transports padsim has, the
+# requests the driver makes at probe, and the paths back to the pad.
+pool 4 3
+padsim dropped
+status
+ls /dev/input
+
+mode ds4-bt:full
+at 600
+hidraw-list
+ls /sys/class/leds
+ls /sys/class/power_supply
+cat /sys/class/power_supply/*/capacity
+cat /sys/class/power_supply/*/status
+# One raw report inside each of the touch and motion phases: what hidraw
+# hands to a raw reader.
+at 11400
+hidraw-read 0 1
+at 13300
+hidraw-read 0 1
+at 20200
+# The driver's own way to the pad: a light bar colour through the LED
+# class, which it turns into an output report.
+write /sys/class/leds/*:red/brightness 200
+at 20400
+# A raw writer's way: an output report with rumble and colour, then
+# feature reports with a table in padsim and, last, one without.
+hidraw-out 0 11c00007000040801020300000 size=74 crc=a2
+hidraw-get 0 05 41
+hidraw-get 0 a3 49
+hidraw-get 0 02 37
+hidraw-get 0 7f 16
+at 20700
+log
+mode off
+wait 600
+events
+
+# The session-safe timeline under the driver that has keys for the
+# digital trigger bits: the triggers ramp and no key comes.
+mode ds4-bt:axes
+at 5700
+log
+mode off
+wait 600
+events
+
+mode ds4v2-bt:full:sys,click
+at 20700
+log
+mode off
+wait 600
+events
+
+mode ds4-usb:full
+at 600
+hidraw-list
+cat /sys/class/power_supply/*/capacity
+cat /sys/class/power_supply/*/status
+at 11400
+hidraw-read 0 1
+at 20200
+write /sys/class/leds/*:blue/brightness 100
+at 20400
+hidraw-out 0 0507000040801020300000 size=32
+hidraw-get 0 02 37
+hidraw-get 0 81 7
+hidraw-get 0 12 16
+at 20700
+log
+mode off
+wait 600
+events
+ls /dev/input
+ls /sys/class/leds

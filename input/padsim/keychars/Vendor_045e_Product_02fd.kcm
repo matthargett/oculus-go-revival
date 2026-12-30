@@ -1,0 +1,98 @@
+# Lab option "nofallback". A key character map for one simulated game
+# controller in which no game controller key has a fallback.
+#
+# With Android's Generic.kcm, a controller key that no application
+# consumes is sent again as another key: BUTTON_B as BACK, BUTTON_A as
+# DPAD_CENTER, BUTTON_SELECT as MENU, BUTTON_MODE as HOME and so on. Inside
+# an immersive session of an unpatched browser nothing consumes the keys,
+# so a scripted controller would leave the session. This map lists the
+# controller keys the simulated pads can send, each with no behaviour, so
+# Android finds no fallback for them.
+#
+# It is looked up by vendor and product, so it also changes real
+# controllers with the same ids on an image that carries it. It is
+# installed only on request, into /data/system/devices/keychars/.
+# The same content is kept under the name of every simulated id.
+# Own file, MIT like the rest of this package.
+
+type FULL
+
+key BUTTON_A {
+    base:                               none
+}
+
+key BUTTON_B {
+    base:                               none
+}
+
+key BUTTON_C {
+    base:                               none
+}
+
+key BUTTON_X {
+    base:                               none
+}
+
+key BUTTON_Y {
+    base:                               none
+}
+
+key BUTTON_Z {
+    base:                               none
+}
+
+key BUTTON_L1 {
+    base:                               none
+}
+
+key BUTTON_R1 {
+    base:                               none
+}
+
+key BUTTON_L2 {
+    base:                               none
+}
+
+key BUTTON_R2 {
+    base:                               none
+}
+
+key BUTTON_THUMBL {
+    base:                               none
+}
+
+key BUTTON_THUMBR {
+    base:                               none
+}
+
+key BUTTON_START {
+    base:                               none
+}
+
+key BUTTON_SELECT {
+    base:                               none
+}
+
+key BUTTON_MODE {
+    base:                               none
+}
+
+key BUTTON_1 {
+    base:                               none
+}
+
+key BUTTON_2 {
+    base:                               none
+}
+
+key BUTTON_3 {
+    base:                               none
+}
+
+key BUTTON_4 {
+    base:                               none
+}
+
+key BUTTON_5 {
+    base:                               none
+}

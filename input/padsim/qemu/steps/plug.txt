@@ -1,0 +1,58 @@
+# Hot-plug on one descriptor. The pool is one uhid and two uinput
+# descriptors, so every uhid device below is created on the same one.
+# Here padsim is started as root and gives up root itself.
+pool 1 2
+padsim self
+status
+
+mode ds4-bt:replug
+at 10500
+log
+mode off
+wait 600
+events
+
+# The same descriptor, another driver.
+mode xbox-bt:replug
+at 6500
+log
+# A mode right after a mode: the 200 ms rule between destroy and create.
+mode dualsense-bt:hold
+wait 100
+mode xbox-bt:hold
+# A log is read well after 1450 ms: padsim writes its last line of a
+# hold there, and its clock starts up to 50 ms after the mode is written.
+at 1700
+log
+mode off
+wait 600
+events
+
+mode steam-usb:replug
+at 6500
+log
+mode off
+wait 600
+events
+
+# More than the pool has.
+mode ds4-bt:hold xbox-bt:hold
+wait 300
+log
+mode xbox-usb:hold steam-usb:hold
+wait 300
+log
+mode off
+wait 300
+log
+events
+status
+
+# Told to stop, padsim removes its pads before it goes: one that hid-sony
+# drives and the two nodes of a clone.
+mode ds4-bt:hold steam-usb:hold
+at 1700
+signal 15
+log
+ls /dev/input
+events

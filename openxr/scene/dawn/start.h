@@ -3,12 +3,27 @@
 #include <dawn/webgpu.h>
 #include <dawn/native/OpenGLBackend.h>
 #include <EGL/egl.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 #include <dlfcn.h>
 #include <cstring>
 #include <atomic>
 #define DAWNLOG(...) __android_log_print(ANDROID_LOG_INFO,"GoDawn",__VA_ARGS__)
 #define MSG(v) int((v).length), ((v).data ? (v).data : "")
+// Dawn toggle names from a system property, separated by commas.
+struct DawnToggleList {
+    char text[PROP_VALUE_MAX]{};
+    const char *names[16]{};
+    size_t count=0;
+    explicit DawnToggleList(const char *property) {
+        __system_property_get(property,text);
+        for (char *p=text; *p && count<16;) {
+            names[count++]=p;
+            while (*p && *p!=',') ++p;
+            if (*p) *p++=0;
+        }
+    }
+};
 struct DawnState {
     WGPUInstance instance{};
     WGPUAdapter adapter{};
@@ -60,6 +75,14 @@ struct DawnState {
         d.deviceLostCallbackInfo.callback=[](WGPUDevice const*, WGPUDeviceLostReason t,WGPUStringView msg,void*,void*){
             DAWNLOG("Device lost %d %.*s",t,MSG(msg));
         };
+        // Per-device overrides for measurements. They apply to this process only.
+        DawnToggleList on("debug.go.dawn_on"), off("debug.go.dawn_off");
+        WGPUDawnTogglesDescriptor toggles=WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+        toggles.enabledToggleCount=on.count;
+        toggles.enabledToggles=on.names;
+        toggles.disabledToggleCount=off.count;
+        toggles.disabledToggles=off.names;
+        if (on.count || off.count) d.nextInChain=&toggles.chain;
         WGPURequestDeviceCallbackInfo dcb=WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
         dcb.mode=WGPUCallbackMode_AllowProcessEvents;
         dcb.userdata1=this;
@@ -71,6 +94,7 @@ struct DawnState {
         wgpuAdapterRequestDevice(adapter,&d,dcb);
         for (int i=0; !created && i<2000; ++i) { wgpuInstanceProcessEvents(instance); usleep(1000); }
         if (!device) return false;
+        for (const char *toggle: dawn::native::GetTogglesUsed(device)) DAWNLOG("Toggle %s", toggle);
         queue=wgpuDeviceGetQueue(device);
         return queue!=nullptr;
     }

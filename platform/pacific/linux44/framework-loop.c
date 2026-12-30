@@ -232,6 +232,9 @@ static void bind_root(const char *path) {
 #if TEST_DISPLAY_PROFILE
 #include "framework-trace.h"
 #endif
+#if TEST_PAD_SIM
+#include "framework-pads.h"
+#endif
 // A private view of the verified framework and RAM-only Android partitions.
 // No helper executes shell-controlled input until all privileges are dropped.
 static void run_app_checks(void) {
@@ -317,6 +320,11 @@ static void run_app_checks(void) {
     check(!mount(".","/",NULL,MS_MOVE,NULL));
 #endif
     check(!chroot(".") && !chdir("/"));
+#if TEST_PAD_SIM
+    // Lab only (PADS.md). Before the first guest process, and long before
+    // this process gives up root.
+    pads_start();
+#endif
 #if TEST_DISPLAY_PROFILE
     start_profile();
 #endif

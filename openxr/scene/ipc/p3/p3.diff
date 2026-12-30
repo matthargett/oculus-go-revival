@@ -1,0 +1,66 @@
+--- a/clients/prism.cpp
++++ b/clients/prism.cpp
+@@ -1,0 +2 @@
++#include "../dawn-vk/held.h"
+@@ -125,3 +126 @@
+-        uint32_t indices[2];
+-        XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+-        wait.timeout=XR_INFINITE_DURATION;
++        EyePair pair(eyes);
+@@ -141,3 +140 @@
+-            XR(xrAcquireSwapchainImage(eyes[i],nullptr,&indices[i]));
+-            XR(xrWaitSwapchainImage(eyes[i],&wait));
+-            if (indices[i]>=count) return false;
++            if (!pair.next()) return false;
+@@ -151,2 +148 @@
+-        if (!draw(f,indices)) return false;
+-        for (auto eye:eyes) XR(xrReleaseSwapchainImage(eye,nullptr));
++        if (!draw(f,pair.index) || !pair.release()) return false;
+@@ -176 +172,5 @@
+-                if (!render(end.displayTime,views,out)) return false;
++                if (!render(end.displayTime,views,out)) {
++                    auto rc=xrEndFrame(session,&end);
++                    if (XR_FAILED(rc)) ERR("DVK failed discard %d",rc);
++                    return false;
++                }
+--- a/clients/prism.wgsl
++++ b/clients/prism.wgsl
+@@ -343 +343 @@
+-    let stepUV:vec2f=1./deriv;
++    let stepUV:vec2f=vec2f(1.,-1.)/deriv;
+--- a/clients/settings.h
++++ b/clients/settings.h
+@@ -8,0 +9 @@
++static bool continueAfterCheck;
+@@ -28,2 +29,2 @@
+-    if (env->ExceptionCheck() || (linear&~1) || (check&~1)) return false;
+-    inspectEyes=check;
++    if (env->ExceptionCheck() || (linear&~1) || (check<0 || check>2)) return false;
++    inspectEyes=check!=0; continueAfterCheck=check==2;
+@@ -42 +43 @@
+-        if (inspectEyes) return frames>=30;
++        if (inspectEyes && !continueAfterCheck) return frames>=30;
+@@ -56 +57 @@
+-        if (now-start<10000000000LL) return false;
++        if (now-start<420000000000LL) return false;
+--- a/dawn-vk/renderer.cpp
++++ b/dawn-vk/renderer.cpp
+@@ -17,0 +18 @@
++bool inspectEyes;
+@@ -62 +63 @@
+-    if(width!=1280 || height!=1440 || inner!=640 || innerHeight!=720)return false;
++    if(width!=1280 || height!=1440 || (inner!=768 && inner!=640) || innerHeight!=inner*9/8)return false;
+@@ -86 +87 @@
+-        wgpu::RenderPipelineDescriptor desc{.vertex={.module=shader,.entryPoint=i==2?"warp":"vs"},.fragment=&fs};
++        wgpu::RenderPipelineDescriptor desc{.vertex={.module=shader,.entryPoint="warp"},.fragment=&fs};
+@@ -91 +92 @@
+-        if(i<2){td.size={640,720,2};td.usage|=wgpu::TextureUsage::TextureBinding;}
++        if(i<2){td.size={uint32_t(inner),uint32_t(innerHeight),2};td.usage|=wgpu::TextureUsage::TextureBinding;}
+@@ -110,0 +112 @@
++    LOG("P3 shader=WGSL passes=6 samples=1 inner=%dx%d resolve=%dx%d xrSwap=SRGB render=UNORM",inner,innerHeight,width,height);
+@@ -125 +127 @@
+-        pass.Draw(3,1,0,i==2?0:e);
++        pass.Draw(3);
+@@ -199 +201 @@
+-    if(ok)ok=bridge::verify(s,frames);
++    if(ok && inspectEyes)ok=bridge::verify(s,frames);

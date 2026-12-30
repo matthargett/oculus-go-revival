@@ -1,0 +1,121 @@
+# Builds the Vulkan yield layer for the headset and the helper APK that carries it, runs its host
+# checks on a software GPU, and puts the files on a pre-release, so the lab installs a checked file
+# and builds nothing. The APK is signed with a key made in this run and thrown away with it.
+# platform/pacific/graphics/yield-layer/README.md describes the layer and its checks. The checks
+# against the headset's own driver need driver files that are not in this repository; they stay a
+# local step (test/run-tests.sh with BLOB and ROOT).
+name: Yield layer
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/pacific-chromium-build]
+    paths:
+      - platform/pacific/graphics/yield-layer/**
+      - platform/pacific/graphics/driver-tests/gpuchunk.cpp
+      - platform/pacific/graphics/driver-tests/common.h
+      - .github/workflows/yield-layer.yml
+permissions:
+  contents: read
+concurrency:
+  group: yield-layer
+  cancel-in-progress: false
+env:
+  TAG: prism-dawn-1
+  DIR: platform/pacific/graphics/yield-layer
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers strace zip unzip
+      - name: Android SDK tools
+        run: |
+          # The helper APK needs aapt2, zipalign and apksigner (build-tools) and an android.jar (a platform).
+          # build-tools 34.0.0 and platform android-34 are taken when this runner's SDK has them: the APK and
+          # its checks were tried with that pair (and with 37.0.0 and android-37.2). Otherwise the newest of
+          # each. Without them the job stops here.
+          sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          bt=$sdk/build-tools/34.0.0
+          [ -x "$bt/aapt2" ] || { bt=$(ls -d "$sdk"/build-tools/[0-9]*/ 2>/dev/null | sort -V | tail -n 1); bt=${bt%/}; }
+          jar=$sdk/platforms/android-34/android.jar
+          [ -f "$jar" ] || jar=$(ls "$sdk"/platforms/android-[0-9]*/android.jar 2>/dev/null | sort -V | tail -n 1)
+          for t in aapt2 zipalign apksigner; do
+            [ -x "$bt/$t" ] || { echo "no $t in build-tools '$bt' (SDK '$sdk')" >&2; exit 1; }
+          done
+          [ -f "$jar" ] || { echo "no platforms/android-*/android.jar in the SDK '$sdk'" >&2; exit 1; }
+          command -v keytool >/dev/null || { echo "no keytool on this runner" >&2; exit 1; }
+          echo "BUILD_TOOLS=$bt" >>"$GITHUB_ENV"; echo "ANDROID_JAR=$jar" >>"$GITHUB_ENV"
+          echo "build-tools ${bt##*/}, platform $(basename "$(dirname "$jar")")" | tee "$RUNNER_TEMP/sdk-version.txt"
+      - name: Build
+        run: |
+          ndk=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          [ -d "$ndk" ] || { echo "no Android NDK on this runner" >&2; exit 1; }
+          sed -n 's/^Pkg.Revision *= *//p' "$ndk/source.properties" | tee "$RUNNER_TEMP/ndk-version.txt"
+          # HELPER_APK=1: a helper APK that cannot be built fails the build
+          HOST=1 HELPER_APK=1 ANDROID_NDK_HOME="$ndk" OUT="$RUNNER_TEMP/out" "$DIR/build.sh"
+      - name: Host checks
+        run: |
+          set -o pipefail
+          OUT="$RUNNER_TEMP/out" "$DIR/test/run-tests.sh" | tee "$RUNNER_TEMP/checks.txt"
+          # the checks of the APK, of the build script and of the layer's file opens ran, they were not skipped
+          for c in build-apk-contents build-apk-signature build-apk-badging build-apk-aligned \
+                   build-script-stale-32bit build-script-key-removed host-conf-opens; do
+            grep -q "^PASS $c:" "$RUNNER_TEMP/checks.txt" || { echo "check $c did not run" >&2; exit 1; }
+          done
+      - name: Collect
+        run: |
+          out=$RUNNER_TEMP/out; pub=$RUNNER_TEMP/publish; mkdir -p "$pub"
+          cp "$out/android/libVkLayer_GOREVIVAL_yield.so" "$pub/"
+          [ -f "$out/android/yield-layer-helper.apk" ] || { echo "the helper APK was not built" >&2; exit 1; }
+          cp "$out/android/yield-layer-helper.apk" "$pub/"
+          [ ! -f "$out/android/yieldtest" ] || cp "$out/android/yieldtest" "$pub/yieldtest-arm64"
+          [ ! -f "$out/android32/libVkLayer_GOREVIVAL_yield.so" ] ||
+            cp "$out/android32/libVkLayer_GOREVIVAL_yield.so" "$pub/libVkLayer_GOREVIVAL_yield-armv7.so"
+          { echo "commit $GITHUB_SHA"; echo "ndk $(cat "$RUNNER_TEMP/ndk-version.txt")"; echo "sdk $(cat "$RUNNER_TEMP/sdk-version.txt")"
+            echo "run $GITHUB_RUN_ID"; echo
+            sed "s#$RUNNER_TEMP#.#g" "$RUNNER_TEMP/checks.txt"; } >"$pub/yield-layer-build.txt"
+          ls -l "$pub"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: yield-layer
+          path: ${{ runner.temp }}/publish/*
+          retention-days: 30
+  publish:
+    needs: build
+    # Only the branch's own builds replace the files on the shared tag. A manual run from another ref builds, runs the
+    # checks and keeps its files as the run's artifact.
+    if: github.ref == 'refs/heads/claude/pacific-chromium-build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: yield-layer
+          path: files
+      - name: Publish
+        run: |
+          cd files
+          sha256sum * >../SHA256SUMS-layer && mv ../SHA256SUMS-layer .
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "Lab builds for the headset" --notes "Test builds for measurement on the headset."
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber *
+          # The armeabi-v7a layer of an earlier run must not stay beside a SHA256SUMS-layer that does not list it.
+          [ -f libVkLayer_GOREVIVAL_yield-armv7.so ] ||
+            gh release delete-asset "$TAG" libVkLayer_GOREVIVAL_yield-armv7.so --repo "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq '.[0].number // empty')
+          [ -n "$pr" ] || exit 0
+          { echo "Yield layer built from \`${GITHUB_SHA:0:12}\` in run $GITHUB_RUN_ID and published to release \`$TAG\`. $(tail -n 1 yield-layer-build.txt | cut -d';' -f1)."; echo; echo '```'
+            cat SHA256SUMS-layer; echo '```'; } >../body.txt
+          gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" -F body=@../body.txt >/dev/null

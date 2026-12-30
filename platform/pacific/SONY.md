@@ -10,7 +10,7 @@ remain an interim orientation pointer. Neither approach tracks position.
 | Kernel | Driver evidence |
 | --- | --- |
 | [Go 3.18.31](https://github.com/facebookincubator/oculus-linux-kernel/blob/9475755c1a328a7b873721897ef339a8ad35c86a/drivers/hid/hid-sony.c#L2053) | The running config enabled HIDRAW, UHID and generic HID, with HID_SONY and INPUT_FF_MEMLESS disabled. The source has USB and BT support for DS4 05c4. |
-| [LineageOS 21 Pixel 4.4.302](https://github.com/LineageOS/android_kernel_google_marlin/blob/81dd0ed4bd78799e5313771e7abd9f13293fcf83/drivers/hid/hid-sony.c#L2882) | hid-sony adds DS4 09cc and dongle 0ba0. Confirm actual build flags in the generated .config. |
+| [LineageOS 21 Pixel 4.4.302](https://github.com/LineageOS/android_kernel_google_marlin/blob/81dd0ed4bd78799e5313771e7abd9f13293fcf83/drivers/hid/hid-sony.c#L2882) | hid-sony adds DS4 09cc and dongle 0ba0. The generated configuration builds it in with `HID_SONY=y` and leaves `SONY_FF` and `INPUT_FF_MEMLESS` off ([DualShock 4 driver](linux44/README.md#dualshock-4-driver)). Built, not booted. |
 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/drivers/hid/hid-playstation.c) | The shared Sony driver handles DS4 and DualSense, including separate gamepad, sensor and multitouch reports. Neither older tree contains it. |
 
 For a 4.4 prototype, isolate the report and calibration code first. The

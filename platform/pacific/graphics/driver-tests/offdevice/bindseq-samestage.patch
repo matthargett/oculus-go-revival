@@ -1,0 +1,90 @@
+--- a/platform/pacific/graphics/driver-tests/bindseq.cpp
++++ b/platform/pacific/graphics/driver-tests/bindseq.cpp
+@@ -357,6 +357,74 @@
+     return fmt("%s value=%.2f,%.2f,%.2f,%.2f expect=0.25,0.50,0.75,1.00%s",ok?"ok":"WRONG",v[0],v[1],v[2],v[3],s.stats().c_str());
+ }
+ 
++
++// --- Same-stage variants (added for the fake-KGSL run). In the cases above set 0 holds a
++// fragment-stage buffer and set 1 vertex-stage buffers, so the layout named by the last bind has
++// no uniform buffer in the stage of the stale set. Here set 0's buffer is visible to both stages.
++struct Common2 {
++    VkDescriptorSetLayout u0vf, a1, empty; VkPipelineLayout LA, LB; VkPipeline PA, PB;
++    VkDescriptorSet red, green, sa1; Buf bRed, bGreen, zero;
++    void init(Scene &s) {
++        u0vf=s.dsl({B{0,UBO,1,VS|FS,nullptr}});
++        a1=s.dsl({B{0,UBO,1,VS,nullptr},B{1,UBO,1,VS,nullptr}});
++        empty=s.dsl({});
++        LA=s.layout({u0vf,a1}); LB=s.layout({u0vf,empty});
++        PA=s.pipeline(LA,s.vsA,s.fs0); PB=s.pipeline(LB,s.vs,s.fs0);
++        bRed=s.color(1,0,0,1); bGreen=s.color(0,1,0,1); zero=s.color(0,0,0,0);
++        red=s.set(u0vf); s.buf(red,0,UBO,bRed);
++        green=s.set(u0vf); s.buf(green,0,UBO,bGreen);
++        sa1=s.set(a1); s.buf(sa1,0,UBO,zero); s.buf(sa1,1,UBO,zero);
++    }
++};
++static std::string S0() {       // control: complete state for A, draw on A
++    Scene s; s.init(); Common2 k; k.init(s); s.begin(); s.pass();
++    for(int i=0;i<g_loops;++i) { s.gbind(k.LA,0,{k.red,k.sa1}); s.draw(k.PA); }
++    return s.finishPixel(255,0,0,255);
++}
++static std::string S1() {       // R1 with set 0's buffer visible to the vertex stage too
++    Scene s; s.init(); Common2 k; k.init(s); s.begin(); s.pass();
++    for(int i=0;i<g_loops;++i) { s.gbind(k.LA,1,{k.sa1}); s.gbind(k.LB,0,{k.red}); s.draw(k.PB); }
++    return s.finishPixel(255,0,0,255);
++}
++static std::string S1d() {      // R1d likewise: draw on A, then bind set 0 with B and draw on B
++    Scene s; s.init(); Common2 k; k.init(s); s.begin(); s.pass();
++    for(int i=0;i<g_loops;++i) { s.gbind(k.LA,0,{k.green,k.sa1}); s.draw(k.PA); s.gbind(k.LB,0,{k.red}); s.draw(k.PB); }
++    return s.finishPixel(255,0,0,255);
++}
++static std::string S3b() {      // R3b likewise: graphics state complete for A, compute bind naming B, draw on A
++    Scene s; s.init(); Common2 k; k.init(s); s.begin(); s.pass();
++    for(int i=0;i<g_loops;++i) { s.gbind(k.LA,0,{k.red,k.sa1}); s.bind(VK_PIPELINE_BIND_POINT_COMPUTE,k.LB,0,{k.green}); s.draw(k.PA); }
++    return s.finishPixel(255,0,0,255);
++}
++static std::string S6() {       // R6 likewise: set 1 bound with A, set 0 pushed with a layout whose set 1 is empty
++    Scene s; s.init(); Common2 k; k.init(s);
++    if(!A.CmdPushDescriptorSetKHR) return "skipped no VK_KHR_push_descriptor";
++    auto p0=s.dsl({B{0,UBO,1,VS|FS,nullptr}},VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR);
++    auto LP=s.layout({p0,k.empty}); auto PP=s.pipeline(LP,s.vs,s.fs0);
++    s.begin(); s.pass();
++    for(int i=0;i<g_loops;++i) {
++        s.gbind(k.LA,1,{k.sa1});
++        auto w=s.wbuf(VK_NULL_HANDLE,0,UBO,k.bRed);
++        A.CmdPushDescriptorSetKHR(s.cb,VK_PIPELINE_BIND_POINT_GRAPHICS,LP,0,1,&w);
++        s.draw(PP);
++    }
++    return s.finishPixel(255,0,0,255);
++}
++static std::string S7c() {      // control for R7: the same compute dispatch with set 2 never bound
++    Scene s; s.init(); Common k; k.init(s);
++    auto cu=s.dsl({B{0,UBO,1,CS,nullptr}}); auto co=s.dsl({B{0,SSBO,1,CS,nullptr}});
++    auto LY=s.layout({cu,co,k.empty}); auto PY=s.compute(LY);
++    Buf in=s.color(0.25f,0.5f,0.75f,1), out=s.color(0,0,0,0);
++    auto s0=s.set(cu); s.buf(s0,0,UBO,in); auto s1=s.set(co); s.buf(s1,0,SSBO,out);
++    s.begin();
++    for(int i=0;i<g_loops;++i) { s.bind(VK_PIPELINE_BIND_POINT_COMPUTE,LY,0,{s0,s1}); A.CmdBindPipeline(s.cb,VK_PIPELINE_BIND_POINT_COMPUTE,PY); A.CmdDispatch(s.cb,1,1,1); }
++    VkResult res=submitWait(s.c,s.cb);
++    if(res!=VK_SUCCESS) return fmt("submit_or_wait=%d",(int)res);
++    float v[4]; memcpy(v,out.map,sizeof v);
++    bool ok=v[0]==0.25f&&v[1]==0.5f&&v[2]==0.75f&&v[3]==1;
++    return fmt("%s value=%.2f,%.2f,%.2f,%.2f expect=0.25,0.50,0.75,1.00%s",ok?"ok":"WRONG",v[0],v[1],v[2],v[3],s.stats().c_str());
++}
++
+ #ifdef NEGATIVE_CONTROL
+ static std::string X1() {       // INVALID on purpose (host only): draw on A with set 1 never bound
+     Scene s; s.init(); Common k; k.init(s); s.begin(); s.pass();
+@@ -379,6 +447,12 @@
+     {"R5n","R5 without the middle bind",R5n},
+     {"R6","R1 with set 0 pushed (VK_KHR_push_descriptor)",R6},
+     {"R7","compute: set 2 bound with X, sets 0-1 with Y (Y's set 2 empty), dispatch on Y",R7},
++    {"S0","same-stage control: complete state for A2, draw on A2",S0},
++    {"S1","R1 with set 0's buffer visible to vertex and fragment stages",S1},
++    {"S1d","R1d with set 0's buffer visible to vertex and fragment stages",S1d},
++    {"S3b","R3b with set 0's buffer visible to vertex and fragment stages",S3b},
++    {"S6","R6 with the pushed buffer visible to vertex and fragment stages",S6},
++    {"S7c","control for R7: same dispatch, set 2 never bound",S7c},
+ #ifdef NEGATIVE_CONTROL
+     {"X1","INVALID on purpose: draw on A with set 1 never bound",X1},
+ #endif

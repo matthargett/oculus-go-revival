@@ -1,0 +1,59 @@
+{
+  "note": "GoogleChromeLabs/web-audio-samples (Apache-2.0) at commit e549c0371ea765c43ad5448fe8ee7076a5d36dab, unmodified. Paths keep the upstream layout because synth-processor.js imports ../../../lib/free-queue/free-queue.js.",
+  "files": [
+    {
+      "url": "https://raw.githubusercontent.com/GoogleChromeLabs/web-audio-samples/e549c0371ea765c43ad5448fe8ee7076a5d36dab/LICENSE",
+      "to": "vendor/web-audio-samples/e549c0371ea7/LICENSE",
+      "sha256": "d102d2f9ef617bf2412b368f3ff457f6f521564d3239030bad1b041b32232a58",
+      "bytes": 11343
+    },
+    {
+      "url": "https://raw.githubusercontent.com/GoogleChromeLabs/web-audio-samples/e549c0371ea765c43ad5448fe8ee7076a5d36dab/src/audio-worklet/basic/noise-generator/noise-generator.js",
+      "to": "vendor/web-audio-samples/e549c0371ea7/src/audio-worklet/basic/noise-generator/noise-generator.js",
+      "sha256": "7ac87d7c2cba5996293c362b66d7ca3834fe01bee5411ffc3fdfd26d66a364f6",
+      "bytes": 1603
+    },
+    {
+      "url": "https://raw.githubusercontent.com/GoogleChromeLabs/web-audio-samples/e549c0371ea765c43ad5448fe8ee7076a5d36dab/src/audio-worklet/basic/one-pole-filter/one-pole-processor.js",
+      "to": "vendor/web-audio-samples/e549c0371ea7/src/audio-worklet/basic/one-pole-filter/one-pole-processor.js",
+      "sha256": "e220c3b968bc2c3ed3ea016bc6d486dd22bf5c9831d7255827dbc05339f6974b",
+      "bytes": 1796
+    },
+    {
+      "url": "https://raw.githubusercontent.com/GoogleChromeLabs/web-audio-samples/e549c0371ea765c43ad5448fe8ee7076a5d36dab/src/audio-worklet/basic/bit-crusher/bit-crusher-processor.js",
+      "to": "vendor/web-audio-samples/e549c0371ea7/src/audio-worklet/basic/bit-crusher/bit-crusher-processor.js",
+      "sha256": "6a6ad87bce57d248531a3cd45cac6b29465dd754e61b8cb91315d8042f4a0799",
+      "bytes": 2015
+    },
+    {
+      "url": "https://raw.githubusercontent.com/GoogleChromeLabs/web-audio-samples/e549c0371ea765c43ad5448fe8ee7076a5d36dab/src/audio-worklet/design-pattern/wasm-supersaw/synth-processor.js",
+      "to": "vendor/web-audio-samples/e549c0371ea7/src/audio-worklet/design-pattern/wasm-supersaw/synth-processor.js",
+      "sha256": "87209e0fc5f52c34f46f6b3a4f2484f42e2e25ccc75f6bc8d839284e740ad75c",
+      "bytes": 1390
+    },
+    {
+      "url": "https://raw.githubusercontent.com/GoogleChromeLabs/web-audio-samples/e549c0371ea765c43ad5448fe8ee7076a5d36dab/src/audio-worklet/design-pattern/wasm-supersaw/synth.wasm.js",
+      "to": "vendor/web-audio-samples/e549c0371ea7/src/audio-worklet/design-pattern/wasm-supersaw/synth.wasm.js",
+      "sha256": "eff93896679f161df2b4bb46f7aa229a6c7e8f30c65c798c3e56724e5970d5a4",
+      "bytes": 229039
+    },
+    {
+      "url": "https://raw.githubusercontent.com/GoogleChromeLabs/web-audio-samples/e549c0371ea765c43ad5448fe8ee7076a5d36dab/src/lib/free-queue/free-queue.js",
+      "to": "vendor/web-audio-samples/e549c0371ea7/src/lib/free-queue/free-queue.js",
+      "sha256": "4d974af4fa989d6ed60b0c99c20c18ac400247639ac17eb2a392f2802650cf65",
+      "bytes": 7499
+    },
+    {
+      "url": "https://raw.githubusercontent.com/GoogleChromeLabs/web-audio-samples/e549c0371ea765c43ad5448fe8ee7076a5d36dab/src/audio-worklet/design-pattern/shared-buffer/shared-buffer-worklet-processor.js",
+      "to": "vendor/web-audio-samples/e549c0371ea7/src/audio-worklet/design-pattern/shared-buffer/shared-buffer-worklet-processor.js",
+      "sha256": "55129a67712acf1ea5923fde1a10ee9211d07614e17ab0650ece5e9b84084a01",
+      "bytes": 5219
+    },
+    {
+      "url": "https://raw.githubusercontent.com/GoogleChromeLabs/web-audio-samples/e549c0371ea765c43ad5448fe8ee7076a5d36dab/src/audio-worklet/design-pattern/shared-buffer/shared-buffer-worker.js",
+      "to": "vendor/web-audio-samples/e549c0371ea7/src/audio-worklet/design-pattern/shared-buffer/shared-buffer-worker.js",
+      "sha256": "a1cae310fc70dcb27961d3e11908cd4257b1c61d8fde3ba20bc95ec328080dd9",
+      "bytes": 5894
+    }
+  ]
+}

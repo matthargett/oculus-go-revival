@@ -1,0 +1,735 @@
+padsim round trip: /steps/sony.txt
+done
+
+== ds4-bt:full
+kernel: padsim: uid=2000 gid=2000 groups=0 no_new_privs=1 uhid=4 uinput=3 dir=/data/local/tmp/apptest
+kernel: sony 0005:054C:05C4.NNNN: input,hidrawN: BLUETOOTH HID v80.00 Gamepad [Wireless Controller (sim)] on pacific-padsim/0
+kernel: sony 0005:054C:05C4.NNNN: input,hidrawN: BLUETOOTH HID v80.00 Gamepad [Wireless Controller (sim)] on pacific-padsim/0
+step: pool 4 3
+  pool uhid dev=10:239 descriptors=4 first=3 node-removed=yes
+  pool uinput dev=10:223 descriptors=3 first=7 node-removed=yes
+step: padsim dropped
+  launcher uid=2000 gid=2000 groups=0 no_new_privs=1: exec padsim --uhid 3,4,5,6 --uinput 7,8,9
+step: status
+  status Name:	padsim
+  status Uid:	2000	2000	2000	2000
+  status Gid:	2000	2000	2000	2000
+  status Groups:	 
+  status CapInh:	0000000000000000
+  status CapPrm:	0000000000000000
+  status CapEff:	0000000000000000
+  status CapBnd:	0000003fffffffff
+  status Seccomp:	0
+  fd 0 -> /dev/null
+  fd 1 -> /dev/kmsg
+  fd 2 -> /dev/kmsg
+  fd 3 -> /pool-node (deleted)
+  fd 4 -> /pool-node (deleted)
+  fd 5 -> /pool-node (deleted)
+  fd 6 -> /pool-node (deleted)
+  fd 7 -> /pool-node (deleted)
+  fd 8 -> /pool-node (deleted)
+  fd 9 -> /pool-node (deleted)
+  fd 10 -> pipe:[N]
+  fd 11 -> pipe:[N]
+  fd 12 -> /data/local/tmp/apptest/pad-log
+step: ls /dev/input
+  ls /dev/input: 3 entries
+    event0
+    mice
+    mouse0
+step: mode ds4-bt:full
+step: hidraw-list
+  hidrawN driver=sony
+    HID_ID=0005:0000054C:000005C4
+    HID_NAME=Wireless Controller (sim)
+    HID_PHYS=pacific-padsim/0
+    HID_UNIQ=02:50:53:49:4d:00
+    descriptor device=356 bytes crc32=7c94fe9a parsed=356 bytes crc32=7c94fe9a
+  hidraw nodes: 1
+step: ls /sys/class/leds
+  ls /sys/class/leds: 4 entries
+    0005:054C:05C4.NNNN:blue
+    0005:054C:05C4.NNNN:global
+    0005:054C:05C4.NNNN:green
+    0005:054C:05C4.NNNN:red
+step: ls /sys/class/power_supply
+  ls /sys/class/power_supply: 1 entries
+    sony_controller_battery_02:50:53:49:4d:00
+step: cat /sys/class/power_supply/*/capacity
+  cat /sys/class/power_supply/sony_controller_battery_02:50:53:49:4d:00/capacity: 90
+step: cat /sys/class/power_supply/*/status
+  cat /sys/class/power_supply/sony_controller_battery_02:50:53:49:4d:00/status: Discharging
+step: hidraw-read 0 1
+  hidraw-read slot=0 hidrawN size=78 id=0x11
+step: hidraw-read 0 1
+  hidraw-read slot=0 hidrawN size=78 id=0x11
+step: write /sys/class/leds/*:red/brightness 200
+  write /sys/class/leds/0005:054C:05C4.NNNN:red/brightness <- 200: ok
+step: hidraw-out 0 11c00007000040801020300000 size=74 crc=a2
+  hidraw-out slot=0 hidrawN id=0x11 size=78 result=78 ms=N
+step: hidraw-get 0 05 41
+  hidraw-get slot=0 hidrawN id=0x05 size=41 result=41 ms=N hex=05000000000000c021c021c02140de40de40de1c021c02002000e0002000e0002000e00000b7702b1b
+step: hidraw-get 0 a3 49
+  hidraw-get slot=0 hidrawN id=0xa3 size=49 result=49 ms=N hex=a370616473696d0000000000000000000073696d756c617465640000000000000000000000000000000000000000000000
+step: hidraw-get 0 02 37
+  hidraw-get slot=0 hidrawN id=0x02 size=37 result=37 ms=N hex=02000000000000c02140dec02140dec02140de1c021c02002000e0002000e0002000e00000
+step: hidraw-get 0 7f 16
+  hidraw-get slot=0 hidrawN id=0x7f size=16 result=-1 error=Input/output error ms=N hex=
+step: log
+  L 0 - - mode settle=0 line=ds4-bt:full
+  L 0 0 ds4-bt connect id=054c:05c4 bus=5 version=0x0000 name=Wireless Controller (sim)
+  L 0 0 ds4-bt mark idle
+  L * 0 ds4-bt start flags=0x7
+  L * 0 ds4-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4-bt switch report=0x11 size=78 after=0x05
+  L * 0 ds4-bt open
+  L * 0 ds4-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000339fd52c
+  L 250 0 ds4-bt gyro x=0 y=0 z=0
+  L 250 0 ds4-bt accel x=0 y=8192 z=0
+  L 1000 0 ds4-bt mark gesture
+  L 1200 0 ds4-bt mark stick-left
+  L 2700 0 ds4-bt mark stick-right
+  L 4200 0 ds4-bt mark dpad
+  L 5800 0 ds4-bt mark trigger-left
+  L 6800 0 ds4-bt mark trigger-right
+  L 7800 0 ds4-bt mark buttons
+  L 7800 0 ds4-bt press east
+  L 8000 0 ds4-bt press west
+  L 8200 0 ds4-bt press north
+  L 8400 0 ds4-bt press l1
+  L 8600 0 ds4-bt press r1
+  L 8800 0 ds4-bt press l3
+  L 9000 0 ds4-bt press r3
+  L 9200 0 ds4-bt press select
+  L 9400 0 ds4-bt press start
+  L 11000 0 ds4-bt mark touch1
+  L 11250 0 ds4-bt touch 1 id=1 x=997 y=470
+  L 12000 0 ds4-bt mark touch2
+  L 12250 0 ds4-bt touch 1 id=2 x=708 y=470
+  L 12250 0 ds4-bt touch 2 id=3 x=1210 y=470
+  L 13000 0 ds4-bt mark yaw
+  L 13250 0 ds4-bt gyro x=0 y=1439 z=0
+  L 13250 0 ds4-bt accel x=0 y=8192 z=0
+  L 14000 0 ds4-bt mark pitch
+  L 14250 0 ds4-bt gyro x=1439 y=0 z=0
+  L 14250 0 ds4-bt accel x=0 y=7929 z=2048
+  L 15000 0 ds4-bt mark roll
+  L 15250 0 ds4-bt gyro x=0 y=0 z=1439
+  L 15250 0 ds4-bt accel x=-2048 y=7929 z=0
+  L 16000 0 ds4-bt mark idle
+  L 16250 0 ds4-bt gyro x=0 y=0 z=0
+  L 16250 0 ds4-bt accel x=0 y=8192 z=0
+  L 17000 0 ds4-bt disconnect
+  L * 0 ds4-bt close
+  L * 0 ds4-bt stop
+  L * 0 ds4-bt removed took=N
+  L 19000 0 ds4-bt connect id=054c:05c4 bus=5 version=0x0000 name=Wireless Controller (sim)
+  L 19000 0 ds4-bt mark idle
+  L * 0 ds4-bt start flags=0x7
+  L * 0 ds4-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4-bt switch report=0x11 size=78 after=0x05
+  L * 0 ds4-bt open
+  L * 0 ds4-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000339fd52c
+  L 19200 0 ds4-bt mark gesture
+  L 19400 0 ds4-bt mark idle
+  L 19650 0 ds4-bt gyro x=0 y=0 z=0
+  L 19650 0 ds4-bt accel x=0 y=8192 z=0
+  L * 0 ds4-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=c8 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000c80040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e2c3fc83
+  L * 0 ds4-bt output id=0x11 size=78 via=output known=1 crc=ok control=c0 flags=07 weak=40 strong=80 red=10 green=20 blue=30 blink-on=00 blink-off=00 hex=11c0000700004080102030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000cdcd7b40
+  L * 0 ds4-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4-bt get-report id=0xa3 type=feature reply=49
+  L * 0 ds4-bt get-report id=0x02 type=feature reply=37
+  L * 0 ds4-bt get-report id=0x7f type=feature reply=error
+step: mode off
+evread: watching /dev/input
+node event0
+  name "hbtp_vm"
+  id bus=0000 vendor=0000 product=0000 version=0000
+  phys none
+  uniq none
+  sysfs /sys/devices/virtual/input/inputN
+  driver none
+  props INPUT_PROP_DIRECT
+  types SYN KEY REL
+  keys BTN_LEFT BTN_RIGHT
+node event1
+  name "Wireless Controller (sim) Touchpad"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_POINTER INPUT_PROP_BUTTONPAD
+  types SYN KEY ABS
+  keys BTN_LEFT BTN_TOOL_FINGER BTN_TOUCH BTN_TOOL_DOUBLETAP
+  abs ABS_MT_SLOT min=0 max=1 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_X min=0 max=1920 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_Y min=0 max=942 fuzz=0 flat=0 res=0
+  abs ABS_MT_TRACKING_ID min=0 max=65535 fuzz=0 flat=0 res=0
+node event2
+  name "Wireless Controller (sim) Motion Sensors"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_ACCELEROMETER
+  types SYN ABS MSC
+  abs ABS_X min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Y min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Z min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_RX min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RY min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RZ min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  msc MSC_TIMESTAMP
+node event3
+  name "Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 ds4-bt: full
+  ok   nodes of each connection: pad, ' Touchpad', ' Motion Sensors'
+  ok   driver of every node: sony
+  ok   lt is ABS_Z, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RZ, range 0 to 255
+  ok   rx is ABS_RX, range 0 to 255
+  ok   ry is ABS_RY, range 0 to 255
+  ok   lt ABS_Z follows the timeline: 250 or more events, error within 1
+  ok   lt ABS_Z reaches both ends and returns to rest
+  ok   lx ABS_X follows the timeline: 60 or more events, error within 1
+  ok   lx ABS_X reaches both ends and returns to rest
+  ok   ly ABS_Y follows the timeline: 60 or more events, error within 1
+  ok   ly ABS_Y reaches both ends and returns to rest
+  ok   rt ABS_RZ follows the timeline: 250 or more events, error within 1
+  ok   rt ABS_RZ reaches both ends and returns to rest
+  ok   rx ABS_RX follows the timeline: 60 or more events, error within 1
+  ok   rx ABS_RX reaches both ends and returns to rest
+  ok   ry ABS_RY follows the timeline: 60 or more events, error within 1
+  ok   ry ABS_RY reaches both ends and returns to rest
+  ok   l2 digital bit is BTN_TL2, down and up once inside its ramp
+  ok   r2 digital bit is BTN_TR2, down and up once inside its ramp
+  ok   buttons in order: BTN_SOUTH BTN_EAST BTN_WEST BTN_NORTH BTN_TL BTN_TR BTN_THUMBL BTN_THUMBR BTN_SELECT BTN_START
+  ok   buttons in order: each down and up within 12 ms of the timeline
+  ok   d-pad: eight positions clockwise from up, 200 ms each, as ABS_HAT0X and ABS_HAT0Y
+  ok   two connections
+  ok   nodes gone at 17000 ms and back at 19000 ms
+  ok   gesture after the reconnect: BTN_SOUTH
+  ok   gesture after the reconnect: each down and up within 12 ms of the timeline
+  ok   the reconnected nodes have the same event numbers, names, ids and bits
+  ok   touch surface is 0 to 1920 by 0 to 942
+  ok   one finger, then two: BTN_TOUCH BTN_TOOL_FINGER BTN_TOUCH BTN_TOOL_DOUBLETAP
+  ok   one finger, then two: each down and up within 12 ms of the timeline
+  ok   contacts: slot 0 down and up, then slots 0 and 1 down and up
+  ok   slot 0 ABS_MT_POSITION_X follows the timeline: 360 or more events, error within 2
+  ok   slot 0 ABS_MT_POSITION_Y follows the timeline: 120 or more events, error within 2
+  ok   slot 1 ABS_MT_POSITION_X follows the timeline: 240 or more events, error within 2
+  ok   one finger runs from 10 % to 90 % of the width: 191 to 1727
+  ok   gyro ABS_RX follows the timeline: 240 or more events, error within 144
+  ok   accel ABS_X follows the timeline: 240 or more events, error within 32
+  ok   gyro ABS_RY follows the timeline: 240 or more events, error within 144
+  ok   accel ABS_Y at rest is 8192, 1 g
+  ok   accel ABS_Y follows the timeline: 380 or more events, error within 32
+  ok   gyro ABS_RZ follows the timeline: 240 or more events, error within 144
+  ok   accel ABS_Z follows the timeline: 240 or more events, error within 32
+  ok   MSC_TIMESTAMP advances by 4000 microseconds a report
+
+== ds4-bt:axes
+kernel: sony 0005:054C:05C4.NNNN: input,hidrawN: BLUETOOTH HID v80.00 Gamepad [Wireless Controller (sim)] on pacific-padsim/0
+step: mode ds4-bt:axes
+step: log
+  L 0 - - mode settle=0 line=ds4-bt:axes
+  L 0 0 ds4-bt connect id=054c:05c4 bus=5 version=0x0000 name=Wireless Controller (sim)
+  L 0 0 ds4-bt mark idle
+  L * 0 ds4-bt start flags=0x7
+  L * 0 ds4-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4-bt switch report=0x11 size=78 after=0x05
+  L * 0 ds4-bt open
+  L * 0 ds4-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000339fd52c
+  L 250 0 ds4-bt gyro x=0 y=0 z=0
+  L 250 0 ds4-bt accel x=0 y=8192 z=0
+  L 1000 0 ds4-bt mark stick-right
+  L 2500 0 ds4-bt mark trigger-left
+  L 3500 0 ds4-bt mark trigger-right
+  L 4500 0 ds4-bt mark idle
+  L 4750 0 ds4-bt gyro x=0 y=0 z=0
+  L 4750 0 ds4-bt accel x=0 y=8192 z=0
+  L 5000 0 ds4-bt disconnect
+  L * 0 ds4-bt close
+  L * 0 ds4-bt stop
+  L * 0 ds4-bt removed took=N
+step: mode off
+node event1
+  name "Wireless Controller (sim) Touchpad"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_POINTER INPUT_PROP_BUTTONPAD
+  types SYN KEY ABS
+  keys BTN_LEFT BTN_TOOL_FINGER BTN_TOUCH BTN_TOOL_DOUBLETAP
+  abs ABS_MT_SLOT min=0 max=1 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_X min=0 max=1920 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_Y min=0 max=942 fuzz=0 flat=0 res=0
+  abs ABS_MT_TRACKING_ID min=0 max=65535 fuzz=0 flat=0 res=0
+node event2
+  name "Wireless Controller (sim) Motion Sensors"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_ACCELEROMETER
+  types SYN ABS MSC
+  abs ABS_X min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Y min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Z min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_RX min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RY min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RZ min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  msc MSC_TIMESTAMP
+node event3
+  name "Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=05c4 version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:05C4.NNNN/input/inputN
+  driver sony
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 ds4-bt: axes
+  ok   nodes of each connection: pad, ' Touchpad', ' Motion Sensors'
+  ok   driver of every node: sony
+  ok   lt is ABS_Z, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RZ, range 0 to 255
+  ok   rx is ABS_RX, range 0 to 255
+  ok   ry is ABS_RY, range 0 to 255
+  ok   lt ABS_Z follows the timeline: 250 or more events, error within 1
+  ok   lt ABS_Z reaches both ends and returns to rest
+  ok   lx ABS_X stays at rest
+  ok   ly ABS_Y stays at rest
+  ok   rt ABS_RZ follows the timeline: 250 or more events, error within 1
+  ok   rt ABS_RZ reaches both ends and returns to rest
+  ok   rx ABS_RX follows the timeline: 60 or more events, error within 1
+  ok   rx ABS_RX reaches both ends and returns to rest
+  ok   ry ABS_RY follows the timeline: 60 or more events, error within 1
+  ok   ry ABS_RY reaches both ends and returns to rest
+  ok   no key event in the axes timeline
+  ok   nodes gone at 5000 ms
+
+== ds4v2-bt:full:sys,click
+kernel: sony 0005:054C:09CC.NNNN: input,hidrawN: BLUETOOTH HID v80.00 Gamepad [Wireless Controller (sim)] on pacific-padsim/0
+kernel: sony 0005:054C:09CC.NNNN: input,hidrawN: BLUETOOTH HID v80.00 Gamepad [Wireless Controller (sim)] on pacific-padsim/0
+step: mode ds4v2-bt:full:sys,click
+step: log
+  L 0 - - mode settle=0 line=ds4v2-bt:full:sys,click
+  L 0 0 ds4v2-bt connect id=054c:09cc bus=5 version=0x0000 name=Wireless Controller (sim)
+  L 0 0 ds4v2-bt mark idle
+  L * 0 ds4v2-bt start flags=0x7
+  L * 0 ds4v2-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4v2-bt switch report=0x11 size=78 after=0x05
+  L * 0 ds4v2-bt open
+  L * 0 ds4v2-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000339fd52c
+  L 250 0 ds4v2-bt gyro x=0 y=0 z=0
+  L 250 0 ds4v2-bt accel x=0 y=8192 z=0
+  L 1000 0 ds4v2-bt mark gesture
+  L 1200 0 ds4v2-bt mark stick-left
+  L 2700 0 ds4v2-bt mark stick-right
+  L 4200 0 ds4v2-bt mark dpad
+  L 5800 0 ds4v2-bt mark trigger-left
+  L 6800 0 ds4v2-bt mark trigger-right
+  L 7800 0 ds4v2-bt mark buttons
+  L 7800 0 ds4v2-bt press east
+  L 8000 0 ds4v2-bt press west
+  L 8200 0 ds4v2-bt press north
+  L 8400 0 ds4v2-bt press l1
+  L 8600 0 ds4v2-bt press r1
+  L 8800 0 ds4v2-bt press l3
+  L 9000 0 ds4v2-bt press r3
+  L 9200 0 ds4v2-bt press select
+  L 9400 0 ds4v2-bt press start
+  L 9600 0 ds4v2-bt press system
+  L 9800 0 ds4v2-bt press pad
+  L 11000 0 ds4v2-bt mark touch1
+  L 11250 0 ds4v2-bt touch 1 id=1 x=997 y=470
+  L 12000 0 ds4v2-bt mark touch2
+  L 12250 0 ds4v2-bt touch 1 id=2 x=708 y=470
+  L 12250 0 ds4v2-bt touch 2 id=3 x=1210 y=470
+  L 13000 0 ds4v2-bt mark yaw
+  L 13250 0 ds4v2-bt gyro x=0 y=1439 z=0
+  L 13250 0 ds4v2-bt accel x=0 y=8192 z=0
+  L 14000 0 ds4v2-bt mark pitch
+  L 14250 0 ds4v2-bt gyro x=1439 y=0 z=0
+  L 14250 0 ds4v2-bt accel x=0 y=7929 z=2048
+  L 15000 0 ds4v2-bt mark roll
+  L 15250 0 ds4v2-bt gyro x=0 y=0 z=1439
+  L 15250 0 ds4v2-bt accel x=-2048 y=7929 z=0
+  L 16000 0 ds4v2-bt mark idle
+  L 16250 0 ds4v2-bt gyro x=0 y=0 z=0
+  L 16250 0 ds4v2-bt accel x=0 y=8192 z=0
+  L 17000 0 ds4v2-bt disconnect
+  L * 0 ds4v2-bt close
+  L * 0 ds4v2-bt stop
+  L * 0 ds4v2-bt removed took=N
+  L 19000 0 ds4v2-bt connect id=054c:09cc bus=5 version=0x0000 name=Wireless Controller (sim)
+  L 19000 0 ds4v2-bt mark idle
+  L * 0 ds4v2-bt start flags=0x7
+  L * 0 ds4v2-bt get-report id=0x05 type=feature reply=41
+  L * 0 ds4v2-bt switch report=0x11 size=78 after=0x05
+  L * 0 ds4v2-bt open
+  L * 0 ds4v2-bt output id=0x11 size=78 via=output known=1 crc=ok control=c4 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=11c4000700000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000339fd52c
+  L 19200 0 ds4v2-bt mark gesture
+  L 19400 0 ds4v2-bt mark idle
+  L 19650 0 ds4v2-bt gyro x=0 y=0 z=0
+  L 19650 0 ds4v2-bt accel x=0 y=8192 z=0
+step: mode off
+node event1
+  name "Wireless Controller (sim) Touchpad"
+  id bus=0005 vendor=054c product=09cc version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:09CC.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_POINTER INPUT_PROP_BUTTONPAD
+  types SYN KEY ABS
+  keys BTN_LEFT BTN_TOOL_FINGER BTN_TOUCH BTN_TOOL_DOUBLETAP
+  abs ABS_MT_SLOT min=0 max=1 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_X min=0 max=1920 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_Y min=0 max=942 fuzz=0 flat=0 res=0
+  abs ABS_MT_TRACKING_ID min=0 max=65535 fuzz=0 flat=0 res=0
+node event2
+  name "Wireless Controller (sim) Motion Sensors"
+  id bus=0005 vendor=054c product=09cc version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:09CC.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_ACCELEROMETER
+  types SYN ABS MSC
+  abs ABS_X min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Y min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Z min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_RX min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RY min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RZ min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  msc MSC_TIMESTAMP
+node event3
+  name "Wireless Controller (sim)"
+  id bus=0005 vendor=054c product=09cc version=8000
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0005:054C:09CC.NNNN/input/inputN
+  driver sony
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 ds4v2-bt: full
+  ok   nodes of each connection: pad, ' Touchpad', ' Motion Sensors'
+  ok   driver of every node: sony
+  ok   lt is ABS_Z, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RZ, range 0 to 255
+  ok   rx is ABS_RX, range 0 to 255
+  ok   ry is ABS_RY, range 0 to 255
+  ok   lt ABS_Z follows the timeline: 250 or more events, error within 1
+  ok   lt ABS_Z reaches both ends and returns to rest
+  ok   lx ABS_X follows the timeline: 60 or more events, error within 1
+  ok   lx ABS_X reaches both ends and returns to rest
+  ok   ly ABS_Y follows the timeline: 60 or more events, error within 1
+  ok   ly ABS_Y reaches both ends and returns to rest
+  ok   rt ABS_RZ follows the timeline: 250 or more events, error within 1
+  ok   rt ABS_RZ reaches both ends and returns to rest
+  ok   rx ABS_RX follows the timeline: 60 or more events, error within 1
+  ok   rx ABS_RX reaches both ends and returns to rest
+  ok   ry ABS_RY follows the timeline: 60 or more events, error within 1
+  ok   ry ABS_RY reaches both ends and returns to rest
+  ok   l2 digital bit is BTN_TL2, down and up once inside its ramp
+  ok   r2 digital bit is BTN_TR2, down and up once inside its ramp
+  ok   buttons in order: BTN_SOUTH BTN_EAST BTN_WEST BTN_NORTH BTN_TL BTN_TR BTN_THUMBL BTN_THUMBR BTN_SELECT BTN_START BTN_MODE
+  ok   buttons in order: each down and up within 12 ms of the timeline
+  ok   d-pad: eight positions clockwise from up, 200 ms each, as ABS_HAT0X and ABS_HAT0Y
+  ok   two connections
+  ok   nodes gone at 17000 ms and back at 19000 ms
+  ok   gesture after the reconnect: BTN_SOUTH
+  ok   gesture after the reconnect: each down and up within 12 ms of the timeline
+  ok   the reconnected nodes have the same event numbers, names, ids and bits
+  ok   pad click on the touchpad node: BTN_LEFT
+  ok   pad click on the touchpad node: each down and up within 12 ms of the timeline
+  ok   touch surface is 0 to 1920 by 0 to 942
+  ok   one finger, then two: BTN_TOUCH BTN_TOOL_FINGER BTN_TOUCH BTN_TOOL_DOUBLETAP
+  ok   one finger, then two: each down and up within 12 ms of the timeline
+  ok   contacts: slot 0 down and up, then slots 0 and 1 down and up
+  ok   slot 0 ABS_MT_POSITION_X follows the timeline: 360 or more events, error within 2
+  ok   slot 0 ABS_MT_POSITION_Y follows the timeline: 120 or more events, error within 2
+  ok   slot 1 ABS_MT_POSITION_X follows the timeline: 240 or more events, error within 2
+  ok   one finger runs from 10 % to 90 % of the width: 191 to 1727
+  ok   gyro ABS_RX follows the timeline: 240 or more events, error within 144
+  ok   accel ABS_X follows the timeline: 240 or more events, error within 32
+  ok   gyro ABS_RY follows the timeline: 240 or more events, error within 144
+  ok   accel ABS_Y at rest is 8192, 1 g
+  ok   accel ABS_Y follows the timeline: 380 or more events, error within 32
+  ok   gyro ABS_RZ follows the timeline: 240 or more events, error within 144
+  ok   accel ABS_Z follows the timeline: 240 or more events, error within 32
+  ok   MSC_TIMESTAMP advances by 4000 microseconds a report
+
+== ds4-usb:full
+kernel: sony 0003:054C:05C4.NNNN: input,hidrawN: USB HID v81.00 Gamepad [Sony Computer Entertainment Wireless Controller (sim)] on pacific-padsim/0
+kernel: sony 0003:054C:05C4.NNNN: input,hidrawN: USB HID v81.00 Gamepad [Sony Computer Entertainment Wireless Controller (sim)] on pacific-padsim/0
+step: mode ds4-usb:full
+step: hidraw-list
+  hidrawN driver=sony
+    HID_ID=0003:0000054C:000005C4
+    HID_NAME=Sony Computer Entertainment Wireless Controller (sim)
+    HID_PHYS=pacific-padsim/0
+    HID_UNIQ=02:50:53:49:4d:00
+    descriptor device=483 bytes crc32=5703017a parsed=483 bytes crc32=5703017a
+  hidraw nodes: 1
+step: cat /sys/class/power_supply/*/capacity
+  cat /sys/class/power_supply/sony_controller_battery_02:50:53:49:4d:00/capacity: 80
+step: cat /sys/class/power_supply/*/status
+  cat /sys/class/power_supply/sony_controller_battery_02:50:53:49:4d:00/status: Charging
+step: hidraw-read 0 1
+  hidraw-read slot=0 hidrawN size=64 id=0x01
+step: write /sys/class/leds/*:blue/brightness 100
+  write /sys/class/leds/0003:054C:05C4.NNNN:blue/brightness <- 100: ok
+step: hidraw-out 0 0507000040801020300000 size=32
+  hidraw-out slot=0 hidrawN id=0x05 size=32 result=32 ms=N
+step: hidraw-get 0 02 37
+  hidraw-get slot=0 hidrawN id=0x02 size=37 result=37 ms=N hex=02000000000000c02140dec02140dec02140de1c021c02002000e0002000e0002000e00000
+step: hidraw-get 0 81 7
+  hidraw-get slot=0 hidrawN id=0x81 size=7 result=7 ms=N hex=81004d49535002
+step: hidraw-get 0 12 16
+  hidraw-get slot=0 hidrawN id=0x12 size=16 result=16 ms=N hex=12004d49535002000000000000000000
+step: log
+  L 0 - - mode settle=0 line=ds4-usb:full
+  L 0 0 ds4-usb connect id=054c:05c4 bus=3 version=0x0100 name=Sony Computer Entertainment Wireless Controller (sim)
+  L 0 0 ds4-usb mark idle
+  L * 0 ds4-usb start flags=0x7
+  L * 0 ds4-usb get-report id=0x81 type=feature reply=7
+  L * 0 ds4-usb get-report id=0x02 type=feature reply=37
+  L * 0 ds4-usb open
+  L * 0 ds4-usb output id=0x05 size=32 via=output known=1 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=0507000000000000400000000000000000000000000000000000000000000000
+  L 250 0 ds4-usb gyro x=0 y=0 z=0
+  L 250 0 ds4-usb accel x=0 y=8192 z=0
+  L 1000 0 ds4-usb mark gesture
+  L 1200 0 ds4-usb mark stick-left
+  L 2700 0 ds4-usb mark stick-right
+  L 4200 0 ds4-usb mark dpad
+  L 5800 0 ds4-usb mark trigger-left
+  L 6800 0 ds4-usb mark trigger-right
+  L 7800 0 ds4-usb mark buttons
+  L 7800 0 ds4-usb press east
+  L 8000 0 ds4-usb press west
+  L 8200 0 ds4-usb press north
+  L 8400 0 ds4-usb press l1
+  L 8600 0 ds4-usb press r1
+  L 8800 0 ds4-usb press l3
+  L 9000 0 ds4-usb press r3
+  L 9200 0 ds4-usb press select
+  L 9400 0 ds4-usb press start
+  L 11000 0 ds4-usb mark touch1
+  L 11250 0 ds4-usb touch 1 id=1 x=997 y=470
+  L 12000 0 ds4-usb mark touch2
+  L 12250 0 ds4-usb touch 1 id=2 x=708 y=470
+  L 12250 0 ds4-usb touch 2 id=3 x=1210 y=470
+  L 13000 0 ds4-usb mark yaw
+  L 13250 0 ds4-usb gyro x=0 y=1439 z=0
+  L 13250 0 ds4-usb accel x=0 y=8192 z=0
+  L 14000 0 ds4-usb mark pitch
+  L 14250 0 ds4-usb gyro x=1439 y=0 z=0
+  L 14250 0 ds4-usb accel x=0 y=7929 z=2048
+  L 15000 0 ds4-usb mark roll
+  L 15250 0 ds4-usb gyro x=0 y=0 z=1439
+  L 15250 0 ds4-usb accel x=-2048 y=7929 z=0
+  L 16000 0 ds4-usb mark idle
+  L 16250 0 ds4-usb gyro x=0 y=0 z=0
+  L 16250 0 ds4-usb accel x=0 y=8192 z=0
+  L 17000 0 ds4-usb disconnect
+  L * 0 ds4-usb close
+  L * 0 ds4-usb stop
+  L * 0 ds4-usb removed took=N
+  L 19000 0 ds4-usb connect id=054c:05c4 bus=3 version=0x0100 name=Sony Computer Entertainment Wireless Controller (sim)
+  L 19000 0 ds4-usb mark idle
+  L * 0 ds4-usb start flags=0x7
+  L * 0 ds4-usb get-report id=0x81 type=feature reply=7
+  L * 0 ds4-usb get-report id=0x02 type=feature reply=37
+  L * 0 ds4-usb open
+  L * 0 ds4-usb output id=0x05 size=32 via=output known=1 flags=07 weak=00 strong=00 red=00 green=00 blue=40 blink-on=00 blink-off=00 hex=0507000000000000400000000000000000000000000000000000000000000000
+  L 19200 0 ds4-usb mark gesture
+  L 19400 0 ds4-usb mark idle
+  L 19650 0 ds4-usb gyro x=0 y=0 z=0
+  L 19650 0 ds4-usb accel x=0 y=8192 z=0
+  L * 0 ds4-usb output id=0x05 size=32 via=output known=1 flags=07 weak=00 strong=00 red=00 green=00 blue=64 blink-on=00 blink-off=00 hex=0507000000000000640000000000000000000000000000000000000000000000
+  L * 0 ds4-usb output id=0x05 size=32 via=output known=1 flags=07 weak=40 strong=80 red=10 green=20 blue=30 blink-on=00 blink-off=00 hex=0507000040801020300000000000000000000000000000000000000000000000
+  L * 0 ds4-usb get-report id=0x02 type=feature reply=37
+  L * 0 ds4-usb get-report id=0x81 type=feature reply=7
+  L * 0 ds4-usb get-report id=0x12 type=feature reply=16
+step: mode off
+node event1
+  name "Sony Computer Entertainment Wireless Controller (sim) Touchpad"
+  id bus=0003 vendor=054c product=05c4 version=8100
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0003:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_POINTER INPUT_PROP_BUTTONPAD
+  types SYN KEY ABS
+  keys BTN_LEFT BTN_TOOL_FINGER BTN_TOUCH BTN_TOOL_DOUBLETAP
+  abs ABS_MT_SLOT min=0 max=1 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_X min=0 max=1920 fuzz=0 flat=0 res=0
+  abs ABS_MT_POSITION_Y min=0 max=942 fuzz=0 flat=0 res=0
+  abs ABS_MT_TRACKING_ID min=0 max=65535 fuzz=0 flat=0 res=0
+node event2
+  name "Sony Computer Entertainment Wireless Controller (sim) Motion Sensors"
+  id bus=0003 vendor=054c product=05c4 version=8100
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0003:054C:05C4.NNNN/input/inputN
+  driver sony
+  props INPUT_PROP_ACCELEROMETER
+  types SYN ABS MSC
+  abs ABS_X min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Y min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_Z min=-32768 max=32768 fuzz=16 flat=0 res=8192
+  abs ABS_RX min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RY min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  abs ABS_RZ min=-2097152 max=2097152 fuzz=16 flat=0 res=1024
+  msc MSC_TIMESTAMP
+node event3
+  name "Sony Computer Entertainment Wireless Controller (sim)"
+  id bus=0003 vendor=054c product=05c4 version=8100
+  phys "pacific-padsim/0"
+  uniq "02:50:53:49:4d:00"
+  sysfs /sys/devices/virtual/misc/uhid/0003:054C:05C4.NNNN/input/inputN
+  driver sony
+  props none
+  types SYN KEY ABS MSC
+  keys BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_TL2 BTN_TR2 BTN_SELECT BTN_START BTN_MODE BTN_THUMBL BTN_THUMBR
+  abs ABS_X min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Y min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_Z min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RX min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RY min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_RZ min=0 max=255 fuzz=0 flat=15 res=0
+  abs ABS_HAT0X min=-1 max=1 fuzz=0 flat=0 res=0
+  abs ABS_HAT0Y min=-1 max=1 fuzz=0 flat=0 res=0
+  msc MSC_SCAN
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+  ok   every log line of a pad lies between its connect and the end of its removal
+  ok   no pad fell 100 ms behind its timeline
+  ok   one group of nodes per pad of the mode line
+  pad 0 ds4-usb: full
+  ok   nodes of each connection: pad, ' Touchpad', ' Motion Sensors'
+  ok   driver of every node: sony
+  ok   lt is ABS_Z, range 0 to 255
+  ok   lx is ABS_X, range 0 to 255
+  ok   ly is ABS_Y, range 0 to 255
+  ok   rt is ABS_RZ, range 0 to 255
+  ok   rx is ABS_RX, range 0 to 255
+  ok   ry is ABS_RY, range 0 to 255
+  ok   lt ABS_Z follows the timeline: 250 or more events, error within 1
+  ok   lt ABS_Z reaches both ends and returns to rest
+  ok   lx ABS_X follows the timeline: 60 or more events, error within 1
+  ok   lx ABS_X reaches both ends and returns to rest
+  ok   ly ABS_Y follows the timeline: 60 or more events, error within 1
+  ok   ly ABS_Y reaches both ends and returns to rest
+  ok   rt ABS_RZ follows the timeline: 250 or more events, error within 1
+  ok   rt ABS_RZ reaches both ends and returns to rest
+  ok   rx ABS_RX follows the timeline: 60 or more events, error within 1
+  ok   rx ABS_RX reaches both ends and returns to rest
+  ok   ry ABS_RY follows the timeline: 60 or more events, error within 1
+  ok   ry ABS_RY reaches both ends and returns to rest
+  ok   l2 digital bit is BTN_TL2, down and up once inside its ramp
+  ok   r2 digital bit is BTN_TR2, down and up once inside its ramp
+  ok   buttons in order: BTN_SOUTH BTN_EAST BTN_WEST BTN_NORTH BTN_TL BTN_TR BTN_THUMBL BTN_THUMBR BTN_SELECT BTN_START
+  ok   buttons in order: each down and up within 12 ms of the timeline
+  ok   d-pad: eight positions clockwise from up, 200 ms each, as ABS_HAT0X and ABS_HAT0Y
+  ok   two connections
+  ok   nodes gone at 17000 ms and back at 19000 ms
+  ok   gesture after the reconnect: BTN_SOUTH
+  ok   gesture after the reconnect: each down and up within 12 ms of the timeline
+  ok   the reconnected nodes have the same event numbers, names, ids and bits
+  ok   touch surface is 0 to 1920 by 0 to 942
+  ok   one finger, then two: BTN_TOUCH BTN_TOOL_FINGER BTN_TOUCH BTN_TOOL_DOUBLETAP
+  ok   one finger, then two: each down and up within 12 ms of the timeline
+  ok   contacts: slot 0 down and up, then slots 0 and 1 down and up
+  ok   slot 0 ABS_MT_POSITION_X follows the timeline: 360 or more events, error within 2
+  ok   slot 0 ABS_MT_POSITION_Y follows the timeline: 120 or more events, error within 2
+  ok   slot 1 ABS_MT_POSITION_X follows the timeline: 240 or more events, error within 2
+  ok   one finger runs from 10 % to 90 % of the width: 191 to 1727
+  ok   gyro ABS_RX follows the timeline: 240 or more events, error within 144
+  ok   accel ABS_X follows the timeline: 240 or more events, error within 32
+  ok   gyro ABS_RY follows the timeline: 240 or more events, error within 144
+  ok   accel ABS_Y at rest is 8192, 1 g
+  ok   accel ABS_Y follows the timeline: 380 or more events, error within 32
+  ok   gyro ABS_RZ follows the timeline: 240 or more events, error within 144
+  ok   accel ABS_Z follows the timeline: 240 or more events, error within 32
+  ok   MSC_TIMESTAMP advances by 4000 microseconds a report
+
+== no mode
+step: ls /dev/input
+  ls /dev/input: 3 entries
+    event0
+    mice
+    mouse0
+step: ls /sys/class/leds
+  ls /sys/class/leds: 0 entries
+  ok   no fault or HID error in the kernel log
+  ok   every pad node was removed again
+
+checks failed: 0

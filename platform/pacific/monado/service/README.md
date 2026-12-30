@@ -58,8 +58,9 @@ patch bounds the compute pipeline layout that Monado builds on startup.
 
 Use CMake 3.31, Ninja, Python 3 with Jinja2, glslangValidator, NDK r30,
 JDK 17 and the Android 34 platform and build tools. Set MONADO,
-ANDROID_NDK_HOME, JAVA_HOME, BUILD_TOOLS, ANDROID_JAR and PACIFIC_MESH
-to absolute paths. The platform directory must include framework.aidl.
+ANDROID_NDK_HOME, JAVA_HOME, BUILD_TOOLS, ANDROID_JAR, PACIFIC_MESH and
+REPO (this checkout; the lens step reads it) to absolute paths. The
+platform directory must include framework.aidl.
 Use a private directory outside this checkout for OUTPUT and a local
 Eigen 3.4 source tree for EIGEN.
 
@@ -77,6 +78,20 @@ lineage_lab.py via `--monado-dir "$OUTPUT" --monado-sha256 CLIENT_SHA APK_SHA`.
 It places both verified files together in the read-only /data/pacific-openxr
 mount. Changing either requires restaging both. The APK doubles as base.apk for the client class loader
 because the runtime library lives outside the APK install directory.
+
+## Scripted input for profile training
+
+`PACIFIC_SIM=1` builds a variant whose driver can present a moving head
+position, Touch controllers and hands from a script, switched with a mode
+file under `/data/local/tmp/apptest/` or with one system property. The
+file is for a guest where no property can be set. It is off unless that
+flag is given, and inert in a service process that started without a
+valid mode file and without the property. Its two output files carry
+`-sim` in their names. Whoever can write that file or set that property
+drives sessions on it: the `adb` shell, and for the property also system
+apps and any process on an image with permissive SELinux, as the lab
+image is. Never stage it for a user. See [SIM.md](SIM.md) for the two
+sources, the operator's commands, the host check and what is untested.
 
 ## Device test
 

@@ -1,0 +1,8 @@
+{
+  "note": "The one change the game pad profiles of this directory need in the registry's gamepad schema, as a JSON Patch (RFC 6902). tools/draft.mjs applies it to the upstream file as fetched (locks/input-profiles.json of the workloads); neither that file nor the changed one is kept in this repository. `sha256` is the upstream file the change was written for.",
+  "file": "packages/registry/schemas/gamepad.schema.json",
+  "sha256": "6abd174fefd63006da6a626d5e0a1c7d780f6f8fc33074ca1e71d845da22f0e7",
+  "patch": [
+    {"op": "add", "path": "/properties/mapping/enum/-", "value": "standard"}
+  ]
+}

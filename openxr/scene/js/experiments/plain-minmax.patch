@@ -1,0 +1,31 @@
+diff --git a/src/tint/lang/spirv/writer/printer/printer.cc b/src/tint/lang/spirv/writer/printer/printer.cc
+index 61aed8999c..cc2c95274f 100644
+--- a/src/tint/lang/spirv/writer/printer/printer.cc
++++ b/src/tint/lang/spirv/writer/printer/printer.cc
+@@ -2040,7 +2040,7 @@ class Printer {
+                 break;
+             case core::BuiltinFn::kClamp:
+                 if (result_ty->IsFloatScalarOrVector()) {
+-                    glsl_ext_inst(GLSLstd450NClamp);
++                    glsl_ext_inst(GLSLstd450FClamp);
+                 } else if (result_ty->IsUnsignedIntegerScalarOrVector()) {
+                     glsl_ext_inst(GLSLstd450UClamp);
+                 } else if (result_ty->IsSignedIntegerScalarOrVector()) {
+@@ -2149,7 +2149,7 @@ class Printer {
+                 break;
+             case core::BuiltinFn::kMax:
+                 if (result_ty->IsFloatScalarOrVector()) {
+-                    glsl_ext_inst(GLSLstd450NMax);
++                    glsl_ext_inst(GLSLstd450FMax);
+                 } else if (result_ty->IsSignedIntegerScalarOrVector()) {
+                     glsl_ext_inst(GLSLstd450SMax);
+                 } else if (result_ty->IsUnsignedIntegerScalarOrVector()) {
+@@ -2158,7 +2158,7 @@ class Printer {
+                 break;
+             case core::BuiltinFn::kMin:
+                 if (result_ty->IsFloatScalarOrVector()) {
+-                    glsl_ext_inst(GLSLstd450NMin);
++                    glsl_ext_inst(GLSLstd450FMin);
+                 } else if (result_ty->IsSignedIntegerScalarOrVector()) {
+                     glsl_ext_inst(GLSLstd450SMin);
+                 } else if (result_ty->IsUnsignedIntegerScalarOrVector()) {

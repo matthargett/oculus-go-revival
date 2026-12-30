@@ -1,0 +1,25 @@
+# Which recorded profiles train a "pgo-use" build, and how much each group counts.
+# One group per line: a pattern, then a weight (a whole number, 0 or more).
+#
+# A pattern is matched against the path of each .profraw file below
+# $PACIFIC_WORK/profraw, for example "profraw-1767000000000/child_pool-2.profraw".
+# "*" also matches "/". A file belongs to the first line it matches. A file that
+# matches no line stops the merge. "@stock" is Chrome's own Android arm64 profile.
+#
+# Each group with a weight above 0 is merged and scaled so that its share of all
+# counts is weight / (sum of weights), whatever it recorded: a run that lasted
+# ten times longer does not count ten times more. Weight 0 leaves the group out.
+# A group with a weight above 0 and no files stops the merge.
+#
+# The builds are trained on engine frames, not on the conformance suite. Pull
+# conformance profiles into a directory named cts-<anything> and they stay out.
+#
+# To weigh engines against each other, pull each engine's training run into its
+# own directory and name the directories here above the "*.profraw" line:
+#   babylon-*     1
+#   three-*       1
+#   iw-samples-*  1
+#   playcanvas-*  1
+cts-*        0
+*.profraw    1
+@stock       1

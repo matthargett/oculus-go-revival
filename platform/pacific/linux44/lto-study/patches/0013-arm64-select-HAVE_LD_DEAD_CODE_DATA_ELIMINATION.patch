@@ -1,0 +1,33 @@
+From 1efce13e28c723e5a56dd3128fd2d216cfa57d8d Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 10:23:10 +0000
+Subject: [PATCH 13/19] arm64: select HAVE_LD_DEAD_CODE_DATA_ELIMINATION
+
+The arm64 linker script of this tree already has the KEEP() annotations
+that the Android 4.9 kernel added for --gc-sections (.entry.tramp.text,
+.altinstructions, .altinstr_replacement), so let the option be enabled.
+
+Not from upstream: mainline arm64 does not select this. Android 4.9
+turned --gc-sections on from LTO_CLANG ("FROMLIST: BACKPORT: kbuild: add
+support for clang LTO"); here it stays a separate option so that it can
+be measured on its own.
+
+---
+ arch/arm64/Kconfig | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index e38bf120..7e140a26 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -11,6 +11,7 @@ config ARM64
+ 	select ARCH_USE_CMPXCHG_LOCKREF
+ 	select ARCH_SUPPORTS_LTO_CLANG
+ 	select ARCH_SUPPORTS_PGO_CLANG
++	select HAVE_LD_DEAD_CODE_DATA_ELIMINATION
+ 	select ARCH_SUPPORTS_ATOMIC_RMW
+ 	select ARCH_WANT_OPTIONAL_GPIOLIB
+ 	select ARCH_WANT_COMPAT_IPC_PARSE_VERSION
+-- 
+2.43.0
+

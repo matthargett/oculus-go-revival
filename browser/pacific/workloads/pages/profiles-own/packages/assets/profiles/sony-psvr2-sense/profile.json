@@ -1,0 +1,11 @@
+{
+    "profileId": "sony-psvr2-sense",
+    "overrides": {
+        "left": {
+            "rootNodeName": "sony_psvr2_sense_left"
+        },
+        "right": {
+            "rootNodeName": "sony_psvr2_sense_right"
+        }
+    }
+}

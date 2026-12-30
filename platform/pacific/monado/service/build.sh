@@ -107,6 +107,18 @@ driver="$src/src/xrt/drivers/android"
 cp "$here/pacific.cpp" "$here/../profile/pacific.hpp" "$repo/openxr/prism14/pose.h" "$driver/"
 python3 -B "$repo/openxr/prism14/lens.py" "$PACIFIC_MESH" "$driver/lens.h"
 cp "$here/prediction.hpp" "$driver/"
+# Scripted head position, controllers and hands for profile training (SIM.md).
+# Whoever can write /data/local/tmp/apptest/sim-mode or set a debug. property
+# drives sessions on this build: the adb shell, and for the property also
+# system apps and any process on an image with permissive SELinux.
+# It gets its own output names and version name, so the staging tool cannot
+# take it for a normal build.
+sim=
+if [[ ${PACIFIC_SIM:-0} == 1 ]]; then
+    (cd "$src" && git apply --unidiff-zero "$here/sim.patch")
+    cp "$here/pacific_sim.cpp" "$here/pacific_sim_mode.h" "$driver/"
+    sim=-sim
+fi
 
 cmake -S "$src" -B "$d/out" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
@@ -130,7 +142,8 @@ done
 javac --release 11 -cp "$ANDROID_JAR" -d "$d/classes" "$here"/*.java "$d"/*.java "$d/gen/org/freedesktop/monado/ipc/IMonado.java"
 java -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 --min-api 31 --lib "$ANDROID_JAR" \
     --output "$d" "$d"/classes/org/freedesktop/monado/*/*.class
-aapt2 link -I "$ANDROID_JAR" --manifest "$here/AndroidManifest.xml" -o "$d/base.apk"
+# shellcheck disable=SC2086
+aapt2 link -I "$ANDROID_JAR" --manifest "$here/AndroidManifest.xml" ${sim:+--version-name pacific-sim} -o "$d/base.apk"
 (cd "$d" && zip -q base.apk classes.dex lib/arm64-v8a/libmonado-service.so)
 zipalign -p 4 "$d/base.apk" "$d/aligned.apk"
 if [[ ! -f "$out/guest.keystore" ]]; then
@@ -139,5 +152,9 @@ if [[ ! -f "$out/guest.keystore" ]]; then
 fi
 apksigner sign --ks "$out/guest.keystore" --ks-pass pass:android --out "$d/monado-service.apk" "$d/aligned.apk"
 apksigner verify "$d/monado-service.apk"
-mv "$d/monado-service.apk" "$d/libpacificxr.so" "$out/"
-shasum -a 256 "$out/libpacificxr.so" "$out/monado-service.apk"
+mv "$d/libpacificxr.so" "$out/libpacificxr$sim.so"
+mv "$d/monado-service.apk" "$out/monado-service$sim.apk"
+shasum -a 256 "$out/libpacificxr$sim.so" "$out/monado-service$sim.apk"
+if [[ -n $sim ]]; then
+    echo 'PACIFIC_SIM build: scripted input, driven by whoever can write /data/local/tmp/apptest/sim-mode (adb shell) or set debug.pacific.sim (adb shell, system apps; any process when SELinux is permissive). For profile training only. Never ship it.' >&2
+fi

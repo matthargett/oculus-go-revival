@@ -1,0 +1,80 @@
+# The two uinput clones, the session-safe timeline, and several pads at
+# once from the full pool.
+pool 4 3
+padsim dropped
+
+mode xbox-usb:full:sys
+at 20700
+log
+mode off
+wait 600
+events
+
+mode steam-usb:full:sys,click
+at 20700
+log
+mode off
+wait 600
+events
+
+mode xbox-bt:axes
+at 6500
+log
+mode off
+wait 600
+events
+
+mode steam-usb:hold:realname
+# A log is read well after 1450 ms: padsim writes its last line of a
+# hold there, and its clock starts up to 50 ms after the mode is written.
+at 1700
+log
+mode off
+wait 600
+events
+
+# Four uhid pads: two DualShock 4 with different addresses for hid-sony,
+# two for hid-generic.
+mode ds4-bt:hold ds4v2-bt:hold dualsense-bt:hold xbox-bt:hold
+at 1700
+hidraw-list
+ls /sys/class/power_supply
+log
+mode off
+# padsim asks for all pads at once; the kernel still removes the nodes
+# one after another, about 100 ms each.
+wait 1200
+events
+
+# What one pad's disconnect does to another pad: the DualShock 4 goes at
+# 2000 ms, while the left stick of the Xbox pad circles.
+mode ds4-bt:replug xbox-bt:full
+at 6500
+log
+mode off
+# padsim asks for all pads at once; the kernel still removes the nodes
+# one after another, about 100 ms each.
+wait 1200
+events
+
+# The other way round: the Xbox pad goes at 5000 ms, where the DualShock 4
+# presses the gesture of its second connection for 100 ms.
+mode ds4-bt:replug xbox-bt:axes
+at 6500
+log
+mode off
+# padsim asks for all pads at once; the kernel still removes the nodes
+# one after another, about 100 ms each.
+wait 1200
+events
+
+# All seven descriptors: one uhid pad and both clones.
+mode ds4-usb:hold xbox-usb:hold steam-usb:hold
+at 1700
+log
+mode off
+# padsim asks for all pads at once; the kernel still removes the nodes
+# one after another, about 100 ms each.
+wait 1200
+events
+ls /dev/input

@@ -1,0 +1,76 @@
+{
+  "files": [
+    {
+      "url": "https://cdn.jsdelivr.net/npm/playcanvas@2.25.0/build/playcanvas.min.mjs",
+      "to": "vendor/playcanvas/2.25.0/build/playcanvas.min.mjs",
+      "sha256": "46b4dc7251e8b816486df1836b3ca3fa4938dab581cfb9d7aca5a56778aeba8c",
+      "bytes": 2982314
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/playcanvas@2.25.0/scripts/esm/vat/vat-characters.mjs",
+      "to": "vendor/playcanvas/2.25.0/scripts/esm/vat/vat-characters.mjs",
+      "sha256": "29221446fb7391be83c49a1afa3f7d61199658c149931a6ede18f856913aab80",
+      "bytes": 26925
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/playcanvas@2.25.0/scripts/esm/vat/vat-chunks.mjs",
+      "to": "vendor/playcanvas/2.25.0/scripts/esm/vat/vat-chunks.mjs",
+      "sha256": "dcc416d98005c8e3dc0e02f37130da7718a0bed71727ba7f4677db7aece828fe",
+      "bytes": 14556
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/playcanvas@2.25.0/scripts/esm/vat/vat-data.mjs",
+      "to": "vendor/playcanvas/2.25.0/scripts/esm/vat/vat-data.mjs",
+      "sha256": "2f24764058216cf523caadab8c9a6786205a0c82c4f2abdf29557bba70bcc4ed",
+      "bytes": 14839
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/playcanvas@2.25.0/scripts/esm/vat/vat-material.mjs",
+      "to": "vendor/playcanvas/2.25.0/scripts/esm/vat/vat-material.mjs",
+      "sha256": "217a3aa9c9e354e5225ad906229266744a624825ff1aeba9991e5f23685b616a",
+      "bytes": 7330
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/playcanvas@2.25.0/LICENSE",
+      "to": "vendor/playcanvas/2.25.0/LICENSE",
+      "sha256": "42fa51ddd556be151a29f381fb97ee975825dcc454e805ea3ea9c079cca04d34",
+      "bytes": 1064
+    },
+    {
+      "url": "https://raw.githubusercontent.com/playcanvas/engine/ef8f7b4442b921b5dcb1a94cf230ddcb0b950bec/examples/assets/vat/lumberjack.vat",
+      "to": "vendor/playcanvas/2.25.0/assets/vat/lumberjack.vat",
+      "sha256": "0e090f87314e908618065e59c81b6dfa6a868d24e9061053ba71cb071f099541",
+      "bytes": 2202456
+    },
+    {
+      "url": "https://raw.githubusercontent.com/playcanvas/engine/ef8f7b4442b921b5dcb1a94cf230ddcb0b950bec/examples/assets/cubemaps/table-mountain-env-atlas.png",
+      "to": "vendor/playcanvas/2.25.0/assets/cubemaps/table-mountain-env-atlas.png",
+      "sha256": "67f4ba86a43d050b5bbe22019db7feb5378b7b0b2869abec6acf247ae3765c80",
+      "bytes": 276961
+    },
+    {
+      "url": "https://raw.githubusercontent.com/playcanvas/engine/ef8f7b4442b921b5dcb1a94cf230ddcb0b950bec/examples/assets/textures/coast_sand_rocks_02_diff_1k.jpg",
+      "to": "vendor/playcanvas/2.25.0/assets/textures/coast_sand_rocks_02_diff_1k.jpg",
+      "sha256": "6b6b5417fb69a2b026b0ca7d60e499ae679c05f8887c1f5439d662625a51b840",
+      "bytes": 189712
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/jolt-physics@1.1.2/dist/jolt-physics.wasm.js",
+      "to": "vendor/jolt-physics/1.1.2/dist/jolt-physics.wasm.js",
+      "sha256": "dbf26c49be76946b9f881961862512d2dafed687a36a8314e140c7c09c18ef6d",
+      "bytes": 970094
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/jolt-physics@1.1.2/dist/jolt-physics.wasm.wasm",
+      "to": "vendor/jolt-physics/1.1.2/dist/jolt-physics.wasm.wasm",
+      "sha256": "13de99d6b111f8a9ed934d39bfa9093ea767e05a2cc1b30ff1025d5f175b5080",
+      "bytes": 2027832
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/jolt-physics@1.1.2/LICENSE",
+      "to": "vendor/jolt-physics/1.1.2/LICENSE",
+      "sha256": "9907e3cd4976e88e7b4d8aee1a035ffa7d3ebe84993d00b6b273f716c74b794c",
+      "bytes": 1074
+    }
+  ]
+}

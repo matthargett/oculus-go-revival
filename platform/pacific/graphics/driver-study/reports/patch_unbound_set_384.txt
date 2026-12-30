@@ -1,0 +1,42 @@
+cave region 0x175aa0..0x176000 all zero in file: True
+
+loop1: site 0xf0874 original c04644b9  (ldr w0, [x22, #0x444])
+  replace 4 bytes at file offset 0xf0874 with 8b140214  (b #0x175aa0)
+  cave at file offset 0x175aa0, 24 bytes: 960000b53f801eb83f0000b987ebfd17c04644b971ebfd17
+      175aa0: b5000096  cbnz x22, #0x175ab0
+      175aa4: b81e803f  stur wzr, [x1, #-0x18]
+      175aa8: b900003f  str wzr, [x1]
+      175aac: 17fdeb87  b #0xf08c8
+      175ab0: b94446c0  ldr w0, [x22, #0x444]
+      175ab4: 17fdeb71  b #0xf0878
+
+loop2: site 0xf0980 original 675344b9  (ldr w7, [x27, #0x450])
+  replace 4 bytes at file offset 0xf0980 with 4e140214  (b #0x175ab8)
+  cave at file offset 0x175ab8, 20 bytes: 7b0000b57f0100b9b9ebfd17675344b9afebfd17
+      175ab8: b500007b  cbnz x27, #0x175ac4
+      175abc: b900017f  str wzr, [x11]
+      175ac0: 17fdebb9  b #0xf09a4
+      175ac4: b9445367  ldr w7, [x27, #0x450]
+      175ac8: 17fdebaf  b #0xf0984
+
+loop3: site 0xf09d8 original 584444b9  (ldr w24, [x2, #0x444])
+  replace 4 bytes at file offset 0xf09d8 with 3d140214  (b #0x175acc)
+  cave at file offset 0x175acc, 20 bytes: 620000b51f0000b9ccebfd17584444b9c0ebfd17
+      175acc: b5000062  cbnz x2, #0x175ad8
+      175ad0: b900001f  str wzr, [x0]
+      175ad4: 17fdebcc  b #0xf0a04
+      175ad8: b9444458  ldr w24, [x2, #0x444]
+      175adc: 17fdebc0  b #0xf09dc
+
+context check:
+   f0870: f8408516  ldr x22, [x8], #8
+   f0888: b81e8035  stur w21, [x1, #-0x18]
+   f08b0: b9000023  str w3, [x1]
+   f08c8: 91000739  add x25, x25, #1
+   f097c: f84085bb  ldr x27, [x13], #8
+   f098c: b9000164  str w4, [x11]
+   f09a4: 91000400  add x0, x0, #1
+   f09d4: f8408622  ldr x2, [x17], #8
+   f09ec: b900001b  str w27, [x0]
+   f0a04: 9100058c  add x12, x12, #1
+total cave bytes used: 64 (0x175aa0..0x175ae0)

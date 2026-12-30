@@ -1,0 +1,45 @@
+diff --git a/drivers/gpu/msm/adreno_a5xx_preempt.c b/drivers/gpu/msm/adreno_a5xx_preempt.c
+index d1b55c9e..0923bc09 100644
+--- a/drivers/gpu/msm/adreno_a5xx_preempt.c
++++ b/drivers/gpu/msm/adreno_a5xx_preempt.c
+@@ -10,6 +10,8 @@
+  * GNU General Public License for more details.
+  */
+ 
++#include <linux/moduleparam.h>
++
+ #include "adreno.h"
+ #include "adreno_a5xx.h"
+ #include "a5xx_reg.h"
+@@ -338,6 +340,15 @@ void a5xx_preemption_schedule(struct adreno_device *adreno_dev)
+ 	mutex_unlock(&device->mutex);
+ }
+ 
++/*
++ * Pacific test knob: preemption style applied to every non-secure context,
++ * whatever the context asked for at creation.
++ * 0 = as requested (default), 1 = ringbuffer level only, 2 = fine grain.
++ * /sys/module/msm_adreno/parameters/preempt_style_override
++ */
++static unsigned int preempt_style_override;
++module_param(preempt_style_override, uint, 0644);
++
+ unsigned int a5xx_preemption_pre_ibsubmit(
+ 			struct adreno_device *adreno_dev,
+ 			struct adreno_ringbuffer *rb,
+@@ -357,8 +368,14 @@ unsigned int a5xx_preemption_pre_ibsubmit(
+ 		 */
+ 		if (context->flags & KGSL_CONTEXT_SECURE)
+ 			preempt_style = KGSL_CONTEXT_PREEMPT_STYLE_RINGBUFFER;
+-		else
++		else {
++			unsigned int forced = READ_ONCE(preempt_style_override);
++
+ 			preempt_style = ADRENO_PREEMPT_STYLE(context->flags);
++			if (forced == KGSL_CONTEXT_PREEMPT_STYLE_RINGBUFFER ||
++			    forced == KGSL_CONTEXT_PREEMPT_STYLE_FINEGRAIN)
++				preempt_style = forced;
++		}
+ 	}
+ 
+ 	/*

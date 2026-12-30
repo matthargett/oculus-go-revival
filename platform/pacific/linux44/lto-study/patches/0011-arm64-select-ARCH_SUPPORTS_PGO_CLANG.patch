@@ -1,0 +1,71 @@
+From 26d20851046d6e7d8058c27f102c002694f75fe2 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 10:05:31 +0000
+Subject: [PATCH 11/19] arm64: select ARCH_SUPPORTS_PGO_CLANG
+
+Place the PGO data sections at the end of the kernel's data segment and
+keep the instrumentation out of the vDSO and the EFI stub, which are not
+part of the kernel proper.
+
+The linux-next PGO series only enabled x86; this follows the same
+pattern as its x86 part.
+
+---
+ arch/arm64/Kconfig                    | 1 +
+ arch/arm64/kernel/vdso/Makefile       | 1 +
+ arch/arm64/kernel/vmlinux.lds.S       | 2 ++
+ drivers/firmware/efi/libstub/Makefile | 1 +
+ 4 files changed, 5 insertions(+)
+
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index bb0bf51c..e38bf120 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -10,6 +10,7 @@ config ARM64
+ 	select ARCH_HAS_TICK_BROADCAST if GENERIC_CLOCKEVENTS_BROADCAST
+ 	select ARCH_USE_CMPXCHG_LOCKREF
+ 	select ARCH_SUPPORTS_LTO_CLANG
++	select ARCH_SUPPORTS_PGO_CLANG
+ 	select ARCH_SUPPORTS_ATOMIC_RMW
+ 	select ARCH_WANT_OPTIONAL_GPIOLIB
+ 	select ARCH_WANT_COMPAT_IPC_PARSE_VERSION
+diff --git a/arch/arm64/kernel/vdso/Makefile b/arch/arm64/kernel/vdso/Makefile
+index dc8d6deb..b4b82e1a 100644
+--- a/arch/arm64/kernel/vdso/Makefile
++++ b/arch/arm64/kernel/vdso/Makefile
+@@ -29,6 +29,7 @@ endif
+ 
+ # Disable gcov profiling for VDSO code
+ GCOV_PROFILE := n
++PGO_PROFILE := n
+ KASAN_SANITIZE := n
+ UBSAN_SANITIZE := n
+ KCOV_INSTRUMENT := n
+diff --git a/arch/arm64/kernel/vmlinux.lds.S b/arch/arm64/kernel/vmlinux.lds.S
+index d0cf2910..101ff39e 100644
+--- a/arch/arm64/kernel/vmlinux.lds.S
++++ b/arch/arm64/kernel/vmlinux.lds.S
+@@ -217,6 +217,8 @@ SECTIONS
+ 		__mmuoff_data_end = .;
+ 	}
+ 
++	PGO_CLANG_DATA
++
+ 	PECOFF_EDATA_PADDING
+ 	_edata = .;
+ 
+diff --git a/drivers/firmware/efi/libstub/Makefile b/drivers/firmware/efi/libstub/Makefile
+index f39dda0a..5500b9e7 100644
+--- a/drivers/firmware/efi/libstub/Makefile
++++ b/drivers/firmware/efi/libstub/Makefile
+@@ -21,6 +21,7 @@ KBUILD_CFLAGS			:= $(cflags-y) -DDISABLE_BRANCH_PROFILING \
+ 				   $(call cc-option,-fno-stack-protector)
+ 
+ GCOV_PROFILE			:= n
++PGO_PROFILE			:= n
+ KASAN_SANITIZE			:= n
+ UBSAN_SANITIZE			:= n
+ 
+-- 
+2.43.0
+

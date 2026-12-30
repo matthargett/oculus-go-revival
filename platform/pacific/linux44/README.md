@@ -24,7 +24,7 @@ paths without spaces. The Python entry point verifies both tarballs before
 extracting them into temporary directories, checks individual imported
 files, applies the patches without fuzz and refuses to replace a target.
 It needs no ADB connection. Use a new source and output directory each time
-the patch series changes.
+the patch series or `generate-config.py` changes.
 
 ```sh
 curl -fL https://codeload.github.com/facebookincubator/oculus-linux-kernel/tar.gz/9475755c1a328a7b873721897ef339a8ad35c86a -o go.tgz
@@ -55,6 +55,9 @@ that key, personal boot images, or device logs.
   legacy Android backports. Retain signed modules, binder, hwbinder,
   vndbinder, BPF, 4 KiB pages, UFS and ICE. Drop the Pixel panel, sensor hub,
   touchscreen, fingerprint reader and HTC battery policy.
+* Build the donor's `hid-sony` in with `CONFIG_HID_SONY=y`. The baseline
+  leaves it off. Leave `CONFIG_SONY_FF` off. See the
+  [DualShock 4 driver](#dualshock-4-driver).
 * Import the two Pacific board descriptions, panels and exact battery profiles.
   Use 4.4 common SoC definitions. Keep the two VDD restriction limits, the
   declared 2 MiB reusable pool at ION ID 30 and the Go's original ramoops layout.
@@ -125,6 +128,69 @@ running 3.18 EVT unit the four CMA areas contained 1,024, 5,120, 39,936
 and 8,192 pages. None matched a 512-page private area. The 4 MiB alignment
 check and default-area fallback in the source could explain this. Retain
 the declared layout until allocation tracing confirms the actual backing.
+
+## DualShock 4 driver
+
+`hid-sony` is this tree's driver for the DualShock 4 (054c:05c4, 054c:09cc
+and the 054c:0ba0 dongle). `generate-config.py` builds it in. It is real
+controller support that can ship, with no lab or simulator part in it.
+
+Read in the prepared source: the HID core withholds those ids from
+`hid-generic` whether or not the driver is built
+(`drivers/hid/hid-core.c:2128-2132` and `:2759-2766`). Without the option
+a DualShock 4 has no driver, unless the kernel is booted with
+`hid.ignore_special_drivers=1`, which puts every HID device in the group
+that `hid-generic` binds. With the option the driver sets bit 0x8000 of
+the device version (`drivers/hid/hid-sony.c:2753-2754`), and Android 14
+carries key layouts for that version
+([Version_8000](https://android.googlesource.com/platform/frameworks/base/+/android-14.0.0_r1/data/keyboards/Vendor_054c_Product_05c4_Version_8000.kl)).
+
+`CONFIG_SONY_FF` stays off. It selects `INPUT_FF_MEMLESS`, which this
+configuration lacks, so the driver registers no force feedback and a
+DualShock 4 has no rumble. Turning it on needs the driver's effect
+teardown checked on this tree first, with a disconnect while a motor
+runs; the [FF teardown candidates](../SONY.md#ff-teardown-candidates)
+cover uinput only.
+
+`check.py` requires `HID_SONY`, `UHID` and `IKCONFIG_PROC` in `.config`
+beside `INPUT_UINPUT` and `HIDRAW`, and rejects `SONY_FF`. It also decodes
+the configuration embedded in `Image` and requires it to equal `.config`,
+so an image built before a configuration change is refused. An output
+directory built before this driver was turned on fails with `HID_SONY`;
+prepare a new source tree and build again.
+
+`UHID` and `IKCONFIG_PROC` come from the baseline. `IKCONFIG_PROC`
+provides `/proc/config.gz`, which Android 14's key-layout loader reads in
+one of two ways. Both were read, neither was run. At android-14.0.0_r1,
+r25, r29 and r37 every layout load asks libvintf for the kernel
+configuration
+([KeyLayoutMap.cpp](https://android.googlesource.com/platform/frameworks/native/+/android-14.0.0_r29/libs/input/KeyLayoutMap.cpp#99));
+libvintf logs a failed read and goes on
+([RuntimeInfo-target.cpp](https://android.googlesource.com/platform/system/libvintf/+/android-14.0.0_r29/RuntimeInfo-target.cpp#188)),
+and a layout with a `requires_kernel_config` line is then not used. At
+android-14.0.0_r50 and r74 only a layout with such a line makes the loader
+read the file
+([KeyLayoutMap.cpp](https://android.googlesource.com/platform/frameworks/native/+/android-14.0.0_r50/libs/input/KeyLayoutMap.cpp#98)),
+and the process aborts when the read fails. Android's DualShock 4 layouts
+have no such line. Its DualSense layout requires `CONFIG_HID_PLAYSTATION`,
+a driver this tree lacks. The LineageOS 21 source had the first form at
+its r25 and r29 merges and took r50 on 2024-06-15, so the
+[guest of 2024-03-17](LINEAGE.md) most likely has the first form; the
+guest image itself was not read.
+
+Run on a build host with clang 23.1.8, 2026-12-29: the resolved
+configuration differs from the previous one in two lines,
+`CONFIG_HID_SONY=y` and `# CONFIG_SONY_FF is not set`; `Image.gz-dtb` and
+the WLAN module build and `check.py` passes. It fails on the same output
+once `.config` there is edited to `HID_SONY` unset or to `SONY_FF` set,
+and on an image of the previous configuration beside the new `.config`.
+`Image` is 26,726,432 bytes with and without the driver, and its memory
+span is the same. Three pairs of builds from fresh trees in three
+directories gave `Image.gz-dtb` 9,287, 7,130 and 8,348 bytes larger with
+the driver, at 10,900,660, 10,899,439 and 10,900,961 bytes. The byte
+counts differ between builds of the same sources; the image carries its
+build time and source paths. Not run: a boot of this kernel; this driver
+against a pad, real or simulated, on a headset.
 
 ## Boot and graphics checks
 

@@ -1,0 +1,349 @@
+diff --git a/third_party/blink/public/platform/web_media_player.h b/third_party/blink/public/platform/web_media_player.h
+index 6741447..ad11b7b 100644
+--- a/third_party/blink/public/platform/web_media_player.h
++++ b/third_party/blink/public/platform/web_media_player.h
+@@ -353,6 +353,10 @@ class WebMediaPlayer {
+   // is available.
+   virtual scoped_refptr<media::VideoFrame> GetCurrentFrameThenUpdate() = 0;
+ 
++  // One matched pair per active immersive XR media layer. Multiple layers
++  // can consume the same player. This never requests playback or page focus.
++  virtual void OnImmersiveMediaLayerChanged(bool) {}
++
+   // Return current video frame unique id from compositor. The query is readonly
+   // and should avoid any extra ops. Function returns std::nullopt if current
+   // frame is invalid or fails to access current frame.
+diff --git a/third_party/blink/public/web/modules/mediastream/web_media_player_ms.h b/third_party/blink/public/web/modules/mediastream/web_media_player_ms.h
+index 7a529c3..f3f40fa 100644
+--- a/third_party/blink/public/web/modules/mediastream/web_media_player_ms.h
++++ b/third_party/blink/public/web/modules/mediastream/web_media_player_ms.h
+@@ -131,6 +131,7 @@ class BLINK_MODULES_EXPORT WebMediaPlayerMS
+              const cc::PaintFlags& flags,
+              bool force_pixel_readback) override;
+   scoped_refptr<media::VideoFrame> GetCurrentFrameThenUpdate() override;
++  void OnImmersiveMediaLayerChanged(bool attached) override;
+   std::optional<media::VideoFrame::ID> CurrentFrameId() const override;
+   media::PaintCanvasVideoRenderer* GetPaintCanvasVideoRenderer() override;
+   media::VideoFrameSharedImageCache* GetRGBSharedImageCache() override;
+@@ -310,6 +311,12 @@ class BLINK_MODULES_EXPORT WebMediaPlayerMS
+ 
+   // Inner class used for transferring frames on compositor thread to
+   // |compositor_|.
++  bool ShouldSuspendFrameDelivery() const;
++  void UpdateFrameDelivery();
++  unsigned immersive_media_consumers_ = 0;
++  bool hidden_without_picture_in_picture_ = false;
++  bool frame_closed_ = false;
++
+   class FrameDeliverer;
+   std::unique_ptr<FrameDeliverer> frame_deliverer_;
+ 
+diff --git a/third_party/blink/renderer/modules/mediastream/web_media_player_ms.cc b/third_party/blink/renderer/modules/mediastream/web_media_player_ms.cc
+index 63d84b1..7f438ec 100644
+--- a/third_party/blink/renderer/modules/mediastream/web_media_player_ms.cc
++++ b/third_party/blink/renderer/modules/mediastream/web_media_player_ms.cc
+@@ -1225,6 +1225,36 @@ bool WebMediaPlayerMS::HasReadableVideoFrame() const {
+   return has_first_frame_;
+ }
+ 
++bool WebMediaPlayerMS::ShouldSuspendFrameDelivery() const {
++  return frame_closed_ ||
++         (hidden_without_picture_in_picture_ && !immersive_media_consumers_);
++}
++
++void WebMediaPlayerMS::UpdateFrameDelivery() {
++  if (!frame_deliverer_) {
++    return;
++  }
++  PostCrossThreadTask(
++      *video_task_runner_, FROM_HERE,
++      CrossThreadBindOnce(&FrameDeliverer::SetRenderFrameSuspended,
++                          CrossThreadUnretained(frame_deliverer_.get()),
++                          ShouldSuspendFrameDelivery()));
++}
++
++void WebMediaPlayerMS::OnImmersiveMediaLayerChanged(bool attached) {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  const bool was_suspended = ShouldSuspendFrameDelivery();
++  if (attached) {
++    ++immersive_media_consumers_;
++  } else {
++    CHECK_GT(immersive_media_consumers_, 0u);
++    --immersive_media_consumers_;
++  }
++  if (was_suspended != ShouldSuspendFrameDelivery()) {
++    UpdateFrameDelivery();
++  }
++}
++
+ void WebMediaPlayerMS::OnPageHidden() {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+ 
+@@ -1238,12 +1268,9 @@ void WebMediaPlayerMS::OnPageHidden() {
+   // This method is called when the RenderFrame is sent to background or
+   // suspended. During undoable tab closures OnHidden() may be called back to
+   // back, so we can't rely on |render_frame_suspended_| being false here.
+-  if (frame_deliverer_ && !in_picture_in_picture) {
+-    PostCrossThreadTask(
+-        *video_task_runner_, FROM_HERE,
+-        CrossThreadBindOnce(&FrameDeliverer::SetRenderFrameSuspended,
+-                            CrossThreadUnretained(frame_deliverer_.get()),
+-                            true));
++  hidden_without_picture_in_picture_ = !in_picture_in_picture;
++  if (hidden_without_picture_in_picture_) {
++    UpdateFrameDelivery();
+   }
+ 
+   PostCrossThreadTask(
+@@ -1272,13 +1299,8 @@ void WebMediaPlayerMS::SuspendForFrameClosed() {
+   delegate_->PlayerGone(delegate_id_);
+ #endif  // BUILDFLAG(IS_ANDROID)
+ 
+-  if (frame_deliverer_) {
+-    PostCrossThreadTask(
+-        *video_task_runner_, FROM_HERE,
+-        CrossThreadBindOnce(&FrameDeliverer::SetRenderFrameSuspended,
+-                            CrossThreadUnretained(frame_deliverer_.get()),
+-                            true));
+-  }
++  frame_closed_ = true;
++  UpdateFrameDelivery();
+ }
+ 
+ void WebMediaPlayerMS::OnPageShown() {
+@@ -1287,13 +1309,9 @@ void WebMediaPlayerMS::OnPageShown() {
+   if (watch_time_reporter_)
+     watch_time_reporter_->OnShown();
+ 
+-  if (frame_deliverer_) {
+-    PostCrossThreadTask(
+-        *video_task_runner_, FROM_HERE,
+-        CrossThreadBindOnce(&FrameDeliverer::SetRenderFrameSuspended,
+-                            CrossThreadUnretained(frame_deliverer_.get()),
+-                            false));
+-  }
++  frame_closed_ = false;
++  hidden_without_picture_in_picture_ = false;
++  UpdateFrameDelivery();
+ 
+   PostCrossThreadTask(
+       *compositor_task_runner_, FROM_HERE,
+diff --git a/third_party/blink/renderer/modules/mediastream/web_media_player_ms_test.cc b/third_party/blink/renderer/modules/mediastream/web_media_player_ms_test.cc
+index 74a699e..585747e 100644
+--- a/third_party/blink/renderer/modules/mediastream/web_media_player_ms_test.cc
++++ b/third_party/blink/renderer/modules/mediastream/web_media_player_ms_test.cc
+@@ -681,6 +681,10 @@ class WebMediaPlayerMSTest
+ 
+   void InitializeWebMediaPlayerMS(WebLocalFrame* frame = nullptr);
+ 
++  bool FrameDeliverySuspended() const {
++    return player_->ShouldSuspendFrameDelivery();
++  }
++
+   MockMediaStreamVideoRenderer* LoadAndGetFrameProvider(bool algorithm_enabled);
+ 
+   void NetworkStateChanged();
+@@ -1538,6 +1542,38 @@ TEST_P(WebMediaPlayerMSTest, CreateHardwareFrames) {
+   EXPECT_CALL(*submitter_ptr_, StopUsingProvider());
+ }
+ #if BUILDFLAG(IS_ANDROID)
++TEST_P(WebMediaPlayerMSTest, HiddenDeliveryTracksImmersiveConsumers) {
++  InitializeWebMediaPlayerMS();
++  LoadAndGetFrameProvider(true);
++  player_->Play();
++  delegate_.set_page_hidden(true);
++  player_->OnPageHidden();
++  EXPECT_TRUE(FrameDeliverySuspended());
++
++  // XrHostActivity can cover the tab before the first layer is drawn.
++  player_->OnImmersiveMediaLayerChanged(true);
++  EXPECT_FALSE(FrameDeliverySuspended());
++  player_->OnImmersiveMediaLayerChanged(true);
++  player_->OnImmersiveMediaLayerChanged(false);
++  player_->OnPageHidden();
++  EXPECT_FALSE(FrameDeliverySuspended());
++  player_->OnImmersiveMediaLayerChanged(false);
++  EXPECT_TRUE(FrameDeliverySuspended());
++  EXPECT_FALSE(player_->Paused());
++
++  // A closed frame still suspends even if a layer is pending removal.
++  player_->OnImmersiveMediaLayerChanged(true);
++  player_->SuspendForFrameClosed();
++  EXPECT_TRUE(FrameDeliverySuspended());
++  EXPECT_TRUE(player_->Paused());
++  player_->OnImmersiveMediaLayerChanged(false);
++  delegate_.set_page_hidden(false);
++  player_->OnPageShown();
++  EXPECT_FALSE(FrameDeliverySuspended());
++  EXPECT_CALL(*this, DoSetCcLayer(false));
++  base::RunLoop().RunUntilIdle();
++}
++
+ TEST_P(WebMediaPlayerMSTest, HiddenPlayerTests) {
+   InitializeWebMediaPlayerMS();
+   LoadAndGetFrameProvider(true);
+diff --git a/third_party/blink/renderer/modules/xr/xr_media_drawing_context.cc b/third_party/blink/renderer/modules/xr/xr_media_drawing_context.cc
+index 314f435..7cc73ab 100644
+--- a/third_party/blink/renderer/modules/xr/xr_media_drawing_context.cc
++++ b/third_party/blink/renderer/modules/xr/xr_media_drawing_context.cc
+@@ -8,6 +8,7 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/numerics/safe_conversions.h"
++#include "build/build_config.h"
+ #include "gpu/command_buffer/client/raster_interface.h"
+ #include "media/gfx/paint_canvas_video_renderer.h"
+ #include "third_party/blink/renderer/core/html/media/html_video_element.h"
+@@ -88,6 +89,15 @@ void XRMediaDrawingContext::OnFrameStart() {
+     return;
+   }
+ 
++#if BUILDFLAG(IS_ANDROID)
++  // Only the source document of this *presented* layer may opt in. Do
++  // not keep delivery active just because a page constructed a binding.
++  auto* context = session_->GetExecutionContext();
++  session_->SetMediaLayerPlayer(layer_.Get(),
++                                context && context == video_->GetExecutionContext()
++                                    ? video_->GetWebMediaPlayer()
++                                    : nullptr);
++#endif
+   auto* media_player = video_->GetWebMediaPlayer();
+   if (!media_player) {
+     return;
+diff --git a/third_party/blink/renderer/modules/xr/xr_session.cc b/third_party/blink/renderer/modules/xr/xr_session.cc
+index f7fa34c..73b8dc5 100644
+--- a/third_party/blink/renderer/modules/xr/xr_session.cc
++++ b/third_party/blink/renderer/modules/xr/xr_session.cc
+@@ -19,6 +19,7 @@
+ #include "device/vr/buildflags/buildflags.h"
+ #include "device/vr/public/mojom/hit_test_subscription_id.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
++#include "third_party/blink/public/platform/web_media_player.h"
+ #include "third_party/blink/renderer/bindings/core/v8/frozen_array.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_xr_frame_request_callback.h"
+@@ -1688,6 +1689,7 @@ void XRSession::ForceEnd(ShutdownPolicy shutdown_policy) {
+ 
+   // Detach this session from the XR system.
+   ended_ = true;
++  ReleaseInactiveMediaLayers();
+   // Also reached from XRFrameProvider::Dispose on context destruction.
+   visible_webxr_session_.RunAndReset();
+   pending_frame_ = false;
+@@ -1890,6 +1892,7 @@ void XRSession::UpdateVisibilityState() {
+ 
+   if (visibility_state_ != state) {
+     visibility_state_ = state;
++    ReleaseInactiveMediaLayers();
+ 
+     // If the visibility state was changed to something other than hidden, we
+     // may be able to restart the frame loop.
+@@ -1976,6 +1979,48 @@ void XRSession::DetachOutputCanvas(HTMLCanvasElement* canvas) {
+   }
+ }
+ 
++void XRSession::SetMediaLayerPlayer(XRLayer* layer, WebMediaPlayer* player) {
++  if (ended_ || !immersive() || visibility_state_ == XRVisibilityState::HIDDEN ||
++      !render_state_->HasLayer(layer)) {
++    return;
++  }
++  for (wtf_size_t i = 0; i < media_consumers_.size(); ++i) {
++    auto& entry = media_consumers_[i];
++    if (entry.id != layer->layer_id()) {
++      continue;
++    }
++    if (entry.player.get() == player) {
++      return;
++    }
++    if (entry.player) {
++      entry.player->OnImmersiveMediaLayerChanged(false);
++    }
++    media_consumers_.EraseAt(i);
++    break;
++  }
++  if (player) {
++    media_consumers_.push_back(
++        MediaConsumer{layer->layer_id(), player->AsWeakPtr()});
++    player->OnImmersiveMediaLayerChanged(true);
++  }
++}
++
++void XRSession::ReleaseInactiveMediaLayers() {
++  for (wtf_size_t i = media_consumers_.size(); i > 0; --i) {
++    auto& entry = media_consumers_[i - 1];
++    if (!ended_ && visibility_state_ != XRVisibilityState::HIDDEN &&
++        std::ranges::any_of(render_state_->layers(), [&](const XRLayer* layer) {
++          return layer->layer_id() == entry.id;
++        })) {
++      continue;
++    }
++    if (entry.player) {
++      entry.player->OnImmersiveMediaLayerChanged(false);
++    }
++    media_consumers_.EraseAt(i - 1);
++  }
++}
++
+ void XRSession::ApplyPendingRenderState() {
+   DCHECK(!prev_transport_delegate_);
+   if (pending_render_state_.size() > 0) {
+@@ -1987,6 +2032,7 @@ void XRSession::ApplyPendingRenderState() {
+       render_state_->Update(init);
+     }
+     pending_render_state_.clear();
++    ReleaseInactiveMediaLayers();
+ 
+     should_update_layers_backend_ |= render_state_->NeedLayersUpdate();
+ 
+diff --git a/third_party/blink/renderer/modules/xr/xr_session.h b/third_party/blink/renderer/modules/xr/xr_session.h
+index acc2222..6bc835c 100644
+--- a/third_party/blink/renderer/modules/xr/xr_session.h
++++ b/third_party/blink/renderer/modules/xr/xr_session.h
+@@ -11,6 +11,7 @@
+ #include "base/containers/enum_set.h"
+ #include "base/containers/span.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/memory/weak_ptr.h"
+ #include "device/vr/public/mojom/layer_id.h"
+ #include "device/vr/public/mojom/vr_service.mojom-blink.h"
+ #include "device/vr/public/mojom/xr_session.mojom-blink.h"
+@@ -57,6 +58,8 @@ class ResizeObserver;
+ class V8XRFrameRequestCallback;
+ class V8XRReferenceSpaceType;
+ class V8XRVisibilityState;
++class WebMediaPlayer;
++class XRLayer;
+ class XRAnchor;
+ class XRAnchorSet;
+ class XRCanvasInputProvider;
+@@ -208,6 +211,9 @@ class XRSession final : public EventTarget,
+   void AddGraphicsBinding(XRGraphicsBinding* binding);
+   void RemoveGraphicsBinding(XRGraphicsBinding* binding);
+ 
++  // Called only by the media drawing context of a layer being rendered.
++  void SetMediaLayerPlayer(XRLayer* layer, WebMediaPlayer* player);
++
+   std::optional<V8XRDepthUsage> depthUsage(ExceptionState& exception_state);
+   std::optional<V8XRDepthDataFormat> depthDataFormat(
+       ExceptionState& exception_state);
+@@ -477,6 +483,7 @@ class XRSession final : public EventTarget,
+   void UpdateInlineView();
+   void UpdateCanvasDimensions(Element*);
+   void ApplyPendingRenderState();
++  void ReleaseInactiveMediaLayers();
+ 
+   void MaybeRequestFrame();
+ 
+@@ -565,6 +572,12 @@ class XRSession final : public EventTarget,
+   XRVisibilityState device_visibility_state_ = XRVisibilityState::VISIBLE;
+   XRVisibilityState visibility_state_ = XRVisibilityState::VISIBLE;
+   String visibility_state_string_;
++  struct MediaConsumer {
++    device::LayerId id;
++    base::WeakPtr<WebMediaPlayer> player;
++  };
++  Vector<MediaConsumer> media_consumers_;
++
+   Member<XRRenderState> render_state_;
+ 
+   // Put the device config fairly early in the list of members so that it can be

@@ -1,0 +1,41 @@
+From 157022459bd50a7c814836a6e466d545ba105a30 Mon Sep 17 00:00:00 2001
+From: study <study@localhost>
+Date: Sat, 26 Dec 2026 12:41:05 +0000
+Subject: [PATCH 17/19] mm: __free_pages_boot_core() is not __init
+
+In this tree free_bootmem_late() and __free_pages_bootmem() are not
+__init, but they call __free_pages_boot_core(), which still is. As long
+as the compiler inlines it into its only caller nothing is left in
+.init.text and modpost has nothing to report. With GCC LTO it becomes a
+function of its own (__free_pages_boot_core.isra.0) in .init.text,
+called from regular text:
+
+  WARNING: vmlinux.o(.text+0x136734): Section mismatch in reference from
+  the function free_bootmem_late() to the function
+  .init.text:__free_pages_boot_core.isra.0()
+
+and a call after the init memory has been freed would jump into freed
+memory. Drop the annotation.
+
+Not from upstream: mainline has all three functions __init.
+
+---
+ mm/page_alloc.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index c7126875..992b35f1 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -1088,7 +1088,7 @@ static void __free_pages_ok(struct page *page, unsigned int order)
+ 	local_irq_restore(flags);
+ }
+ 
+-static void __init __free_pages_boot_core(struct page *page, unsigned long pfn, unsigned int order)
++static void __free_pages_boot_core(struct page *page, unsigned long pfn, unsigned int order)
+ {
+ 	unsigned int nr_pages = 1 << order;
+ 	struct page *p = page;
+-- 
+2.43.0
+

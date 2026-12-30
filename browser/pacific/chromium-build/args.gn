@@ -1,0 +1,23 @@
+# Pacific lab build of Chromium b8b3d567 for the Android 14 Go guest.
+#
+# The first block mirrors the android-arm64-archive-rel builder that produced
+# snapshot 1779132 (the ChromePublic 162 APK used in runs up to 296), so
+# timings stay comparable with the installed browser.
+target_os = "android"
+target_cpu = "arm64"
+is_debug = false
+is_component_build = false
+dcheck_always_on = false
+debuggable_apks = false
+symbol_level = 0
+
+# Differences from that builder, all to fit one rented machine.
+use_remoteexec = false            # no remote compile service
+android_static_analysis = "off"   # lint and errorprone add time, not behavior
+enable_android_secondary_abi = false  # 64-bit only; see README before using
+                                      # the WebView APK with 32-bit apps
+
+# Needed by the WebGL multiview path. build.sh appends
+# angle_pacific_multiview_test = true only when angle/native.patch was applied,
+# because that patch is what declares the argument.
+angle_enable_vulkan = true
