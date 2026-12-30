@@ -202,6 +202,87 @@ def stage_monado(pair, spec, add):
     add("framework-ld/pacific-openxr/base.apk", apk, 0o444)
 
 
+PAD_FILES = (("keylayout", ".kl"), ("keychars", ".kcm"))
+
+
+def pad_sim(args):
+    """Lab only (PADS.md): the pad player, its digest and the input files the loader installs."""
+    path = getattr(args, "pad_sim", None)
+    pin = getattr(args, "pad_sim_sha256", None)
+    nofallback = getattr(args, "pad_sim_nofallback", False)
+    if path is None:
+        require(pin is None and not nofallback,
+                "--pad-sim-sha256 and --pad-sim-nofallback require --pad-sim")
+        return None
+    require(pin is not None and re.fullmatch(r"[0-9a-fA-F]{64}", pin),
+            "--pad-sim requires --pad-sim-sha256 with 64 hexadecimal digits")
+
+    def read(file, limit):
+        try:
+            fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError as error:
+            raise ValueError(f"unexpected pad file {file.name}: {error.strerror}") from None
+        try:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and 0 < info.st_size <= limit,
+                    "unexpected pad file " + file.name)
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                data = stream.read(limit + 1)
+        finally:
+            os.close(fd)
+        require(len(data) == info.st_size, "unexpected pad file " + file.name)
+        return data
+
+    # Retain the exact bytes checked here until the ramdisk is built.
+    player = read(path, 8 << 20)
+    require(hashlib.sha256(player).hexdigest() == pin.lower(), "unexpected pad player digest")
+    # The guest's linker configuration is not the recovery's: static only.
+    require(len(player) >= 64 and player.startswith(b"\x7fELF\x02\x01\x01") and
+            player[18:20] == struct.pack("<H", 183), "expected a static arm64 pad player")
+    table, = struct.unpack_from("<Q", player, 32)
+    size, count = struct.unpack_from("<HH", player, 54)
+    require(size == 56 and count and table + count * size <= len(player) and
+            all(struct.unpack_from("<I", player, table + i * size)[0] != 3 for i in range(count)),
+            "expected a static arm64 pad player")
+    # build/padsim of the pad player's directory has the input files two levels up.
+    source = path.absolute().parent.parent
+    files = []
+    for folder, suffix in PAD_FILES[:1 + bool(nofallback)]:
+        require((source / folder).is_dir() and not (source / folder).is_symlink(),
+                f"expected {folder}/ beside the pad player's build directory")
+        names = sorted(entry.name for entry in (source / folder).iterdir())
+        require(names and all(re.fullmatch(r"Vendor_[0-9a-f]{4}_Product_[0-9a-f]{4}" + re.escape(suffix), name)
+                              for name in names), "unexpected name in the pad player's " + folder)
+        for name in names:
+            data = read(source / folder / name, 65536)
+            require(all(byte in (9, 10) or 32 <= byte < 127 for byte in data),
+                    "expected plain text in " + name)
+            files.append((folder + "/" + name, data))
+    return player, pin.lower(), files
+
+
+def pad_flags(pads, root, config):
+    """The loader's compiler flag; with a pad player, also the header that framework-pads.h includes."""
+    if pads is None:
+        return ["-DTEST_PAD_SIM=0"]
+    require({"CONFIG_UHID=y", "CONFIG_INPUT_UINPUT=y", "CONFIG_INPUT_EVDEV=y"} <= config,
+            "the pad player requires uhid, uinput and evdev in the kernel")
+    _, digest, files = pads
+    total = hashlib.sha256()
+    lines = ["// Written by lineage_lab.py for one lab image. Lab only.",
+             f'#define PADS_SHA256 "{digest}"']
+    for index, (name, data) in enumerate(files):
+        total.update(name.encode() + b"\0" + len(data).to_bytes(4, "little") + data)
+        lines.append(f"static const unsigned char pads_file_{index}[]={{" + ",".join(map(str, data)) + "};")
+    lines.append(f'#define PADS_FILES_SHA256 "{total.hexdigest()}"')
+    lines.append("static const struct pads_file pads_files[]={")
+    lines += [f'{{"{name}",pads_file_{index},sizeof(pads_file_{index})}},'
+              for index, (name, _) in enumerate(files)]
+    lines.append("};")
+    (root / "framework-pad-files.h").write_text("\n".join(lines) + "\n")
+    return ["-DTEST_PAD_SIM=1"]
+
+
 def public_key(path):
     key = path.read_bytes().split()[0]
     require(len(base64.b64decode(key, validate=True)) == 524, "expected adbkey.pub")
@@ -244,6 +325,7 @@ class Lineage:
         self.venus = venus_firmware(args)
         self.profile = display_profile(args)
         self.monado = monado_pair(args)
+        self.pads = pad_sim(args)
         require(not args.imu_calibrate or args.imu_reader,
                 "--imu-calibrate requires --imu-reader")
         pin = getattr(args, "imu_reader_sha256", None)
@@ -418,6 +500,7 @@ class Lineage:
                                 f"-DTEST_KGSL_MIN={int(self.args.kgsl_min_trial or self.args.direct_ahb_trial)}",
                                 f"-DTEST_KGSL_AHB={int(self.args.direct_ahb_trial)}",
                                 f"-DTEST_MONADO={int(bool(self.monado))}",
+                                *pad_flags(self.pads, root, config),
                                 f"-DTEST_ACTIVITIES={int(self.args.activities)}",
                                 f"-DTEST_SOFTWARE_KEYMINT={int(bool(self.args.software_keymint))}",
                                 f"-DTEST_SOFTWARE_AUDIO={int(self.args.software_audio)}",
@@ -482,6 +565,8 @@ class Lineage:
                     ld=b"dir.framework = /linkerconfig\n"+ld
                 if self.reader:
                     add("framework-ld/pacific-imu", self.reader, 0o755)
+                if self.pads:
+                    add("framework-ld/padsim", self.pads[0], 0o755)
                 if self.sensors:
                     for name, mode, digest in (
                             ("pacific-sensors", 0o755,
@@ -631,8 +716,15 @@ if __name__ == "__main__":
                      help="pin the trusted local Monado build in client, service order")
     cli.add_argument("--sensor-hal", type=Path, metavar="DIR",
                      help="add the optional verified HIDL bridge and Pacific BMI055 service")
+    cli.add_argument("--pad-sim", type=Path, metavar="PATH",
+                     help="start the pad player for simulated game controllers (PADS.md); "
+                          "PATH is its static arm64 build/padsim")
+    cli.add_argument("--pad-sim-sha256", metavar="HEX", help="pin the pad player given with --pad-sim")
+    cli.add_argument("--pad-sim-nofallback", action="store_true",
+                     help="also install the pad player's key character maps without fallback keys")
     args = cli.parse_args()
     require(not args.host_framework or args.activities, "--host-framework requires --activities")
+    require(not args.pad_sim or args.activities, "--pad-sim requires --activities")
     require(not args.trim_loop_cache or args.activities, "--trim-loop-cache requires --activities")
     require(not args.stereo or args.composer, "stereo proof requires composer")
     require(not args.software_media or args.software_audio, "software media requires --software-audio")
