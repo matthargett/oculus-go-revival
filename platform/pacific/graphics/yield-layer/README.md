@@ -627,7 +627,9 @@ other files. When a run has built no 32-bit layer, the publish step removes
 `libVkLayer_GOREVIVAL_yield-armv7.so` of an earlier run from the release,
 so that no file stays there that `SHA256SUMS-layer` does not list.
 
-The workflow has not run on GitHub. Its SDK, build, check and collect steps
+The workflow ran on GitHub on 2026-12-29 for the commit that added the
+control file: its build and publish jobs succeeded and the files below
+are on the release. Before that its SDK, build, check and collect steps
 were run here by hand, taken from the workflow file as it is and run with
 `bash -e`, with `$ANDROID_HOME` pointing at a scratch SDK and `$RUNNER_TEMP`
 at a scratch directory, on the tracked files of the last commit with this
@@ -1206,8 +1208,8 @@ The lab image has two sides (read in `platform/pacific/linux44`):
   the file `/data/local/tmp/launch-N` (N = 1, 2, ...), then runs
   `/system/bin/sh /data/local/tmp/apptest/run` as uid 2000 and writes the
   output to `/data/local/tmp/log-N`, which ends with the line
-  `finished exit=<status> signal=<number>` (`framework-loop.c` lines 348 to
-  396). One boot has 8 requests, 18 on an image built for activities.
+  `finished exit=<status> signal=<number>` (`framework-loop.c` lines 356 to
+  404). One boot has 8 requests, 18 on an image built for activities.
 - **The launcher does not wait for ever.** It waits 90 s for each request
   (160 s on an image built for activities), counted from the end of the
   request before, and for the first one from the launcher's own start.
@@ -1216,13 +1218,13 @@ The lab image has two sides (read in `platform/pacific/linux44`):
   launcher waits for it.
 - **A boot has a hard deadline.** The image returns after the number of
   seconds it was built with (`--hold`: at most 180, or 300 with
-  `--activities`; `lineage_lab.py` lines 574 and 648), and Android may take
+  `--activities`; `lineage_lab.py` lines 659 and 740), and Android may take
   over 100 s of that to start (`ACTIVITIES.md` lines 62 to 65). Download the
   files and save the scripts on the PC before the boot. PREFLIGHT, the
   pushes and STEER use the outer shell only and can be done as soon as
   `adb shell` answers. The answers of PREFLIGHT depend on the image, not on
   the boot: ask once for each image.
-- The two sides share `/data` (`framework-loop.c` line 300). `/data` is a
+- The two sides share `/data` (`framework-loop.c` line 303). `/data` is a
   tmpfs (`lineage.rc` line 18): files, settings and installed packages are
   gone after a reboot.
 - The guest uses the outer system's property area and property socket
@@ -1334,8 +1336,9 @@ the program's path replaced.
 
 The workflow `.github/workflows/yield-layer.yml` builds the files, runs the
 host checks and uploads the files to the pre-release with the tag
-`prism-dawn-1` of this repository. The workflow has not run on GitHub yet;
-its steps were run by hand (see [Build and test](#build-and-test)).
+`prism-dawn-1` of this repository. It ran there on 2026-12-29 and the
+files are on the release; before that its steps were run by hand (see
+[Build and test](#build-and-test)).
 
 | File on the release | Contents |
 |---|---|
@@ -1421,7 +1424,7 @@ start lines after it have not run. `log-N` of such a script ends with
 #### Route 1: the directory
 
 Only when PREFLIGHT line 2 answered `ROUTE-1`. The lab image boots with
-SELinux permissive (`lineage_lab.py` line 240), so an app can list the
+SELinux permissive (`lineage_lab.py` line 321), so an app can list the
 directory and open the file there; on an enforcing system it cannot
 ([Deployment](#deployment-on-android-14)).
 

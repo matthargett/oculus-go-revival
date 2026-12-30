@@ -33,7 +33,7 @@ check who wrote either. Who can:
   property). Other system domains were not searched.
 - The property, on the lab image this build is for: any process on the
   guest, an installed app included. That image boots with
-  `androidboot.selinux=permissive` (read: `../../linux44/lineage_lab.py:240`
+  `androidboot.selinux=permissive` (read: `../../linux44/lineage_lab.py:321`
   and `../../linux44/LINEAGE.md`, step 3). Inferred from permissive mode
   denying nothing; not run.
 - Web content cannot write the file or set a property in either case.
@@ -257,16 +257,16 @@ them.
 - The lab's `adb` shell is the recovery's, outside the guest's tree: the
   recovery image carries `adbd`, and the supervisor enters the guest's
   tree after that (read: `../../linux44/lineage_lab.py:34`,
-  `../../linux44/framework-loop.c:319`). The recovery's `/system/bin` has
+  `../../linux44/framework-loop.c:322`). The recovery's `/system/bin` has
   `sh`, `toolbox`, `toybox` and the donor's links to those two, and no
-  `am`, `cmd` or `logcat` (read: `../../linux44/lineage_lab.py:299-309`;
+  `am`, `cmd` or `logcat` (read: `../../linux44/lineage_lab.py:381-391`;
   `../../linux44/FRAMEWORK-LOOP.md:15-19` calls `chmod` by its bare name
   there). It runs as the shell user (read: `../../linux44/framework-loop.c:134`
   wants a pushed file owned by user 2000).
 - Commands inside the guest's tree are run by the supervisor as
   `sh /data/local/tmp/apptest/run`, with `PATH=/system/bin` and no
-  terminal (read: `../../linux44/framework-loop.c:355-390`, `guest.sh:5`).
-- `/data` is one tmpfs seen from both (read: `../../linux44/framework-loop.c:300`,
+  terminal (read: `../../linux44/framework-loop.c:363-398`, `guest.sh:5`).
+- `/data` is one tmpfs seen from both (read: `../../linux44/framework-loop.c:303`,
   `../../linux44/lineage.rc:18`), and the recovery supplies the property
   area (read: `../../linux44/app/APP-PROCESS.md:33`).
 

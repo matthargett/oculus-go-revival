@@ -70,7 +70,9 @@ On 2026-12-29, x86-64 Linux host, qemu-system-aarch64 8.2.2 (TCG), kernel
 `4.4.302-pacific+` built by `platform/pacific/linux44/make.sh` with clang
 23.1.8 (`Image`, no modules, 4 min 12 s on four cores), `padsim` with
 SHA-256 `1c013ae0…b1ea72f76`, `init` and `evread` built with
-aarch64-linux-gnu-gcc.
+aarch64-linux-gnu-gcc. Run again the same day with the player as
+committed (SHA-256 `3b8734db…c51b0436`, NDK r28c) and a kernel built
+fresh: the same four counts of checks, and `run.sh` exits 0.
 
 The four boots take about three minutes together. With the step files as
 they are here, `run.sh` ran four times from the kernel tree path: once to
