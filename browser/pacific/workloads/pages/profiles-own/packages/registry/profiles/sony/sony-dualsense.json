@@ -1,0 +1,60 @@
+{
+    "profileId": "sony-dualsense",
+    "fallbackProfileIds": ["generic-gamepad"],
+    "layouts": {
+        "none": {
+            "selectComponentId": "standard-face-bottom",
+            "components": {
+                "standard-face-bottom": { "type": "button" },
+                "standard-face-right": { "type": "button" },
+                "standard-face-left": { "type": "button" },
+                "standard-face-top": { "type": "button" },
+                "standard-left-shoulder": { "type": "button" },
+                "standard-right-shoulder": { "type": "button" },
+                "standard-left-trigger": { "type": "trigger" },
+                "standard-right-trigger": { "type": "trigger" },
+                "standard-center-left": { "type": "button" },
+                "standard-center-right": { "type": "button" },
+                "standard-left-thumbstick": { "type": "thumbstick" },
+                "standard-right-thumbstick": { "type": "thumbstick" },
+                "standard-dpad-up": { "type": "button" },
+                "standard-dpad-down": { "type": "button" },
+                "standard-dpad-left": { "type": "button" },
+                "standard-dpad-right": { "type": "button" },
+                "standard-center": { "type": "button" },
+                "touchpad": { "type": "touchpad" }
+            },
+            "gamepad": {
+                "mapping": "standard",
+                "buttons": [
+                    "standard-face-bottom",
+                    "standard-face-right",
+                    "standard-face-left",
+                    "standard-face-top",
+                    "standard-left-shoulder",
+                    "standard-right-shoulder",
+                    "standard-left-trigger",
+                    "standard-right-trigger",
+                    "standard-center-left",
+                    "standard-center-right",
+                    "standard-left-thumbstick",
+                    "standard-right-thumbstick",
+                    "standard-dpad-up",
+                    "standard-dpad-down",
+                    "standard-dpad-left",
+                    "standard-dpad-right",
+                    "standard-center",
+                    "touchpad"
+                ],
+                "axes": [
+                    { "componentId": "standard-left-thumbstick", "axis": "x-axis" },
+                    { "componentId": "standard-left-thumbstick", "axis": "y-axis" },
+                    { "componentId": "standard-right-thumbstick", "axis": "x-axis" },
+                    { "componentId": "standard-right-thumbstick", "axis": "y-axis" },
+                    { "componentId": "touchpad", "axis": "x-axis" },
+                    { "componentId": "touchpad", "axis": "y-axis" }
+                ]
+            }
+        }
+    }
+}

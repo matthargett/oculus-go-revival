@@ -31,6 +31,36 @@
       "bytes": 3494
     },
     {
+      "url": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/webxr/XRControllerModelFactory.js",
+      "to": "vendor/three/0.188.0/examples/jsm/webxr/XRControllerModelFactory.js",
+      "sha256": "401dcb638ca3de94dd0a7744dd7a1c0d20374c73695b3d4e890eac6100e56877",
+      "bytes": 10185
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/loaders/GLTFLoader.js",
+      "to": "vendor/three/0.188.0/examples/jsm/loaders/GLTFLoader.js",
+      "sha256": "717f702725ebd3b22b5af22f89695b6389b4e0d9c8b5c30ac2a1031f1ed4a671",
+      "bytes": 119952
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/utils/BufferGeometryUtils.js",
+      "to": "vendor/three/0.188.0/examples/jsm/utils/BufferGeometryUtils.js",
+      "sha256": "fd5a27dce7880979e264b79395d35f123a86835a9ef5b90dc5b4db697abc40c6",
+      "bytes": 41512
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/utils/SkeletonUtils.js",
+      "to": "vendor/three/0.188.0/examples/jsm/utils/SkeletonUtils.js",
+      "sha256": "b1632a703206c3d830de9fcbe515696770d04b71a15ee6b50afa6d2c3298c86f",
+      "bytes": 11535
+    },
+    {
+      "url": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/libs/motion-controllers.module.js",
+      "to": "vendor/three/0.188.0/examples/jsm/libs/motion-controllers.module.js",
+      "sha256": "4bf534b98dbb0f3e90b1332ac4d49c7d7747253768970abc7e4133b7700b75b1",
+      "bytes": 13492
+    },
+    {
       "url": "https://raw.githubusercontent.com/zalo/three.js/0d54b26bf59f3b76a3d23c1ca3952e418deeafc0/examples/jsm/lighting/RealtimeRadianceCascades.js",
       "to": "vendor/three/pr35349-0d54b26bf59f/RealtimeRadianceCascades.js",
       "sha256": "3cbe4d29eccf5c72a61762bf202b450ff45abba2e781b58da4c542368fe40152",

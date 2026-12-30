@@ -6,6 +6,8 @@
 //   node stage.mjs            fetch, verify, assemble
 //   node stage.mjs --verify   verify an existing download cache, no network
 //   node stage.mjs --pin      also write missing hashes back to the lock files
+//   node stage.mjs --fetch <lock>   only bring the files of locks/<lock>.json into the cache, checked;
+//                                   build/site is not touched. With --verify: check them, no network
 //
 // A lock with a `samples` block (locks/samples.json) is the Immersive Web
 // sample tree. Its files are staged like any other, then corrected and pointed
@@ -78,9 +80,13 @@ export async function samples(plan, siteRoot, baseDir, fetchPinned) {
 }
 
 async function main() {
-  fs.rmSync(site, {recursive: true, force: true});
+  const locks = fs.readdirSync(path.join(here, 'locks')).filter(n => n.endsWith('.json')).sort();
+  // `--fetch input-profiles` is how the tests' upstream files are fetched without staging the site.
+  const only = flags.has('--fetch') ? `${process.argv[process.argv.indexOf('--fetch') + 1]}.json` : null;
+  if (only && !locks.includes(only)) throw Error(`--fetch: no locks/${only}; the locks are ${locks.map(n => n.slice(0, -5)).join(', ')}`);
+  if (!only) fs.rmSync(site, {recursive: true, force: true});
   fs.mkdirSync(cache, {recursive: true});
-  for (const name of fs.readdirSync(path.join(here, 'locks')).filter(n => n.endsWith('.json')).sort()) {
+  for (const name of locks.filter(n => !only || n === only)) {
     const lockPath = path.join(here, 'locks', name), lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
     let changed = false;
     for (const file of lock.files) {
@@ -90,12 +96,14 @@ async function main() {
       if (!file.sha256 && !pinning) throw Error(`${name}: ${file.to} has no SHA-256; run with --pin and review the diff`);
       const data = await pinned(file.url, file.sha256, `${name}: ${file.to}`);
       if (pinning) { file.sha256 = sha(data); file.bytes = data.length; changed = true; }
+      bytes += data.length; count++;
+      if (only) continue;
       const out = path.join(site, file.to);
       fs.mkdirSync(path.dirname(out), {recursive: true});
       fs.writeFileSync(out, data);
-      bytes += data.length; count++;
     }
     if (changed) fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
+    if (only) { console.log(`${flags.has('--verify') ? 'verified' : 'fetched'} the ${count} pinned files of locks/${name}, ${bytes} bytes, in ${cache}`); return; }
     if (lock.samples) {
       const done = await samples(lock.samples, site, here, pinned);
       console.log(`samples at ${lock.samples.revision.slice(0, 8)}: corrected ${done.corrected.join(', ') || 'nothing'}, ` +
@@ -104,6 +112,12 @@ async function main() {
   }
   fs.cpSync(path.join(here, 'pages'), path.join(site, 'pages'), {recursive: true});
   fs.copyFileSync(path.join(here, 'xr-input.js'), path.join(site, 'xr-input.js'));
+  // The input profiles of pages/profiles-own as a page fetches them: the tree the upstream asset build
+  // makes (profilesList.json, <id>/profile.json, <id>/*.glb), made by that build's own merge code, which
+  // is among the downloads of locks/input-profiles.json above and is read from the cache.
+  const {build} = await import('./pages/profiles-own/tools/build.mjs');
+  const own = build(path.join(site, 'pages/profiles-own/dist'));
+  console.log(`profiles-own: ${own.profiles} profiles and ${own.models} models (${own.bytes} bytes) built into pages/profiles-own/dist/profiles`);
   // An app kept outside this repository: copy its built files and mirrored assets.
   const at = process.argv.indexOf('--external');
   if (at > 0) {

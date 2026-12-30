@@ -20,9 +20,16 @@
 // key is the shape family of a pad (ds4, dualsense, xbox, steam, sense, unknown) or a source's first profile.
 // `from` is 'own' for every model of this page, also when the control layout came from the registry: the
 // record of this page can show a model drawn, never a registry model fetched.
+//
+// ?models=profiles draws the models of profiles-own instead, where it has one: this work's own input profiles
+// and binary glTF models in the registry's format, for the game pads and for a source whose profile list
+// names one (pad-profiles.js; three.js's XRControllerModelFactory and the motion-controllers library move
+// them). Anything else is drawn as without the parameter. What the observer is told does not change: `from`
+// stays 'own' and `key` stays the family or the first profile; the profile and what moved are in
+// __pacificWorkload.status.profiles. Without the parameter nothing of this is loaded.
 import * as THREE from 'three/webgpu';
 import {Fn, materialColor, materialEmissive, output, sRGBTransferOETF, vec4} from 'three/tsl';
-import {held, padFamily, padShape, registryLayout, sourceFamily, xrStandard} from './pad-shapes.js';
+import {held, padFamily, padProfiles, padShape, profileView, registryLayout, sourceFamily, xrStandard} from './pad-shapes.js';
 
 // The profile registry as the Immersive Web samples carry it, and their module that reads it.
 const SAMPLES = '../vendor/webxr-samples/6d548461/deps/';
@@ -31,10 +38,12 @@ const api = query.get('api') === 'webgl2' ? 'webgl2' : 'webgpu';
 // mv=1 asks three for multiview, hands=1 for hand tracking (optional), ref picks the reference space.
 const wantMultiview = query.get('mv') === '1', wantHands = query.get('hands') === '1';
 const refSpace = query.get('ref') === 'local' ? 'local' : 'local-floor';
+const wantProfiles = query.get('models') === 'profiles';
 
 const status = {api, backend: 'none', frames: 0, xrFrames: 0, selects: 0, errors: [], fake: globalThis.__pacificPads?.log ?? null,
   pads: [], sources: [], models: [], events: {gamepadconnected: 0, gamepaddisconnected: 0},
   haptics: {calls: 0, complete: 0, preempted: 0, other: 0, rejected: 0, pulses: 0, last: null}, registry: 'not asked',
+  profiles: {requested: wantProfiles, state: 'not asked', staged: [], models: []},
   xr: {api: '', multiview: {requested: wantMultiview, active: false}, hands: {requested: wantHands, enabled: false, tracked: 0},
     referenceSpace: {requested: refSpace, active: ''}, seen: globalThis.__pacificXR?.status ?? null}};
 const fail = e => {
@@ -54,7 +63,7 @@ const layouts = new Map();   // profile list -> promise of the registry's profil
 const head = new THREE.Vector3(), ahead = new THREE.Vector3(), anchor = new THREE.Vector3(), gravity = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0), turnY = new THREE.Quaternion(), turnX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), FACING);
 const matrix = new THREE.Matrix4(), scratch = new THREE.Vector3(), joints = new Float32Array(16 * 25), radii = new Float32Array(25);
-let renderer, fetchProfile = null, last = 0, lastEffect = 0, beat = 0, told = '';
+let renderer, fetchProfile = null, own = null, last = 0, lastEffect = 0, beat = 0, told = '';
 
 // sRGB-encode in the material, as three-radiance.js does: with a linear renderer output three.js draws
 // straight into the session's target, without an intermediate one and a full-screen pass per eye.
@@ -96,7 +105,17 @@ function build(shape) {
   }
   return {root, tilt, driven, shape, yaw: 0};
 }
+// ?models=profiles: the same frame of groups around a model of profiles-own. Nothing is driven here: the
+// factory's model reads source.gamepad itself when the scene graph is updated for a frame.
+function profiled(source) {
+  const root = new THREE.Group(), tilt = new THREE.Group(), made = own.create(source);
+  root.add(tilt);
+  tilt.add(made.holder);
+  return {root, tilt, driven: [], yaw: 0, made, profile: own.has(source.profiles)};
+}
+const shown = model => !model.made || own.loaded(model.made);
 function dispose(model) {
+  model.made?.holder.dispatchEvent({type: 'disconnected'});
   model.root.removeFromParent();
   model.root.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
 }
@@ -141,8 +160,12 @@ function drive(model, gamepad, touches) {
 const touchesOf = pad => 'touches' in pad ? pad.touches : 'touchEvents' in pad ? pad.touchEvents : undefined;
 const motionOf = pad => pad.pose ?? (pad.angularVelocity || pad.linearAcceleration ? pad : null);
 function adoptPad(pad) {
-  const model = build(padShape(pad));
-  Object.assign(model, {kind: 'pad', index: pad.index, id: pad.id, key: padFamily(pad.id), drawn: false});
+  // For the library the pad is an input source without a hand: its profile list, and a gamepad that
+  // readPads() renews on every frame.
+  const stand = own?.has(padProfiles(pad)) ? {targetRayMode: 'tracked-pointer', handedness: 'none', profiles: padProfiles(pad), hand: null,
+    gamepad: profileView(pad, touchesOf(pad) ?? null)} : null;
+  const model = stand ? profiled(stand) : build(padShape(pad));
+  Object.assign(model, {kind: 'pad', index: pad.index, id: pad.id, key: padFamily(pad.id), drawn: false, stand});
   rig.add(model.root);
   return model;
 }
@@ -163,10 +186,12 @@ function readPads(dt) {
     let model = pads.get(key);
     if (!model) pads.set(key, model = adoptPad(pad));
     present.add(key);
+    if (model.stand) model.stand.gamepad = profileView(pad, touches ?? null);
     drive(model, pad, touches ?? null);
     tilt(model, pad, dt);
     model.pad = pad;
     list.push({index: pad.index, id: pad.id, family: model.key, mapping: pad.mapping, buttons: pad.buttons.length, axes: pad.axes.length,
+      ...(model.made ? {profile: model.profile} : {}),
       touch: touches === undefined ? null : 'touches' in pad ? 'touches' : 'touchEvents', contacts: touches?.length ?? 0, motion: !!motionOf(pad),
       actuator: pad.vibrationActuator ? Array.from(pad.vibrationActuator.effects ?? ['dual-rumble']) : null});
   }
@@ -213,6 +238,9 @@ function adoptSource(source) {
       model.root.add(joint);
       return joint;
     });
+  } else if (own?.has(source.profiles)) {
+    // A model of profiles-own, for the source as the browser gives it.
+    Object.assign(model, profiled(source), {layout: 'profile'});
   } else {
     const shape = (layout, from) => {
       const next = build(held(family, layout, source.handedness));
@@ -261,7 +289,8 @@ function readSources(frame, session) {
       if (source.gamepad) drive(model, source.gamepad, null);
     }
     model.root.visible = model.posed;
-    list.push({handedness: source.handedness, profiles: Array.from(source.profiles), family: model.family, layout: model.layout, posed: model.posed});
+    list.push({handedness: source.handedness, profiles: Array.from(source.profiles), family: model.family, layout: model.layout, posed: model.posed,
+      ...(model.made ? {profile: model.profile} : {})});
   }
   for (const [source, model] of sources) if (!present.has(source)) { dispose(model); sources.delete(source); }
   status.sources = list;
@@ -298,6 +327,8 @@ function tell() {
     ...(m.kind === 'source' ? {family: m.family, layout: m.layout, profile: m.profile ?? null} : {})}));
   const text = JSON.stringify(status.models);
   if (text !== told) { told = text; globalThis.__pacificXR?.models?.(status.models); }
+  // The profile models: what the library holds and where the scene graph has the nodes, as of this frame.
+  if (own) status.profiles.models = [...pads.values(), ...sources.values()].filter(m => m.made).map(m => ({kind: m.kind, index: m.index, key: m.key, ...own.report(m.made)}));
 }
 
 function frame(time, xrFrame) {
@@ -310,8 +341,8 @@ function frame(time, xrFrame) {
   if (time - lastEffect >= EFFECT_MS) { lastEffect = time; effects(); }
   if (xr) status.xr.multiview.active = renderer.xr.useMultiview() === true;
   renderer.render(scene, camera);
-  for (const model of pads.values()) model.drawn = true;
-  for (const model of sources.values()) if (model.posed) model.drawn = true;
+  for (const model of pads.values()) if (shown(model)) model.drawn = true;
+  for (const model of sources.values()) if (model.posed && shown(model)) model.drawn = true;
   tell();
   status.frames++;
   if (xr) status.xrFrames++;
@@ -321,6 +352,8 @@ function frame(time, xrFrame) {
 function hud() {
   const lines = [`${status.backend}  frames ${status.frames}  xr ${status.xrFrames}  connected ${status.events.gamepadconnected}  disconnected ${status.events.gamepaddisconnected}` +
     `  effects ${status.haptics.complete}/${status.haptics.calls}${status.fake ? '  STAND-IN: ' + status.fake.mode : ''}`];
+  if (wantProfiles) lines.push(`models=profiles: ${status.profiles.state}, ${status.profiles.staged.length} profiles; drawn from them: ` +
+    (status.profiles.models.map(m => `${m.profile ?? 'loading'}${m.moved.length ? ` (${m.moved.length} nodes moved)` : ''}`).join(', ') || 'none'));
   for (const p of status.pads) lines.push(`pad ${p.index} ${p.family}: ${p.id}  ${p.buttons} buttons, ${p.axes} axes, mapping "${p.mapping}"` +
     `${p.touch ? `, ${p.touch} ${p.contacts}` : ''}${p.motion ? ', motion' : ''}${p.actuator ? ', ' + p.actuator.join('+') : ''}`);
   for (const s of status.sources) lines.push(`source ${s.handedness} ${s.family} (${s.layout} layout): ${s.profiles.join(', ')}`);
@@ -399,6 +432,14 @@ async function main() {
     status.registry = 'staged';
   } catch (e) {
     status.registry = 'missing: ' + String(e?.message ?? e).slice(0, 80);
+  }
+  // Asked for and not there is an error of the page, and every model is then the page's own.
+  if (wantProfiles) try {
+    own = await (await import('./pad-profiles.js')).open(THREE, finish);
+    Object.assign(status.profiles, {state: 'staged', staged: own.ids});
+  } catch (e) {
+    status.profiles.state = 'missing: ' + String(e?.message ?? e).slice(0, 80);
+    fail(`models=profiles: ${status.profiles.state}`);
   }
   addEventListener('gamepadconnected', padEvent);
   addEventListener('gamepaddisconnected', padEvent);

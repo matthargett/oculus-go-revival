@@ -247,8 +247,8 @@ browser code behind them runs: the two gamepad events,
 first haptic actuator, and the touch contacts of a pad under either
 attribute name (`touches`, the specification's, or `touchEvents`,
 Chromium's behind a flag). Switches: `api=webgpu|webgl2`, `hands=1`,
-`ref=`, `mv=1`, as on the engine pages. It tells the observer what it
-drew.
+`ref=`, `mv=1`, as on the engine pages, and `models=profiles` (the next
+section). It tells the observer what it drew.
 
 The observer (`pages/xr-status.js`) keeps the record. It touches the
 Gamepad API only when it is armed, `__pacificXR.pads(true)`, which the
@@ -286,6 +286,165 @@ None of this has run on a headset, and no real pad or Sense controller
 has been in front of the page. What ran is the desktop check with the
 stand-ins (measured: the dry run under "Which cells are valid today").
 
+## Input profiles and models for those controllers: `pages/profiles-own`
+
+`pages/profiles-own` holds input profiles and binary glTF models for the
+same five families, written here, in the layout and the schema of the
+WebXR input profile registry (webxr-input-profiles, read at commit
+`f4992299`): a registry profile and an asset profile for each, and a
+model for each layout. Its README has the details, the licences and
+what an upstream change would have to touch. The registry's own files
+that check and build them (its schemas, three files of its build code,
+its motion-controllers library) are not in this repository:
+`locks/input-profiles.json` pins them and `stage.mjs` fetches them, as
+for every other third-party file here. In short:
+
+- The PS VR2 Sense profile, `sony-psvr2-sense`, is an ordinary
+  `xr-standard` profile for the left and the right hand, and its
+  fallback list ends in `generic-trigger-squeeze-thumbstick`.
+- The game pad profiles are a draft. Both WebXR documents say a
+  traditional gamepad is not an XR input source, and the registry's
+  gamepad schema allows the mappings `""` and `"xr-standard"` only. The
+  six files use a third value, `"standard"`, and pass that schema with
+  that one line changed, which the tests make from the fetched file and
+  one operation kept as data. They also pass the upstream build's
+  own check as it is today, because a misspelt reference in the
+  registry's layout schema keeps the gamepad schema from being applied
+  (measured, see the directory's README).
+- The models are own approximations, generated from boxes, discs, rods
+  and rings by `pages/profiles-own/tools/models.mjs`: 39 to 61 kB each,
+  no texture, the same bytes on every run. No vendor asset and no other
+  project's model was used.
+
+`pad-models.html?models=profiles` draws these models where it has one
+for the controller, and its own primitives otherwise; without the
+parameter the page is as it was and loads none of the files below. The
+models are loaded and moved by code the page did not write: three.js
+r188's `XRControllerModelFactory` with its `GLTFLoader` and the
+motion-controllers library it carries (five more pinned files in
+`locks/three.json`), reading the tree `stage.mjs` builds in
+`build/site/pages/profiles-own/dist/profiles` with the upstream asset
+build's merge code, as fetched. What the observer is told does not change: `from`
+stays `own` and `key` stays the pad's family or the source's first
+profile. The profile, the model file and the nodes that have left their
+place at rest are in `__pacificWorkload.status.profiles`.
+
+| Device | Profile id | The lab's simulation alone | The test page as it was | With `models=profiles` | With the Chromium changes C2 and C3 (not written) |
+|---|---|---|---|---|---|
+| PS VR2 Sense | `sony-psvr2-sense` | no page sees the id: Chromium is predicted to report the pair as `oculus-touch` (`SIM.md`) | the page's primitives | this model, when the source's list names the id: today only the stand-in `sense:full:sony` | C2 (the Sense's profile in Chromium's OpenXR backend) reports the id; the page then draws this model |
+| DualShock 4 | `sony-dualshock-4` | a Gamepad API entry; no browser gives a game pad a profile id | the page's primitives, by `Gamepad.id` | this model; the page makes the profile list from `Gamepad.id` | C3 (an experimental input source for the runtime's gamepad role) gives one generic source without device identity: `generic-gamepad` at most |
+| DualSense, DualSense Edge | `sony-dualsense`, `sony-dualsense-edge` | as above | as above | the DualSense model for both: the Edge profile has no model and falls back | as above |
+| Xbox One and Series pads | `microsoft-xbox` | as above | as above | this model | as above |
+| Steam Controller (2026) | `valve-steam-controller-2026` | as above | as above | this model, from the lab's unmapped button order or Chromium's desktop one | as above |
+| any other pad with mapping `standard` | `generic-gamepad` | as above | the page's plain shape | this model | the id this draft offers for C3's source |
+
+Measured on a desktop on 30 December 2026, in a copy of this directory
+staged outside the repository: headless Chromium 158.0.8127.88 with
+SwiftShader Vulkan, `api=webgl2`, the page-script stand-ins. No browser
+input code ran, and nothing ran on a headset.
+
+- On the page, `fake=<device>:full:touches&models=profiles`, one 16 s
+  pass each. The observer's `models` entry was
+  `{kind: "pad", drawn: true, from: "own", key: <family>}` for every
+  device, the same as without the parameter; no page error, no console
+  message.
+
+  | Stand-in | Profile drawn | Nodes the profile names | Seen away from rest | Touch points shown |
+  |---|---|---|---|---|
+  | `ds4-bt` | `sony-dualshock-4` | 27 | 22 | 1 |
+  | `dualsense-usb` | `sony-dualsense` | 27 | 22 | 1 |
+  | `dualsense-bt` | `sony-dualsense` | 27 | 20 | 0 |
+  | `edge-bt` | `sony-dualsense` (the list began with `sony-dualsense-edge`) | 27 | 20 | 0 |
+  | `xbox-bt` | `microsoft-xbox` | 22 | 21 | 0 |
+  | `xboxone-bt` | `microsoft-xbox` | 22 | 20 | 0 |
+  | `steam-usb` | `valve-steam-controller-2026` | 38 | 25 | 2 |
+  | none: a pad of an unknown vendor (below) | `generic-gamepad` | 21 | 21 | 0 |
+
+  The nodes that stayed are controls the timeline does not press (the
+  system button, the touchpad click, the Xbox One pad's share button,
+  the Steam Controller's quick access and lower grips, which a page
+  cannot see in the lab's layout), the touch of the DualSense over
+  Bluetooth, which the stand-in does not have, the y axis of the Steam
+  Controller's right pad, which its timeline never moves, and the two
+  tilt nodes a touch surface has by convention and does not use.
+
+  The last row has no `fake=` stand-in, because every stand-in has a
+  vendor and product the page knows. The script that drove the browser
+  put a pad behind `navigator.getGamepads()` instead: id
+  `Some Pad (STANDARD GAMEPAD Vendor: 1234 Product: 5678)`, mapping
+  `standard`, 17 buttons pressed one a second in index order, four axes
+  turning, one 21 s pass. The page drew `generic-gamepad/none.glb`; the
+  observer's entry was the same with `key: "unknown"`; no page error, no
+  console message. The profile has no touch surface.
+- In an emulated immersive session (IWER 2.10.0), `fake=sense:full:sony&models=profiles`:
+  both hands drew `sony-psvr2-sense` (`left.glb`, `right.glb`), 7 nodes
+  each, 6 seen away from rest (not the thumbstick click, which the
+  stand-in does not press). With `fake=sense:full`, whose list is
+  `oculus-touch`, and without the parameter, the page drew its
+  primitives as before. In all three the emulator's own controllers were
+  drawn as before, and the page's request for their profile file
+  (`meta-quest-touch-plus/profile.json`, not among the staged sample
+  assets) was answered 404, with and without the parameter.
+- Without the parameter the page requested none of
+  `pad-profiles.js`, the five three.js files or `profiles-own/`.
+- Two more passes with the parameter: `steam-usb` with `api=webgpu`
+  (SwiftShader) gave the same counts as with `webgl2`, and `ds4-bt` left
+  running for 23 s drew the model again after the stand-in's unplug and
+  return, with no error.
+- With the parameter and a file of the staged tree withheld (`ds4-bt`,
+  the request answered 404 by the driving script). Without
+  `profilesList.json`: `status.profiles.state` read
+  `missing: ./profiles-own/dist/profiles/profilesList.json: HTTP 404`,
+  one error was recorded, and the pad was drawn from the page's
+  primitives. With the list and without the pad's model file, or with
+  that file cut to 3,000 bytes: three.js's factory threw
+  `Asset ... missing or malformed.`, the text was in `status.errors`,
+  and **the pad was not drawn**: the page does not fall back to its
+  primitives for a single model, and the observer's entry said
+  `drawn: false`. `stage.mjs` builds the tree afresh on every run, so a
+  normal stage does not leave it so.
+
+The passes above were made while this repository still held copies of
+the upstream files. They have since been taken out and are fetched
+(`locks/input-profiles.json`). Measured afterwards, the same day, in the
+same way: the tree `stage.mjs` builds in
+`pages/profiles-own/dist/profiles` is byte for byte the one it built
+before (14 files, compared by SHA-256), and one pass each of `ds4-bt`
+and `steam-usb` with the parameter gave the counts of the table again
+(27, 22, 1 and 38, 25, 2), with no page error and no console message.
+The page requested no file under `vendor/webxr-input-profiles`. The
+other passes were not repeated.
+
+`node --test` runs `profiles-own.test.mjs` with the rest: the profiles
+against the upstream schemas, every model as binary glTF with every node
+its profile names, the size limit, the generator's determinism, and the
+upstream motion-controllers library building a `MotionController` from
+each profile and moving the named nodes of a stand-in scene graph.
+
+Twelve of that file's eighteen tests use the fetched upstream files and
+read them from `build/cache`. `node stage.mjs` puts them there with
+everything else; to prepare the tests without staging the site, fetch
+only the sixteen files of that lock (46,218 bytes):
+
+```sh
+node stage.mjs --fetch input-profiles
+```
+
+Until one of the two has run, each of the twelve is skipped with one
+line that names this command, and `node --test` ends with `skipped 12`
+and no failure. The six that always run include one on the lock itself:
+every entry pinned by commit or version, size and SHA-256, each
+package's licence file among them, and no file that git has or would
+add under this directory with the bytes or the name of a pinned one.
+One of the twelve looks for a pinned file with changes under another
+name. The directory's README lists both groups.
+
+Measured on 30 December 2026. In this directory as the repository has
+it, where the cache did not hold the sixteen files: `node --test` gave
+87 tests, 75 passed, 12 skipped, none failed. In a copy of the directory
+outside the repository, after `node stage.mjs --fetch input-profiles`
+there (16 files, each with the pinned SHA-256): 87 passed, none skipped.
+
 ## Stage and check on a desktop
 
 Node.js 22.4 or later. The smoke run needs Playwright with Chromium and
@@ -298,9 +457,20 @@ node --test
 PACIFIC_IWER=/path/to/iwer/build/iwer.min.js node smoke.mjs 'pages/playcanvas-vat.html?api=webgpu' 10
 ```
 
-`stage.mjs` builds `build/site`, 90.0 MiB in 221 pinned files including the
-heavier `load=mid` and `load=high` assets (measured: `node stage.mjs`).
+`stage.mjs` builds `build/site`, 90.3 MiB in 242 pinned files including the
+heavier `load=mid` and `load=high` assets (measured: `node stage.mjs`),
+and builds the tree of `pages/profiles-own` into it (14 files, 0.47 MB).
+That directory is also copied as it is with the other page files, tools
+and source models included: 0.5 MB that no page fetches. Sixteen of the
+pinned files are those of `locks/input-profiles.json`: fifteen upstream
+input-profile files and the text of the licence that one of their
+licence files only names. They are staged under
+`vendor/webxr-input-profiles` with each package's licence file beside
+its files; no page fetches those either (`pages/profiles-own/NOTICE.md`).
 The `low` pages download 9 to 20 MB each.
+`node --test` needs no staged site. Twelve of its tests need the sixteen
+files of that lock in `build/cache`, which `node stage.mjs` or
+`node stage.mjs --fetch input-profiles` puts there (previous section).
 `smoke.mjs` enters an emulated session with the scripted controller and
 fails unless XR frames were drawn, the scene acted on `select`, and
 nothing was requested off-site. `PACIFIC_INPUT='{"hands":true,"controllers":2,"head":"6dof"}'`
@@ -389,7 +559,8 @@ passed a host check only. The game pad states need two things on the
 headset that this directory does not provide: the pad player
 ([`input/padsim`](../../../input/padsim/README.md)) and the hook in the
 lab image that starts it as root with the uhid and uinput descriptors it
-needs. The hook is not in this tree as this is written. Without them the
+needs ([`PADS.md`](../../../platform/pacific/linux44/PADS.md); checked
+under an emulator, not on a headset). Without them the
 trainer records every game pad state as `not run` with the reason, and
 the rest of the plan runs as before.
 
@@ -1375,7 +1546,9 @@ Known gaps:
   Android's input devices and the browser's gamepad provider give a page
   is exactly what those states are there to show.
 * The game pad states need the pad player on the headset and the lab
-  image's hook that starts it. The hook is not in this tree.
+  image's hook that starts it
+  ([`PADS.md`](../../../platform/pacific/linux44/PADS.md)). Neither has
+  run on a headset.
 * The matrix plan leaves out `audio-worklet-webgl2` and
   `babylon-tick-webgpu`. They stay in the `pgo` plan.
 

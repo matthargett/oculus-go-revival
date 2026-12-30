@@ -196,3 +196,52 @@ export function sourceFamily(source) {
   return 'generic';
 }
 export const families = {pads: [...Object.keys(SHAPES), 'sense', 'unknown'], sources: ['touch', 'sense', 'hand', 'generic']};
+
+// ----- the same pads as input profiles: profiles-own, drawn by pad-models.js with ?models=profiles -----
+// The profile ids of a game pad, most specific first, as an XR input source would list them. They are this
+// work's draft (profiles-own/README.md): no browser reports a game pad as an input source, so the page makes
+// the list from the pad's id. Empty for a pad whose button order is not known: any mapping but "standard",
+// except the Steam Controller in the order the lab's simulator gives it (see the head of this file).
+const steamLab = pad => pad.mapping === '' && pad.buttons.length === 19 && pad.axes.length === 10;
+export function padProfiles(pad) {
+  const family = padFamily(pad.id);
+  if (family === 'steam') return pad.mapping === 'standard' || steamLab(pad) ? ['valve-steam-controller-2026', 'generic-gamepad'] : [];
+  if (pad.mapping !== 'standard') return [];
+  if (family === 'ds4') return ['sony-dualshock-4', 'generic-gamepad'];
+  // 054c:0df2 is the DualSense Edge: a profile of its own that has no model and falls back to the DualSense.
+  if (family === 'dualsense') return [...(ids(pad.id).product === '0df2' ? ['sony-dualsense-edge'] : []), 'sony-dualsense', 'generic-gamepad'];
+  if (family === 'xbox') return ['microsoft-xbox', 'generic-gamepad'];
+  return family === 'unknown' ? ['generic-gamepad'] : [];
+}
+// A pad as the layout of its profile has it: {mapping, buttons, axes}, read by the motion-controllers library
+// in place of the Gamepad. The 17 standard buttons and 4 axes pass through. What the profiles add past them
+// and a browser does not report there is filled in:
+//   sony-dualshock-4, sony-dualsense   button 17 is the touchpad (its click, where the browser has it there);
+//       axes 4 and 5 are the first contact of `touches`, and the button reads touched while there is one
+//   valve-steam-controller-2026        the order of Chromium's desktop mapping: 17 quick access, 18 and 19 the
+//       two pads, 20 to 23 the grips; axes 4 and 5 the left pad, 6 and 7 the right. From the lab's unmapped
+//       order: grips 17 and 18 go to 20 and 21, axes 6 to 9 go to 4 to 7; from a mapped pad: `touches` by
+//       surfaceId 0 and 1
+// A touch position is -1 to 1 with y towards the player, as `touches` has it.
+const REST = Object.freeze({pressed: false, touched: false, value: 0});
+export function profileView(pad, touches) {
+  const family = padFamily(pad.id), buttons = Array.from(pad.buttons), axes = Array.from(pad.axes).slice(0, 4);
+  while (axes.length < 4) axes.push(0);
+  const contact = surface => Array.from(touches ?? []).find(t => (t.surfaceId ?? 0) === surface)?.position ?? null;
+  // The touch surface at `button` with its position at axes `x` and `x + 1`.
+  const surface = (button, x, at) => {
+    while (buttons.length <= button) buttons.push(REST);
+    const b = buttons[button];
+    buttons[button] = {pressed: b.pressed === true, touched: b.touched === true || !!at, value: b.value ?? 0};
+    axes[x] = at?.[0] ?? 0;
+    axes[x + 1] = at?.[1] ?? 0;
+  };
+  if (family === 'ds4' || family === 'dualsense') surface(17, 4, contact(0));
+  else if (family === 'steam') {
+    const lab = steamLab(pad), pair = i => pad.axes[i] || pad.axes[i + 1] ? [pad.axes[i], pad.axes[i + 1]] : null;
+    if (lab) buttons.splice(17, 2, REST, REST, REST, pad.buttons[17], pad.buttons[18]);
+    surface(18, 4, contact(0) ?? (lab ? pair(6) : null));
+    surface(19, 6, contact(1) ?? (lab ? pair(8) : null));
+  }
+  return {mapping: 'standard', buttons, axes};
+}

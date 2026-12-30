@@ -1,0 +1,8 @@
+{
+    "profileId": "sony-dualshock-4",
+    "overrides": {
+        "none": {
+            "rootNodeName": "sony_dualshock_4_none"
+        }
+    }
+}

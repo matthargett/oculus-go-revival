@@ -1,0 +1,8 @@
+{
+    "profileId": "microsoft-xbox",
+    "overrides": {
+        "none": {
+            "rootNodeName": "microsoft_xbox_none"
+        }
+    }
+}

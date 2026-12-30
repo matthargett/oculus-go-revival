@@ -1,0 +1,8 @@
+{
+    "profileId": "sony-dualsense",
+    "overrides": {
+        "none": {
+            "rootNodeName": "sony_dualsense_none"
+        }
+    }
+}

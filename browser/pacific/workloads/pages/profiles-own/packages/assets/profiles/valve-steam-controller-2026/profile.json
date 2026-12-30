@@ -1,0 +1,8 @@
+{
+    "profileId": "valve-steam-controller-2026",
+    "overrides": {
+        "none": {
+            "rootNodeName": "valve_steam_controller_2026_none"
+        }
+    }
+}
